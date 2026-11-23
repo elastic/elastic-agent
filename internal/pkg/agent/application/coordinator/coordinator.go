@@ -39,6 +39,7 @@ import (
 	"github.com/elastic/elastic-agent-client/v7/pkg/client"
 	"github.com/elastic/elastic-agent-client/v7/pkg/proto"
 
+	"github.com/elastic/elastic-agent/internal/pkg/agent/application/cpulimit"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/enroll"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/info"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
@@ -208,6 +209,24 @@ type HostInfoWatcher interface {
 	Get(ctx context.Context) (hostinfo.Info, error)
 }
 
+// CPULimitController enforces the requested CPU limit and reports the state of the CPU cap.
+type CPULimitController interface {
+	// Run applies the requested CPU limit and returns when ctx is done.
+	Run(ctx context.Context)
+
+	// Set requests the CPU limit req. It does not wait.
+	Set(req limits.CPULimit)
+
+	// Snapshot returns the current state of the CPU cap.
+	Snapshot() cpulimit.Snapshot
+
+	// Updates returns a channel that receives the newest state of the CPU cap.
+	Updates() <-chan cpulimit.Snapshot
+
+	// Initialized returns a channel that is closed when components may start: the cap is off, confirmed or unsupported.
+	Initialized() <-chan struct{}
+}
+
 // OTelManager provides an interface to run components and plain otel configurations in an otel collector.
 type OTelManager interface {
 	Runner
@@ -333,6 +352,9 @@ type pendingManagerUpdate struct {
 // allow the STOPPED state to propagate through the coordinator.
 var transitionTimeout = runtime.ProcessStopTimeout + 3*time.Second
 
+// cpuLimitStartTimeout is how long components may wait for the CPU cap before the agent reports FAILED.
+const cpuLimitStartTimeout = 5 * time.Minute
+
 // pendingRuntimeTransitions tracks deferred manager updates for components
 // that are moving between the process and OTel runtimes. There is at most
 // one pending update per direction.
@@ -376,6 +398,11 @@ type Coordinator struct {
 
 	// hostInfo is the agent's shared host information. The Coordinator runs it.
 	hostInfo HostInfoWatcher
+
+	// cpuLimit enforces the CPU cap. When it is nil, no CPU cap is enforced or reported.
+	cpuLimit CPULimitController
+	// startGate delays non-exempt components until the CPU limit controller is initialized.
+	startGate startGate
 
 	initialCfg *configuration.Configuration
 	currentCfg *configuration.Configuration
@@ -565,6 +592,8 @@ type managerChans struct {
 	otelManagerError           <-chan error
 
 	upgradeMarkerUpdate <-chan upgrade.UpdateMarker
+
+	cpuLimitUpdate <-chan cpulimit.Snapshot
 }
 
 // diffCheck is a container used by checkAndLogUpdate()
@@ -608,6 +637,7 @@ func New(
 	fleetAcker acker.Acker,
 	initialUpgradeDetails *details.Details,
 	hostInfo HostInfoWatcher,
+	cpuLimit CPULimitController,
 	modifiers ...component.ComponentsModifier,
 ) *Coordinator {
 	var fleetState cproto.State
@@ -617,6 +647,11 @@ func New(
 		fleetState = agentclient.Stopped
 		fleetMessage = "Not enrolled into Fleet"
 	}
+	var cpuLimitState *cpulimit.Snapshot
+	if cpuLimit != nil {
+		snapshot := cpuLimit.Snapshot()
+		cpuLimitState = &snapshot
+	}
 	state := State{
 		State:          agentclient.Starting,
 		Message:        "Starting",
@@ -625,6 +660,7 @@ func New(
 		LogLevel:       logLevel,
 		Tags:           agentInfo.GetTags(),
 		UpgradeDetails: initialUpgradeDetails,
+		CPULimit:       cpuLimitState,
 	}
 	c := &Coordinator{
 		logger:     logger,
@@ -632,6 +668,7 @@ func New(
 		currentCfg: cfg,
 		agentInfo:  agentInfo,
 		hostInfo:   hostInfo,
+		cpuLimit:   cpuLimit,
 		isManaged:  isManaged,
 		specs:      specs,
 		reexecMgr:  reexecMgr,
@@ -711,6 +748,10 @@ func New(
 	}
 	if upgradeMgr != nil && upgradeMgr.MarkerWatcher() != nil {
 		c.managerChans.upgradeMarkerUpdate = upgradeMgr.MarkerWatcher().Watch()
+	}
+	if cpuLimit != nil {
+		c.managerChans.cpuLimitUpdate = cpuLimit.Updates()
+		c.startGate = newStartGate(cpuLimit.Initialized(), cpuLimitStartTimeout)
 	}
 	return c
 }
@@ -1765,6 +1806,17 @@ func (c *Coordinator) DiagnosticHooks() diagnostics.Hooks {
 					Timestamp  string                           `yaml:"timestamp"`
 					Components map[string]*StateCollectorStatus `yaml:"components,omitempty"`
 				}
+				type StateCPULimit struct {
+					State              cpulimit.State `yaml:"state"`
+					ConfiguredPercent  int            `yaml:"configured_percent"`
+					TargetCPUs         float64        `yaml:"target_cpus"`
+					ActiveQuota        string         `yaml:"active_quota"`
+					ActiveQuotaCPUs    float64        `yaml:"active_quota_cpus,omitempty"`
+					EffectiveQuota     string         `yaml:"effective_quota"`
+					EffectiveQuotaCPUs float64        `yaml:"effective_quota_cpus,omitempty"`
+					Err                string         `yaml:"error,omitempty"`
+					Reason             string         `yaml:"reason,omitempty"`
+				}
 				type StateHookOutput struct {
 					State          agentclient.State      `yaml:"state"`
 					Message        string                 `yaml:"message"`
@@ -1774,6 +1826,7 @@ func (c *Coordinator) DiagnosticHooks() diagnostics.Hooks {
 					Components     []StateComponentOutput `yaml:"components"`
 					Collector      *StateCollectorStatus  `yaml:"collector,omitempty"`
 					UpgradeDetails *details.Details       `yaml:"upgrade_details,omitempty"`
+					CPULimit       *StateCPULimit         `yaml:"cpu_limit,omitempty"`
 				}
 
 				var toCollectorStatus func(status *status.AggregateStatus) *StateCollectorStatus
@@ -1808,6 +1861,23 @@ func (c *Coordinator) DiagnosticHooks() diagnostics.Hooks {
 				if s.Collector != nil {
 					collectorStatus = toCollectorStatus(s.Collector)
 				}
+				// The section is left out only when the agent has no CPU limit controller.
+				var cpuLimit *StateCPULimit
+				if s.CPULimit != nil {
+					cpuLimit = &StateCPULimit{
+						State:              s.CPULimit.State,
+						ConfiguredPercent:  s.CPULimit.Configured.Percent(),
+						TargetCPUs:         s.CPULimit.TargetQuota.CPUsOrZero(),
+						ActiveQuota:        s.CPULimit.ActiveQuota.Kind.Name(),
+						ActiveQuotaCPUs:    s.CPULimit.ActiveQuota.CPUsOrZero(),
+						EffectiveQuota:     s.CPULimit.EffectiveQuota.Kind.Name(),
+						EffectiveQuotaCPUs: s.CPULimit.EffectiveQuota.CPUsOrZero(),
+						Reason:             s.CPULimit.Reason,
+					}
+					if s.CPULimit.Err != nil {
+						cpuLimit.Err = s.CPULimit.Err.Error()
+					}
+				}
 				output := StateHookOutput{
 					State:          s.State,
 					Message:        s.Message,
@@ -1817,6 +1887,7 @@ func (c *Coordinator) DiagnosticHooks() diagnostics.Hooks {
 					Components:     compStates,
 					Collector:      collectorStatus,
 					UpgradeDetails: s.UpgradeDetails,
+					CPULimit:       cpuLimit,
 				}
 				o, err := yaml.Marshal(output)
 				if err != nil {
@@ -1950,6 +2021,16 @@ func (c *Coordinator) runner(ctx context.Context) error {
 		close(hostInfoDone)
 	}
 
+	cpuLimitDone := make(chan struct{})
+	if c.cpuLimit != nil {
+		go func() {
+			defer close(cpuLimitDone)
+			c.cpuLimit.Run(ctx)
+		}()
+	} else {
+		close(cpuLimitDone)
+	}
+
 	upgradeMarkerWatcherErrCh := make(chan error, 1)
 	if c.upgradeMgr != nil && c.upgradeMgr.MarkerWatcher() != nil {
 		err := c.upgradeMgr.MarkerWatcher().Run(ctx)
@@ -1970,7 +2051,7 @@ func (c *Coordinator) runner(ctx context.Context) error {
 
 	// If we got fatal errors from any of the managers, return them.
 	// Otherwise, just return the context's closing error.
-	err := collectManagerErrors(managerShutdownTimeoutForComponents(c.logger, c.componentModel), varsErrCh, runtimeErrCh, configErrCh, otelErrCh, upgradeMarkerWatcherErrCh)
+	err := collectManagerErrors(managerShutdownTimeoutForComponents(c.logger, c.componentModel), varsErrCh, runtimeErrCh, configErrCh, otelErrCh, upgradeMarkerWatcherErrCh, cpuLimitDone)
 	if err != nil {
 		c.logger.Debugf("Manager errors on Coordinator shutdown: %v", err.Error())
 		return err
@@ -2062,6 +2143,19 @@ func (c *Coordinator) runLoopIteration(ctx context.Context) {
 		c.state.Collector = collectorStatus
 		c.stateNeedsRefresh = true
 
+	case cpuLimitState := <-c.managerChans.cpuLimitUpdate:
+		c.setCPULimitState(cpuLimitState)
+
+	case <-c.startGate.readyC():
+		// The controller is initialized, so the held components start.
+		if c.startGate.release() {
+			c.startHeldComponents(ctx)
+		}
+
+	case <-c.startGate.timerC():
+		// Components waited for the CPU limit for too long.
+		c.handleStartTimeout(ctx)
+
 	case ll := <-c.logLevelCh:
 		if ctx.Err() == nil {
 			c.processLogLevel(ctx, ll)
@@ -2152,6 +2246,15 @@ func (c *Coordinator) processConfig(ctx context.Context, cfg *config.Config) (er
 	c.setConfigError(err)
 	if err != nil {
 		return err
+	}
+
+	// The CPU limit follows the AST in use.
+	agentLimits, err := limits.Parse(cfg)
+	if err != nil {
+		return fmt.Errorf("invalid limits configuration: %w", err)
+	}
+	if c.cpuLimit != nil {
+		c.cpuLimit.Set(agentLimits.CPU)
 	}
 
 	// pass the observed vars from the AST to the varsMgr
@@ -2443,6 +2546,16 @@ func (c *Coordinator) refreshComponentModel(ctx context.Context) (err error) {
 	}
 	c.state.PolicyConfiguredActionTypes = policyConfiguredActionTypes(c.componentModel)
 	c.state.PolicyApplied = true
+	if c.startGate.hold() {
+		// Only exempt components start while the start gate holds.
+		var exempt []component.Component
+		for _, comp := range c.componentModel {
+			if cpuLimitExempt(comp) {
+				exempt = append(exempt, comp)
+			}
+		}
+		model.Components = exempt
+	}
 
 	c.logger.Info("Updating running component model")
 	if c.logger.IsDebug() {
@@ -2451,6 +2564,31 @@ func (c *Coordinator) refreshComponentModel(ctx context.Context) (err error) {
 	}
 	c.updateManagersWithConfig(model)
 	return nil
+}
+
+// cpuLimitExempt reports whether comp may start before the CPU cap is in place. Fleet Server and service components
+// are exempt.
+func cpuLimitExempt(comp component.Component) bool {
+	if comp.InputType == fleetServer {
+		return true
+	}
+	// Service specs with a command are not exempt.
+	return comp.InputSpec != nil && comp.InputSpec.Spec.Command == nil && comp.InputSpec.Spec.Service != nil
+}
+
+// handleStartTimeout marks the start as timed out.
+func (c *Coordinator) handleStartTimeout(ctx context.Context) {
+	c.stateNeedsRefresh = true
+	if c.startGate.handleTimeout() {
+		c.startHeldComponents(ctx)
+	}
+}
+
+// startHeldComponents starts the components held by the start gate.
+func (c *Coordinator) startHeldComponents(ctx context.Context) {
+	if err := c.refreshComponentModel(ctx); err != nil {
+		c.logger.Errorf("error refreshing component model after the CPU limit was ready: %v", err)
+	}
 }
 
 // updateManagersWithConfig updates runtime managers with the component model.
@@ -2579,7 +2717,12 @@ func (c *Coordinator) applyOTelUpdate(components []component.Component) {
 	if len(ids) > 0 {
 		c.logger.With("component_ids", ids).Info("Using OpenTelemetry collector runtime.")
 	}
-	c.otelMgr.Update(c.otelCfg, c.currentCfg.Settings.MonitoringConfig, c.state.LogLevel, components)
+	otelCfg := c.otelCfg
+	if c.startGate.isHeld() {
+		// The otel pipelines wait for the CPU cap like the held components.
+		otelCfg = nil
+	}
+	c.otelMgr.Update(otelCfg, c.currentCfg.Settings.MonitoringConfig, c.state.LogLevel, components)
 }
 
 // forceApplyPendingTransitions applies all deferred updates regardless of
@@ -3057,14 +3200,15 @@ func diffUnitList(old, new []component.Unit) map[string]diffCheck {
 
 // collectManagerErrors listens on the shutdown channels for the
 // runtime, config, and vars managers as well as the upgrade marker
-// watcher and waits for up to the specified timeout for them to
-// report their final status.
+// watcher and the CPU limit controller and waits for up to the specified
+// timeout for them to report their final status.
+// cpuLimitDone is the controller shutdown signal.
 // It returns any resulting errors as a multierror, or nil if no errors
 // were reported.
 // Called on the main Coordinator goroutine.
-func collectManagerErrors(timeout time.Duration, varsErrCh, runtimeErrCh, configErrCh, otelErrCh, upgradeMarkerWatcherErrCh chan error) error {
+func collectManagerErrors(timeout time.Duration, varsErrCh, runtimeErrCh, configErrCh, otelErrCh, upgradeMarkerWatcherErrCh chan error, cpuLimitDone <-chan struct{}) error {
 	var runtimeErr, configErr, varsErr, otelErr, upgradeMarkerWatcherErr error
-	var returnedRuntime, returnedConfig, returnedVars, returnedOtel, returnedUpgradeMarkerWatcher bool
+	var returnedRuntime, returnedConfig, returnedVars, returnedOtel, returnedUpgradeMarkerWatcher, returnedCPULimit bool
 
 	// in case other components are locked up, let us time out
 	timeoutWait := time.NewTimer(timeout)
@@ -3075,7 +3219,7 @@ func collectManagerErrors(timeout time.Duration, varsErrCh, runtimeErrCh, config
 		an error status on their termination channel after their Run method
 		returns.
 		Logic:
-		If all three manager channels return a value, or close, we're done.
+		If all manager channels return a value, or close, we're done.
 		If any errors are non-nil (and not just context.Canceled), collect and
 		return them with multierror.
 		Otherwise, return nil.
@@ -3086,7 +3230,7 @@ func collectManagerErrors(timeout time.Duration, varsErrCh, runtimeErrCh, config
 	var errs []error
 
 waitLoop:
-	for !returnedRuntime || !returnedConfig || !returnedVars || !returnedOtel || !returnedUpgradeMarkerWatcher {
+	for !returnedRuntime || !returnedConfig || !returnedVars || !returnedOtel || !returnedUpgradeMarkerWatcher || !returnedCPULimit {
 		select {
 		case runtimeErr = <-runtimeErrCh:
 			returnedRuntime = true
@@ -3098,6 +3242,10 @@ waitLoop:
 			returnedOtel = true
 		case upgradeMarkerWatcherErr = <-upgradeMarkerWatcherErrCh:
 			returnedUpgradeMarkerWatcher = true
+		case <-cpuLimitDone:
+			// The controller has stopped.
+			returnedCPULimit = true
+			cpuLimitDone = nil
 		case <-timeoutWait.C:
 			var timeouts []string
 			if !returnedRuntime {
@@ -3114,6 +3262,9 @@ waitLoop:
 			}
 			if !returnedUpgradeMarkerWatcher {
 				timeouts = append(timeouts, "no response from upgrade marker watcher")
+			}
+			if !returnedCPULimit {
+				timeouts = append(timeouts, "no response from CPU limit controller")
 			}
 			timeoutStr := strings.Join(timeouts, ", ")
 			errs = append(errs, fmt.Errorf("timeout while waiting for managers to shut down: %v", timeoutStr))
