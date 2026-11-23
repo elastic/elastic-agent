@@ -14,6 +14,12 @@ import (
 	"testing"
 	"time"
 
+<<<<<<< HEAD
+=======
+	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths/pathstest"
+
+	"github.com/stretchr/testify/assert"
+>>>>>>> 1c9a1d7 (test: restore the global paths after each test (#18137))
 	"github.com/stretchr/testify/require"
 
 	"github.com/elastic/beats/v7/pkg/transport/httpcommon"
@@ -33,9 +39,14 @@ type mockDownloader struct {
 	downloadErr  error
 }
 
+<<<<<<< HEAD
 func (md *mockDownloader) Download(ctx context.Context, a artifact.Artifact, version *agtversion.ParsedSemVer) (string, error) {
 	return md.downloadPath, md.downloadErr
 }
+=======
+	pathstest.SetTop(t, t.TempDir())
+	require.NoError(t, os.MkdirAll(paths.Data(), 0o755))
+>>>>>>> 1c9a1d7 (test: restore the global paths after each test (#18137))
 
 func TestFallbackIsAppended(t *testing.T) {
 	testAgentVersion123 := agtversion.NewParsedSemVer(1, 2, 3, "", "")
@@ -140,8 +151,12 @@ func TestDownloadWithRetries(t *testing.T) {
 				require.Fail(t, "should have succeeded after 2 attempts")
 			}
 
+<<<<<<< HEAD
 			return nil, nil
 		}
+=======
+			pathstest.SetDownloads(t, filepath.Join(t.TempDir(), "downloads"))
+>>>>>>> 1c9a1d7 (test: restore the global paths after each test (#18137))
 
 		a := newArtifactDownloader(&settings, testLogger)
 
