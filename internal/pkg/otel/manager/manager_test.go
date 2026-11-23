@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths/pathstest"
+
 	"github.com/gofrs/uuid/v5"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/status"
 	"github.com/stretchr/testify/assert"
@@ -879,7 +881,95 @@ func TestOTelManager_Logging(t *testing.T) {
 	wd, erWd := os.Getwd()
 	require.NoError(t, erWd, "cannot get working directory")
 
+<<<<<<< HEAD
 	testBinary := filepath.Join(wd, "testing", "testing")
+=======
+	testBinary := filepath.Join(wd, "..", "..", "..", "..", "internal", "edot", "testing", "testing")
+	require.FileExists(t, testBinary, "testing binary not found")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	const waitTimeForStop = 30 * time.Second
+
+	tmp := t.TempDir()
+	pathstest.SetTop(t, tmp)
+	pathstest.SetLogs(t, filepath.Join(tmp, "logs"))
+
+	l, _ := loggertest.New("otel-manager")
+
+	t.Setenv("TEST_SUPERVISED_COLLECTOR_EMIT_EVENT_LOG", "1")
+
+	factory, _ := testExecutionFactory(testBinary, nil)
+
+	collectorLogger, err := logger.NewNamedLogger(CollectorLogFileName, logger.DefaultLoggingConfig(), logger.DefaultEventLoggingConfig())
+	require.NoError(t, err, "could not create collector logger")
+
+	m, err := NewOTelManager(l, logp.InfoLevel, collectorLogger, &info.AgentInfo{}, testHostInfo, nil, waitTimeForStop, factory, true)
+	require.NoError(t, err, "could not create otel manager")
+
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		err := m.Run(ctx)
+		assert.ErrorIs(t, err, context.Canceled, "otel manager should be cancelled")
+	})
+
+	// watch is synchronous, so we need to read from it to avoid blocking the manager
+	wg.Go(func() {
+		for {
+			select {
+			case <-m.WatchCollector():
+			case <-ctx.Done():
+				return
+			}
+		}
+	})
+
+	cfg := confmap.NewFromStringMap(testConfigDebugLogLevel)
+	m.Update(cfg, nil, logp.InfoLevel, nil)
+
+	// Normal collector logs must appear in the dedicated log file, not in the agent's own log.
+	logFileGlob := filepath.Join(paths.BuildLogs(), CollectorLogFileName+"-*.ndjson")
+	assert.EventuallyWithT(t, func(collect *assert.CollectT) {
+		matches, globErr := filepath.Glob(logFileGlob)
+		require.NoError(collect, globErr)
+		require.NotEmpty(collect, matches, "collector log file should exist at %s", logFileGlob)
+
+		data, readErr := os.ReadFile(matches[0])
+		require.NoError(collect, readErr)
+		assert.Contains(collect, string(data), "Internal metrics telemetry disabled",
+			"expected log message not found in collector log file")
+		assert.NotContains(collect, string(data), `"log.type":"event"`,
+			"event line should not leak into the collector's normal log file")
+	}, time.Second*10, time.Second)
+
+	// Event-tagged lines must be routed to the collector's own events log file.
+	eventLogFileGlob := filepath.Join(paths.BuildLogs(), "events", CollectorLogFileName+"-event-log-*.ndjson")
+	assert.EventuallyWithT(t, func(collect *assert.CollectT) {
+		matches, globErr := filepath.Glob(eventLogFileGlob)
+		require.NoError(collect, globErr)
+		require.NotEmpty(collect, matches, "collector event log file should exist at %s", eventLogFileGlob)
+
+		data, readErr := os.ReadFile(matches[0])
+		require.NoError(collect, readErr)
+		assert.Contains(collect, string(data), "Publish event: test event log",
+			"event line should be routed to the collector's events log file")
+	}, time.Second*10, time.Second)
+
+	cancel()
+	wg.Wait()
+}
+
+// TestOTelManager_PartialReceiverReload drives the real supervised collector
+// subprocess through the manager and verifies that adding a receiver to an
+// existing pipeline results in a partial receiver reload (feature gates
+// service.partialReload / service.partialReloadReceivers, passed by
+// newSubprocessExecution) rather than a full service restart.
+func TestOTelManager_PartialReceiverReload(t *testing.T) {
+	wd, erWd := os.Getwd()
+	require.NoError(t, erWd, "cannot get working directory")
+
+	testBinary := filepath.Join(wd, "..", "..", "..", "..", "internal", "edot", "testing", "testing")
+>>>>>>> 1c9a1d7 (test: restore the global paths after each test (#18137))
 	require.FileExists(t, testBinary, "testing binary not found")
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1311,10 +1401,8 @@ func TestOTelManager_buildMergedConfig(t *testing.T) {
 func TestBuildMergedConfigPreservesComponentExtensions(t *testing.T) {
 	// Set a temp top path so injectDiagnosticsExtension can compute a valid
 	// socket path without side-effects on the real paths.
-	topPath := paths.Top()
 	tempTopPath := t.TempDir()
-	paths.SetTop(tempTopPath)
-	t.Cleanup(func() { paths.SetTop(topPath) })
+	pathstest.SetTop(t, tempTopPath)
 
 	agentInfo := &info.AgentInfo{}
 	monitoringGetter := translate.BeatMonitoringConfigGetter(func(_, _ string) map[string]any { return nil })
@@ -1416,10 +1504,8 @@ func TestBuildMergedConfigPreservesComponentExtensions(t *testing.T) {
 // components (and therefore no component-generated extensions), the collector
 // config extensions are still preserved in the merged output.
 func TestBuildMergedConfigCollectorOnlyExtensions(t *testing.T) {
-	topPath := paths.Top()
 	tempTopPath := t.TempDir()
-	paths.SetTop(tempTopPath)
-	t.Cleanup(func() { paths.SetTop(topPath) })
+	pathstest.SetTop(t, tempTopPath)
 
 	collectorCfg := confmap.NewFromStringMap(map[string]any{
 		"extensions": map[string]any{

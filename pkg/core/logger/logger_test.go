@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths/pathstest"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap/zapcore"
@@ -86,3 +88,43 @@ func TestNewInMemory(t *testing.T) {
 	assert.Contains(t, logs[3], "error_key")
 	assert.Contains(t, logs[3], "error_val")
 }
+<<<<<<< HEAD
+=======
+
+func TestNewNamedLogger(t *testing.T) {
+	const name = "test-component"
+
+	tmp := t.TempDir()
+	pathstest.SetTop(t, tmp)
+	pathstest.SetLogs(t, filepath.Join(tmp, "logs"))
+
+	log, err := NewNamedLogger(name, DefaultLoggingConfig(), DefaultEventLoggingConfig())
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, log.Close()) })
+
+	log.Info("normal message")
+	log.Infow("event message", logp.TypeKey, logp.EventType)
+
+	// Flush any buffered writes.
+	err = log.Core().Sync()
+	require.NoError(t, err)
+
+	logGlob := filepath.Join(paths.BuildLogs(), name+"-*.ndjson")
+	logMatches, err := filepath.Glob(logGlob)
+	require.NoError(t, err)
+	require.NotEmpty(t, logMatches, "normal log file should exist at %s", logGlob)
+	normalData, err := os.ReadFile(logMatches[0])
+	require.NoError(t, err)
+	assert.Contains(t, string(normalData), "normal message", "normal log file should contain normal message")
+	assert.NotContains(t, string(normalData), "event message", "event message should not leak into normal log file")
+
+	eventGlob := filepath.Join(paths.BuildLogs(), "events", name+"-event-log-*.ndjson")
+	eventMatches, err := filepath.Glob(eventGlob)
+	require.NoError(t, err)
+	require.NotEmpty(t, eventMatches, "event log file should exist at %s", eventGlob)
+	eventData, err := os.ReadFile(eventMatches[0])
+	require.NoError(t, err)
+	assert.Contains(t, string(eventData), "event message", "event log file should contain event message")
+	assert.NotContains(t, string(eventData), "normal message", "normal message should not appear in event log file")
+}
+>>>>>>> 1c9a1d7 (test: restore the global paths after each test (#18137))

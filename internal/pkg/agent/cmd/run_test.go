@@ -16,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths/pathstest"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v2"
@@ -146,13 +148,10 @@ func TestRunLoadConfig(t *testing.T) {
 		},
 	}}
 
-	origCfgDir := paths.Config()
-	t.Cleanup(func() { paths.SetConfig(origCfgDir) })
-
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()
-			paths.SetConfig(dir)
+			pathstest.SetConfig(t, dir)
 			err := os.WriteFile(filepath.Join(dir, paths.DefaultConfigName), tt.file, 0o644)
 			require.NoError(t, err)
 
@@ -170,6 +169,7 @@ func TestRunLoadConfig(t *testing.T) {
 func TestApplyCustomLogsPath(t *testing.T) {
 	const customPath = "/tmp/custom-logs"
 
+<<<<<<< HEAD
 	// Mirrors the shipped default: to_stderr wins over to_files.
 	toStderrYAML := []byte(`agent:
   logging:
@@ -203,6 +203,12 @@ func TestApplyCustomLogsPath(t *testing.T) {
 	t.Cleanup(func() {
 		paths.SetConfig(origCfgDir)
 		paths.SetLogs(origLogsPath)
+=======
+	paths.SetupFlags()
+	pathstest.SetLogs(t, paths.Logs())
+	t.Cleanup(func() {
+		require.NoError(t, flag.CommandLine.Set("path.logs", ""))
+>>>>>>> 1c9a1d7 (test: restore the global paths after each test (#18137))
 	})
 
 	for name, tt := range tests {
@@ -238,9 +244,7 @@ func TestApplyCustomLogsPath(t *testing.T) {
 func TestTryDelayEnroll_ExitsOnCtxCancel(t *testing.T) {
 	testutils.InitStorage(t)
 
-	origCfgDir := paths.Config()
-	t.Cleanup(func() { paths.SetConfig(origCfgDir) })
-	paths.SetConfig(t.TempDir())
+	pathstest.SetConfig(t, t.TempDir())
 
 	// Reply with 503 on every request so the agent keeps retrying enrollment.
 	gotRequest := make(chan struct{}, 1)

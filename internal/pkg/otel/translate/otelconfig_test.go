@@ -11,6 +11,12 @@ import (
 	"testing"
 	"time"
 
+<<<<<<< HEAD
+=======
+	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths/pathstest"
+
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/status"
+>>>>>>> 1c9a1d7 (test: restore the global paths after each test (#18137))
 	"github.com/stretchr/testify/require"
 
 	otelcomponent "go.opentelemetry.io/collector/component"
@@ -1769,6 +1775,11 @@ func TestGetReceiversConfigForComponentNoEnabledStreams(t *testing.T) {
 // TestGetReceiversConfigPathsContract pins the paths of beat receivers: a home and a data path, no logs path.
 // Files receivers write directly therefore resolve to <components>/logs, which diagnostics collects from.
 func TestGetReceiversConfigPathsContract(t *testing.T) {
+<<<<<<< HEAD
+=======
+	pathstest.SetVersionHome(t, false)
+
+>>>>>>> 1c9a1d7 (test: restore the global paths after each test (#18137))
 	comp := &component.Component{
 		ID:        "filestream-paths-contract-test",
 		InputType: "filestream",
