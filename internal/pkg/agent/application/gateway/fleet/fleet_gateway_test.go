@@ -32,6 +32,7 @@ import (
 
 	eaclient "github.com/elastic/elastic-agent-client/v7/pkg/client"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/coordinator"
+	"github.com/elastic/elastic-agent/internal/pkg/agent/application/cpulimit"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/errors"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/storage"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/storage/store"
@@ -42,7 +43,9 @@ import (
 	agentclient "github.com/elastic/elastic-agent/pkg/control/v2/client"
 	"github.com/elastic/elastic-agent/pkg/core/logger"
 	"github.com/elastic/elastic-agent/pkg/core/logger/loggertest"
+	"github.com/elastic/elastic-agent/pkg/ecsmeta"
 	"github.com/elastic/elastic-agent/pkg/fleetapi"
+	"github.com/elastic/elastic-agent/pkg/limits"
 	"github.com/elastic/elastic-agent/pkg/scheduler"
 	"github.com/elastic/elastic-agent/pkg/upgrade/details"
 )
@@ -1336,4 +1339,202 @@ func TestAvailableRollbacks(t *testing.T) {
 			}
 		})
 	}
+}
+
+func checkinLocalMetadata(t *testing.T, states ...coordinator.State) []json.RawMessage {
+	log, _ := logger.New("fleet_gateway", false)
+	mockRollbacksSrc := ttl.NewMockReadOnlySource(t)
+	mockRollbacksSrc.EXPECT().GetAll().Return(nil, nil, nil)
+
+	var got []json.RawMessage
+	testClient := newTestingClient()
+	testClient.Answer(func(_ context.Context, _ http.Header, body io.Reader) (*http.Response, error) {
+		var req map[string]json.RawMessage
+		if err := json.NewDecoder(body).Decode(&req); err != nil {
+			return nil, err
+		}
+		got = append(got, req["local_metadata"])
+		return wrapStrToResp(http.StatusOK, `{}`), nil
+	})
+
+	i := 0
+	fetcher := NewCheckinStateFetcher(func() coordinator.State { return states[i] })
+	gateway, err := newFleetGatewayWithScheduler(log, defaultGatewaySettings, new(testAgentInfo), testClient, scheduler.NewStepper(), noop.New(), newStateStore(t, log), fetcher, mockRollbacksSrc, testHostInfo)
+	require.NoError(t, err)
+
+	for i = range states {
+		_, _, err := gateway.execute(t.Context())
+		require.NoError(t, err)
+		<-testClient.received
+	}
+	require.Len(t, got, len(states))
+	return got
+}
+
+func decodeCPULimitMetadata(t *testing.T, localMetadata json.RawMessage) map[string]any {
+	var decoded struct {
+		Elastic struct {
+			Agent struct {
+				Limits struct {
+					CPU map[string]any `json:"cpu"`
+				} `json:"limits"`
+			} `json:"agent"`
+		} `json:"elastic"`
+	}
+	require.NoError(t, json.Unmarshal(localMetadata, &decoded))
+	return decoded.Elastic.Agent.Limits.CPU
+}
+
+func cpuLimitSetting(t *testing.T, percent int) limits.CPULimit {
+	var l limits.CPULimit
+	require.NoError(t, l.Unpack(int64(percent)))
+	return l
+}
+
+func TestCPULimitMetadata(t *testing.T) {
+	set := func(cpus float64) cpulimit.Quota { return cpulimit.Quota{Kind: cpulimit.QuotaSet, CPUs: cpus} }
+
+	testcases := []struct {
+		name     string
+		snapshot cpulimit.Snapshot
+		want     ecsmeta.CPULimitECSMeta
+	}{
+		{
+			name:     "cap off",
+			snapshot: cpulimit.Snapshot{State: cpulimit.StateDisabled},
+			want: ecsmeta.CPULimitECSMeta{
+				State: "disabled", ActiveQuota: "unknown", EffectiveQuota: "unknown",
+			},
+		},
+		{
+			name: "applied cap at 100 percent",
+			snapshot: cpulimit.Snapshot{
+				State:          cpulimit.StateApplied,
+				Configured:     cpuLimitSetting(t, 100),
+				TargetQuota:    set(4),
+				ActiveQuota:    set(4),
+				EffectiveQuota: set(4),
+			},
+			want: ecsmeta.CPULimitECSMeta{
+				State: "applied", ConfiguredPercent: 100, TargetCPUs: 4,
+				ActiveQuota: "set", ActiveQuotaCPUs: 4, EffectiveQuota: "set", EffectiveQuotaCPUs: 4,
+			},
+		},
+		{
+			name: "values are not rounded and each comes from its own quota",
+			snapshot: cpulimit.Snapshot{
+				State:          cpulimit.StateDegraded,
+				Configured:     cpuLimitSetting(t, 50),
+				TargetQuota:    set(1.5),
+				ActiveQuota:    set(2.5),
+				EffectiveQuota: set(1.25),
+				Err:            errors.New("failed to inspect the CPU quota"),
+			},
+			want: ecsmeta.CPULimitECSMeta{
+				State: "degraded", ConfiguredPercent: 50, TargetCPUs: 1.5,
+				ActiveQuota: "set", ActiveQuotaCPUs: 2.5, EffectiveQuota: "set", EffectiveQuotaCPUs: 1.25,
+			},
+		},
+		{
+			name: "no active quota under a parent quota",
+			snapshot: cpulimit.Snapshot{
+				State:          cpulimit.StateApplied,
+				Configured:     cpuLimitSetting(t, 50),
+				TargetQuota:    set(2),
+				ActiveQuota:    cpulimit.Quota{Kind: cpulimit.QuotaNone},
+				EffectiveQuota: set(1),
+			},
+			want: ecsmeta.CPULimitECSMeta{
+				State: "applied", ConfiguredPercent: 50, TargetCPUs: 2,
+				ActiveQuota: "none", EffectiveQuota: "set", EffectiveQuotaCPUs: 1,
+			},
+		},
+		{
+			name: "CPUs of a quota that is not set are sent as 0",
+			snapshot: cpulimit.Snapshot{
+				State:          cpulimit.StatePending,
+				Configured:     cpuLimitSetting(t, 25),
+				TargetQuota:    cpulimit.Quota{Kind: cpulimit.QuotaUnknown, CPUs: 3},
+				ActiveQuota:    cpulimit.Quota{Kind: cpulimit.QuotaNone, CPUs: 3},
+				EffectiveQuota: cpulimit.Quota{Kind: cpulimit.QuotaUnknown, CPUs: 3},
+			},
+			want: ecsmeta.CPULimitECSMeta{
+				State: "pending", ConfiguredPercent: 25, ActiveQuota: "none", EffectiveQuota: "unknown",
+			},
+		},
+		{
+			name: "unsupported",
+			snapshot: cpulimit.Snapshot{
+				State:       cpulimit.StateUnsupported,
+				Configured:  cpuLimitSetting(t, 50),
+				TargetQuota: set(2),
+				ActiveQuota: cpulimit.Quota{Kind: cpulimit.QuotaNone},
+				Reason:      "not running under systemd",
+			},
+			want: ecsmeta.CPULimitECSMeta{
+				State: "unsupported", ConfiguredPercent: 50, TargetCPUs: 2,
+				ActiveQuota: "none", EffectiveQuota: "unknown", Reason: "not running under systemd",
+			},
+		},
+	}
+	for _, tc := range testcases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, cpuLimitMetadata(tc.snapshot))
+		})
+	}
+}
+
+func TestCheckinSendsCPULimitMetadata(t *testing.T) {
+	snapshot := cpulimit.Snapshot{
+		State:          cpulimit.StateUnsupported,
+		Configured:     cpuLimitSetting(t, 50),
+		TargetQuota:    cpulimit.Quota{Kind: cpulimit.QuotaSet, CPUs: 2},
+		ActiveQuota:    cpulimit.Quota{Kind: cpulimit.QuotaNone},
+		EffectiveQuota: cpulimit.Quota{Kind: cpulimit.QuotaSet, CPUs: 1.5},
+		Reason:         "not running under systemd",
+	}
+
+	got := checkinLocalMetadata(t, coordinator.State{CPULimit: &snapshot})
+
+	assert.Equal(t, map[string]any{
+		"state": "unsupported", "configured_percent": 50.0, "target_cpus": 2.0,
+		"active_quota": "none", "active_quota_cpus": 0.0,
+		"effective_quota": "set", "effective_quota_cpus": 1.5, "reason": "not running under systemd",
+	}, decodeCPULimitMetadata(t, got[0]))
+}
+
+func TestCheckinCPULimitMetadataIgnoresError(t *testing.T) {
+	snapshot := cpulimit.Snapshot{
+		State:       cpulimit.StateDegraded,
+		Configured:  cpuLimitSetting(t, 50),
+		TargetQuota: cpulimit.Quota{Kind: cpulimit.QuotaSet, CPUs: 2},
+		ActiveQuota: cpulimit.Quota{Kind: cpulimit.QuotaSet, CPUs: 4},
+		Err:         errors.New("first failure"),
+	}
+	later := snapshot
+	later.Err = errors.New("second failure")
+
+	changed := later
+	changed.State = cpulimit.StatePending
+
+	got := checkinLocalMetadata(t,
+		coordinator.State{CPULimit: &snapshot}, coordinator.State{CPULimit: &later}, coordinator.State{CPULimit: &changed})
+
+	first := decodeCPULimitMetadata(t, got[0])
+	require.NotNil(t, first)
+	assert.Equal(t, first, decodeCPULimitMetadata(t, got[1]))
+	assert.NotEqual(t, first, decodeCPULimitMetadata(t, got[2]), "a change in a sent field must change the metadata")
+}
+
+func TestCheckinWithoutCPULimitControllerSendsNoLimits(t *testing.T) {
+	got := checkinLocalMetadata(t, coordinator.State{})
+
+	var decoded struct {
+		Elastic struct {
+			Agent map[string]any `json:"agent"`
+		} `json:"elastic"`
+	}
+	require.NoError(t, json.Unmarshal(got[0], &decoded))
+	assert.Contains(t, decoded.Elastic.Agent, "log_level")
+	assert.NotContains(t, decoded.Elastic.Agent, "limits")
 }
