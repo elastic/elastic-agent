@@ -249,6 +249,10 @@ func (m *OTelManager) Run(ctx context.Context) error {
 	// waiting for the collector to exit
 	collectorStatusCh := make(chan *status.AggregateStatus, 1)
 	forceFetchStatusCh := make(chan struct{}, 1)
+	var unitServerStatusCh <-chan struct{}
+	if m.unitServer != nil {
+		unitServerStatusCh = m.unitServer.StatusChanged()
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -380,6 +384,18 @@ func (m *OTelManager) Run(ctx context.Context) error {
 				forceFetchStatusCh <- struct{}{}
 			}
 
+		case <-unitServerStatusCh:
+			// The unit server changed what it applies to the component states
+			// from the collector status. Those are only emitted with a collector
+			// status, so have the collector report its status again. If the
+			// collector isn't running, nothing is emitted, as its own status
+			// covers the components.
+			select {
+			case <-forceFetchStatusCh:
+			default:
+			}
+			forceFetchStatusCh <- struct{}{}
+
 		case otelStatus := <-collectorStatusCh:
 			err = m.reportOtelStatusUpdate(ctx, otelStatus)
 			if err != nil {
@@ -397,17 +413,16 @@ func (m *OTelManager) Run(ctx context.Context) error {
 // updateUnitServer sends the units of components with control protocol units to the
 // unit server, starting it for the first such component. The server is listening
 // once this returns, so the receivers started by the following collector config
-// can connect right away. If it fails to start, the next update tries again.
+// can connect right away. If it fails to start, it keeps trying by itself.
 func (m *OTelManager) updateUnitServer(ctx context.Context, components []component.Component) {
 	if m.unitServer == nil {
 		return
 	}
 	if !m.unitServerStarted && slices.ContainsFunc(components, func(c component.Component) bool { return c.UsesControlProtocolUnits() }) {
 		if err := m.unitServer.Start(ctx); err != nil {
-			m.managerLogger.Errorf("failed to start the unit server, will retry on the next update: %v", err)
-		} else {
-			m.unitServerStarted = true
+			m.managerLogger.Errorf("failed to start the unit server, will retry: %v", err)
 		}
+		m.unitServerStarted = true
 	}
 	// The units are kept even if the server isn't running, as the receiver
 	// config needs the connection info for them.
@@ -1130,6 +1145,12 @@ func (m *OTelManager) handleOtelStatusUpdate(otelStatus *status.AggregateStatus)
 
 	// Update the current collector status to the cleaned status (after dropping component states)
 	m.currentCollectorStatus = finalStatus
+
+	if m.unitServer != nil {
+		// Whether receivers get their units from the unit server doesn't show
+		// in the collector status.
+		m.unitServer.ApplyStatus(componentStates)
+	}
 
 	// Handle component state updates
 	return m.processComponentStates(componentStates), nil

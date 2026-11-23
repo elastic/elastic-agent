@@ -138,9 +138,9 @@ func TestBuildMergedConfigInjectsControlProtocolConnections(t *testing.T) {
 	assert.True(t, result.IsSet(receiverKey+"::heartbeat"), "the receiver should keep its own config")
 }
 
-// If the unit server can't start, the next update must try again, and the
-// receiver config must still get its connection info.
-func TestUpdateUnitServerRetriesStart(t *testing.T) {
+// If the unit server can't start, the receiver config must still get its
+// connection info, for when the server starts.
+func TestUpdateUnitServerStartError(t *testing.T) {
 	log, _ := loggertest.New("test")
 	// A socket under a regular file can't be created.
 	file := filepath.Join(t.TempDir(), "file")
@@ -157,7 +157,6 @@ func TestUpdateUnitServerRetriesStart(t *testing.T) {
 		},
 	}
 	m.updateUnitServer(t.Context(), []component.Component{comp})
-	assert.False(t, m.unitServerStarted, "a server that failed to start should be started again on the next update")
 	_, err = unitServer.ConnectionInfo(comp.ID)
 	assert.NoError(t, err, "the units should be kept even if the server isn't running")
 }
