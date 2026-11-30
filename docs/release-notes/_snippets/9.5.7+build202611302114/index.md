@@ -27,6 +27,6 @@ This is an independent Elastic Agent release. Independent Elastic Agent releases
 * Improve the accuracy of file hashes in Elastic Defend malware alerts on Linux.
 * Fix Elastic Defend reporting incorrect file paths in some Linux events.
 * Fix a small memory leak when Elastic Defend collects disk image metadata on macOS.
-* Retry documents that Elasticsearch fails with a temporary server error in a bulk response, instead of dropping them, in Elastic Defend.
+* Fix Elastic Defend dropping documents that Elasticsearch rejected with a temporary server error in a bulk response. Elastic Defend now retries them.
 * Fix Elastic Defend occasionally accepting incorrect JSON.
 * Fix Elastic Defend dropping queued events and alerts during uninstall when the host had recently reconnected after a long offline period. Elastic Defend now retries the output connection immediately on uninstall.
