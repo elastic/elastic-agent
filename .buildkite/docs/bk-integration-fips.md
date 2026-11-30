@@ -27,6 +27,7 @@ flowchart TD
   B --> D[Windows FIPS tests]
   C --> E[ESS cleanup]
   D --> E
+  B --> E
 ```
 
 | Job or step | Runs when | Depends on | What it does |
@@ -34,7 +35,7 @@ flowchart TD
 | Start ESS | After both FIPS container package steps | amd64 and arm64 FIPS container packages | Provisions a shared FIPS ESS stack on FedRAMP Staging (`Target=frs`) with `oblt-cli`, using [`ess_start_oblt-cli.sh`](../scripts/steps/ess_start_oblt-cli.sh). |
 | Linux tests | After ESS | FIPS amd64 or arm64 packages | Runs the `fleet` group with and without sudo on Ubuntu amd64/arm64; an ECH upgrade test is PR-label-gated. |
 | Windows tests | After ESS | FIPS amd64 or arm64 packages | Runs `fleet` on Windows 2025 amd64 and Windows 11 ARM64 with the Windows FIPS policy enabled. |
-| ESS cleanup | After both test groups, including failures | Linux and Windows groups | Destroys the shared and any orphaned retry clusters using [`ess_cleanup_all.sh`](../scripts/steps/ess_cleanup_all.sh). |
+| ESS cleanup | After both test groups, including failures | Start ESS, Linux and Windows groups | Destroys the shared and any orphaned retry clusters using [`ess_cleanup_all.sh`](../scripts/steps/ess_cleanup_all.sh). |
 | Aggregate reports | After test groups, including failures | Linux and Windows groups | Downloads JUnit XML and sends it to the test collector; it is soft-fail. |
 
 ## Inputs, outputs, and access
