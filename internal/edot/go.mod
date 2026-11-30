@@ -19,7 +19,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/iam v1.65.0
 	github.com/aws/aws-sdk-go-v2/service/sts v1.53.0
 	github.com/aws/smithy-go v1.28.9
-	github.com/elastic/beats/v7 v7.0.0-alpha2.0.20261126075940-3a323f16630d
+	github.com/elastic/beats/v7 v7.0.0-alpha2.0.20261127073211-083cd5e5501c
 	github.com/elastic/elastic-agent v0.0.0-00010101000000-000000000000
 	github.com/elastic/mock-es v0.0.0-20260210135402-3276c233eeeb
 	github.com/elastic/opentelemetry-collector-components/connector/elasticapmconnector v0.83.0
@@ -354,7 +354,7 @@ require (
 	github.com/elastic/lumberjack v0.0.0-20260715013204-c5b60bbeaaab // indirect
 	github.com/elastic/lunes v0.2.2 // indirect
 	github.com/elastic/mito v1.29.0 // indirect
-	github.com/elastic/opentelemetry-collector-components/internal/elasticattr v0.81.0 // indirect
+	github.com/elastic/opentelemetry-collector-components/internal/elasticattr v0.83.0 // indirect
 	github.com/elastic/opentelemetry-collector-components/internal/sharedcomponent v0.0.0-20250220025958-386ba0c4bced // indirect
 	github.com/elastic/opentelemetry-collector-components/processor/lsmintervalprocessor v0.83.0 // indirect
 	github.com/elastic/opentelemetry-lib v0.52.0 // indirect

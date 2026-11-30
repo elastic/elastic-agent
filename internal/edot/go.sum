@@ -543,8 +543,8 @@ github.com/elastic/opentelemetry-collector-components/extension/apmconfigextensi
 github.com/elastic/opentelemetry-collector-components/extension/apmconfigextension v0.83.0/go.mod h1:m4AsgCVL+C4I47AK9gkKSk6Y8o5Skr12k9Fe0jeEjdM=
 github.com/elastic/opentelemetry-collector-components/extension/awscredentialsproviderextension v0.83.0 h1:wwAxuqT6GiDemZj1fD5MEalKXKad7e5f3416eBL4/hU=
 github.com/elastic/opentelemetry-collector-components/extension/awscredentialsproviderextension v0.83.0/go.mod h1:p/WphOSgeQNayhX+WVdG+X+4GrAilE+uyh58yaRqcbI=
-github.com/elastic/opentelemetry-collector-components/internal/elasticattr v0.81.0 h1:3Jue4SqbGgu8Ho7liggLcgSO4TEcN+ZgaXjqa1av5OA=
-github.com/elastic/opentelemetry-collector-components/internal/elasticattr v0.81.0/go.mod h1:FaANWG2StTn+snbXvoe0xqTzqCkCP3n/6Hcj7gt7SoY=
+github.com/elastic/opentelemetry-collector-components/internal/elasticattr v0.83.0 h1:tVLtdL3w66ncL5KlMcmZzyJ4qjbAF97UOEEjmPN+gUY=
+github.com/elastic/opentelemetry-collector-components/internal/elasticattr v0.83.0/go.mod h1:FaANWG2StTn+snbXvoe0xqTzqCkCP3n/6Hcj7gt7SoY=
 github.com/elastic/opentelemetry-collector-components/internal/sharedcomponent v0.0.0-20250220025958-386ba0c4bced h1:XcWi/S3OoeE5Qwmj381AoO3nr3AVXl4Z4QO0mqyjlzU=
 github.com/elastic/opentelemetry-collector-components/internal/sharedcomponent v0.0.0-20250220025958-386ba0c4bced/go.mod h1:8e9NcGfE2xeor8r+WV9a+hKBEkzJEDnqZN7tqb3GUe8=
 github.com/elastic/opentelemetry-collector-components/internal/testutil v0.0.0-20250613082151-282de5af1c9b h1:NWuTKdMCJlU9ehRH8V0w1Kk1QI5Vn+9OcJWIO9wI+pE=
