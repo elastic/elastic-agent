@@ -8,18 +8,20 @@
 # - security: impacts on the security of a product or a user’s deployment.
 # - upgrade: important information for someone upgrading from a prior version
 # - other: does not fit into any of the other categories
-kind: bug-fix
+kind: upgrade
 
 # Change summary; a 80ish characters long description of the change.
-summary: Load the EDOT .NET plugin in kube-stack auto-instrumentation
+summary: Update Go to 1.27.4. Elastic Agent now requires macOS 13 Ventura or later.
 
 # Long description; in case the summary is not enough to describe the change
 # this field accommodate a description without length limits.
 # NOTE: This field will be rendered only for breaking-change and known-issue kinds at the moment.
-#description:
+description: |
+  Go 1.27 drops support for macOS 12 Monterey, so Elastic Agent binaries built
+  with this change no longer run on macOS 12.
 
 # Affected component; usually one of "elastic-agent", "fleet-server", "filebeat", "metricbeat", "auditbeat", "all", etc.
-component: edot-collector
+component: elastic-agent
 
 # PR URL; optional; the PR number that added the changeset.
 # If not present is automatically filled by the tooling finding the PR where this changelog fragment has been added.
