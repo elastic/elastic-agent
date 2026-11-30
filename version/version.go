@@ -4,5 +4,5 @@
 
 package version
 
-const defaultBeatVersion = "8.19.26"
+const defaultBeatVersion = "8.19.27"
 const Agent = defaultBeatVersion
