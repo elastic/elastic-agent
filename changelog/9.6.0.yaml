@@ -5,11 +5,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/15458
       issue:
         - https://github.com/elastic/elastic-agent/issues/15437
       impact: ""
@@ -23,11 +19,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/15536
       issue: []
       impact: ""
       action: ""
@@ -44,11 +36,7 @@ entries:
         RAM available on the host.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/15708
       issue: []
       impact: ""
       action: ""
@@ -61,11 +49,7 @@ entries:
       description: The upgrader will now reserve the required diskspace for an upgrade, failing an upgrade early prior to artifact download if it detects that there's insufficient diskspace available.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/15763
       issue: []
       impact: ""
       action: ""
@@ -92,11 +76,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/15818
       issue: []
       impact: ""
       action: ""
@@ -109,11 +89,7 @@ entries:
       description: Adds an ordered agent.download.sources list for multiple upgrade artifact source URIs. The upgrader will try each URI until a valid artifact is retrieved. The existing sourceURI setting is deprecated but remains supported for backward compatibility.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/16097
       issue: []
       impact: ""
       action: ""
@@ -126,11 +102,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/16109
       issue: []
       impact: ""
       action: ""
@@ -143,11 +115,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/16120
       issue:
         - https://github.com/elastic/elastic-agent/issues/15126
       impact: ""
@@ -161,11 +129,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/16231
       issue: []
       impact: ""
       action: ""
@@ -179,11 +143,7 @@ entries:
         Managed Elastic Agents now handle a dedicated RESTART action from Fleet. The action is persisted, the agent re-executes reusing the upgrade restart machinery, and the action is acknowledged on the next startup once the restart has completed. The acknowledgement is retried until Fleet confirms receipt or the action expires.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/16332
       issue:
         - https://github.com/elastic/elastic-agent/issues/3367
       impact: ""
@@ -197,11 +157,7 @@ entries:
       description: ""
       component: all
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/16198
       issue: []
       impact: ""
       action: ""
@@ -216,11 +172,7 @@ entries:
         Disable `Single input` in the integration to keep one input per container. Agent also keeps one input per container, and logs why, when the input references a Kubernetes (or other dynamic provider) variable anywhere other than its id, its paths and the default annotation processors, for example in a condition or in a custom processor.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/16574
       issue: []
       impact: ""
       action: ""
@@ -233,11 +185,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/16517
       issue: []
       impact: ""
       action: ""
@@ -250,11 +198,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/16561
       issue: []
       impact: ""
       action: ""
@@ -268,11 +212,7 @@ entries:
         Heartbeat gained an `api` monitor type (elastic/beats#50802) for Synthetics API Journeys, exposed to Fleet policies as the `synthetics/api` input. The Elastic Distribution for OpenTelemetry Collector's component spec only listed `synthetics/browser`, `synthetics/http`, `synthetics/icmp`, and `synthetics/tcp`, so agents rejected `synthetics/api` with "input not supported - ensure you have installed the correct flavor" and API Journey monitors on private locations never ran. This adds `synthetics/api` to the spec alongside the other Heartbeat-backed inputs.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/16559
       issue: []
       impact: ""
       action: ""
@@ -285,11 +225,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/16709
       issue: []
       impact: ""
       action: ""
@@ -306,11 +242,7 @@ entries:
         cuts steady-state refresh time by ~8× and allocations by ~52×.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/16793
       issue: []
       impact: ""
       action: ""
@@ -323,11 +255,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/16826
       issue: []
       impact: ""
       action: ""
@@ -345,11 +273,7 @@ entries:
         only further restrict the global set.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/16773
       issue: []
       impact: ""
       action: ""
@@ -362,11 +286,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/16841
       issue: []
       impact: ""
       action: ""
@@ -379,11 +299,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/16897
       issue: []
       impact: ""
       action: ""
@@ -409,11 +325,7 @@ entries:
         in that case.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/16957
       issue: []
       impact: ""
       action: ""
@@ -426,11 +338,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/16877
       issue: []
       impact: ""
       action: ""
@@ -450,11 +358,7 @@ entries:
         launch time.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/16888
       issue: []
       impact: ""
       action: ""
@@ -467,11 +371,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/16900
       issue: []
       impact: ""
       action: ""
@@ -484,11 +384,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/16902
       issue:
         - https://github.com/elastic/elastic-agent/issues/16284
       impact: ""
@@ -502,11 +398,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/16917
       issue: []
       impact: ""
       action: ""
@@ -520,11 +412,7 @@ entries:
         The Elastic Agent now verifies the signature of a received Fleet RESTART action before restarting. When tamper protection configures a signature validation key, a RESTART action with a missing or invalid signature is rejected and the agent is not restarted; when no key is configured an unsigned action is accepted as before. This mirrors the MIGRATE action handling.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/16918
       issue:
         - https://github.com/elastic/elastic-agent/issues/3367
       impact: ""
@@ -538,11 +426,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/16921
       issue: []
       impact: ""
       action: ""
@@ -557,11 +441,7 @@ entries:
         first host, so all data was sent to that host and the others were never used.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/16937
       issue: []
       impact: ""
       action: ""
@@ -574,11 +454,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/16944
       issue:
         - https://github.com/elastic/beats/issues/53390
       impact: ""
@@ -598,11 +474,7 @@ entries:
         `${agent.id} == '<id>'` input conditions that Synthetics private locations assign to agents.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/16972
       issue: []
       impact: ""
       action: ""
@@ -615,11 +487,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/16929
       issue:
         - https://github.com/elastic/elastic-agent/issues/16362
       impact: ""
@@ -640,11 +508,7 @@ entries:
         policy's TLS certificate or CAs change, even if the Fleet hosts stay the same.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17014
       issue: []
       impact: ""
       action: ""
@@ -658,11 +522,7 @@ entries:
         The elasticmonitoring receiver waited on a channel that was only closed by the goroutine launched in `Start` causing it to hang on shutdown when a component failed to start.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17027
       issue: []
       impact: ""
       action: ""
@@ -676,11 +536,7 @@ entries:
         The coordinator's state Broadcaster kept the last published values alive in its ring buffer even when no subscriber could still receive them. These values are now cleared, which lowers live heap for agents running many units.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17107
       issue: []
       impact: ""
       action: ""
@@ -697,11 +553,7 @@ entries:
         configured to run the agent with least-privilege permissions.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17112
       issue: []
       impact: ""
       action: ""
@@ -718,11 +570,7 @@ entries:
         kube-state-metrics need to run on OpenShift.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17113
       issue: []
       impact: ""
       action: ""
@@ -735,11 +583,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17118
       issue: []
       impact: ""
       action: ""
@@ -766,11 +610,7 @@ entries:
         The receiver name now includes the input ID, so two inputs of the same type with identically named streams no longer collapse into a single receiver.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17148
       issue: []
       impact: ""
       action: ""
@@ -783,11 +623,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17183
       issue: []
       impact: ""
       action: ""
@@ -814,11 +650,7 @@ entries:
         Prevent runtime panics in Elastic Agent's OTel collector manager when receiving empty or malformed health status payloads lacking event data.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17208
       issue: []
       impact: ""
       action: ""
@@ -831,11 +663,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17232
       issue: []
       impact: ""
       action: ""
@@ -848,11 +676,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17233
       issue: []
       impact: ""
       action: ""
@@ -865,11 +689,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17249
       issue: []
       impact: ""
       action: ""
@@ -882,11 +702,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17256
       issue: []
       impact: ""
       action: ""
@@ -899,11 +715,7 @@ entries:
       description: Elastic Agent adds its tags from Fleet or from the standalone configuration to the tags field of the events that it collects. The tags that an integration sets stay and the agent tags come after them. To use this feature, enable the agent.features.include_tags_in_events.enabled flag.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17301
       issue: []
       impact: ""
       action: ""
@@ -916,11 +728,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17322
       issue: []
       impact: ""
       action: ""
@@ -933,11 +741,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17346
       issue: []
       impact: ""
       action: ""
@@ -950,11 +754,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17359
       issue: []
       impact: ""
       action: ""
@@ -967,11 +767,7 @@ entries:
       description: ""
       component: edot-collector
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17451
       issue: []
       impact: ""
       action: ""
@@ -984,11 +780,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17448
       issue:
         - https://github.com/elastic/elastic-agent/issues/14585
       impact: ""
@@ -1002,11 +794,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17522
       issue:
         - https://github.com/elastic/elastic-agent/issues/17450
       impact: ""
@@ -1041,11 +829,7 @@ entries:
         UPGRADE action still requires the installed layout.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17554
       issue: []
       impact: ""
       action: ""
@@ -1062,11 +846,7 @@ entries:
         monitors: about 3.7s for 1000 monitors.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17576
       issue: []
       impact: ""
       action: ""
@@ -1079,11 +859,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17604
       issue:
         - https://github.com/elastic/elastic-agent/issues/17590
       impact: ""
@@ -1097,11 +873,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17588
       issue: []
       impact: ""
       action: ""
@@ -1117,11 +889,7 @@ entries:
         for Beats based inputs which are configured to retry on 401 by default.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17598
       issue:
         - https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52437
       impact: ""
@@ -1140,10 +908,6 @@ entries:
       component: elastic-agent
       pr:
         - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
       issue: []
       impact: ""
       action: ""
@@ -1156,11 +920,7 @@ entries:
       description: The Elastic Agent package for Windows ARM64 includes the Npcap installer and can capture network traffic on Windows ARM64 hosts.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17663
       issue: []
       impact: ""
       action: ""
@@ -1173,11 +933,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17668
       issue: []
       impact: ""
       action: ""
@@ -1190,11 +946,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17715
       issue:
         - https://github.com/elastic/elastic-agent/issues/17714
       impact: ""
@@ -1208,11 +960,7 @@ entries:
       description: ""
       component: all
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17087
       issue: []
       impact: ""
       action: ""
@@ -1225,11 +973,7 @@ entries:
       description: The internal logs of the Agent, which diagnostics collects, are now written to data/logs/<build> instead of the logs directory of the installation directory (data/elastic-agent-<build>/logs). Both are inside the installation directory of the Agent, but the new one is not removed with an old build. The logs of the running build and of the latest previous build are kept. Tools that read the logs from the versioned directory need the new path.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17802
       issue:
         - https://github.com/elastic/elastic-agent/issues/17234
       impact: ""
@@ -1243,11 +987,7 @@ entries:
       description: The elastic_diagnostics extension kept every diagnostics hook a beat receiver registered, so each receiver restart on a config reload left the old receiver in memory and added duplicate files to diagnostics bundles. The extension now drops a component's hooks when the collector reports that it has stopped, and registering a hook again for the same receiver and file replaces the old one.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/18033
       issue: []
       impact: ""
       action: ""
@@ -1260,11 +1000,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17893
       issue: []
       impact: ""
       action: ""
@@ -1277,11 +1013,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17893
       issue: []
       impact: ""
       action: ""
@@ -1294,11 +1026,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17897
       issue: []
       impact: ""
       action: ""
@@ -1337,11 +1065,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17938
       issue: []
       impact: ""
       action: ""
@@ -1354,11 +1078,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17977
       issue: []
       impact: ""
       action: ""
@@ -1375,11 +1095,7 @@ entries:
         See https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/52027
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17977
       issue: []
       impact: |
         An EDOT Collector configuration that sets any of the removed settings on an `elasticsearch` exporter fails to load,
@@ -1403,11 +1119,7 @@ entries:
         See https://github.com/open-telemetry/opentelemetry-collector/pull/15973
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/17977
       issue: []
       impact: |
         An EDOT Collector configuration that sets any of the removed settings fails to load, and the Collector does not start.
@@ -1423,11 +1135,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/18021
       issue: []
       impact: ""
       action: ""
@@ -1440,11 +1148,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17636
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18286
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18128
+        - https://github.com/elastic/elastic-agent/pull/18059
       issue:
         - https://github.com/elastic/elastic-agent/issues/18047
       impact: ""
