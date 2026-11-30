@@ -15,6 +15,7 @@ import (
 	"github.com/elastic/elastic-agent/internal/pkg/agent/errors"
 	"github.com/elastic/elastic-agent/internal/pkg/hostinfo"
 	"github.com/elastic/elastic-agent/internal/pkg/release"
+	"github.com/elastic/elastic-agent/pkg/features"
 
 	"github.com/elastic/go-sysinfo/types"
 )
@@ -46,10 +47,26 @@ func NewECSMetadata(agent Agent, host hostinfo.Info) *ecsmeta.ECSMeta {
 				BuildOriginal: release.Info().String(),
 				// only upgradeable if running from Agent installer and running under the
 				// control of the system supervisor (or built specifically with upgrading enabled)
-				Upgradeable:  release.Upgradeable() || (paths.RunningInstalled() && RunningUnderSupervisor()),
-				LogLevel:     agent.GetLogLevelRuntime(),
-				Unprivileged: agent.Unprivileged(),
-				FIPS:         release.FIPSDistribution(),
+				Upgradeable: release.Upgradeable() || (paths.RunningInstalled() && RunningUnderSupervisor()),
+				// Uninstallable via the Fleet remote UNINSTALL action only when the
+				// agent can actually execute it. This mirrors Coordinator.Uninstall's
+				// preconditions so the agent never advertises support it cannot honor
+				// (which would strand it in Fleet's pending-uninstall state): it must
+				// be installed and supervised, and privileged — an unprivileged agent's
+				// service runs as a non-root user and cannot remove its own service.
+				// Requiring RunningInstalled also excludes containers (not installed via
+				// the install command). Older agents that don't support UNINSTALL omit
+				// this flag, which signals Fleet Server to keep the legacy unenroll
+				// behavior.
+				//
+				// The capability can also be disabled per-agent from Fleet via the
+				// policy feature flag agent.features.remote_uninstall.enabled: false,
+				// in which case the agent advertises uninstallable=false and Fleet keeps
+				// the legacy unenroll behavior for it.
+				Uninstallable: features.RemoteUninstall() && !agent.Unprivileged() && paths.RunningInstalled() && RunningUnderSupervisor(),
+				LogLevel:      agent.GetLogLevelRuntime(),
+				Unprivileged:  agent.Unprivileged(),
+				FIPS:          release.FIPSDistribution(),
 			},
 		},
 		Host: &ecsmeta.HostECSMeta{
