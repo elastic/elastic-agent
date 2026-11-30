@@ -20,10 +20,13 @@ description: |
   In the OTel runtime, the Elasticsearch exporter's `sending_queue.batch` settings are now generated with
   `sizer: bytes`, a `min_size` of 1 MiB and a `max_size` of 50 MiB. Before, they were generated with `sizer: items`.
 
-  This affects outputs that override only some of the batch settings under `otel.exporter.sending_queue.batch`.
-  A size that was written as a number of events is now read as a number of bytes. For example, an override that
-  sets only `max_size: 500` now means 500 bytes. That is below the generated `min_size`, so the
-  OTel Collector rejects the configuration as invalid.
+  This affects outputs that set `min_size` or `max_size` under `otel.exporter.sending_queue.batch` without also
+  setting `sizer`. A size that was written as a number of events is now read as a number of bytes. For example:
+
+  - An override that sets only `max_size: 5000` now means 5000 bytes. That is below the generated `min_size`,
+    so the OTel Collector rejects the configuration as invalid.
+  - An override that sets `min_size: 500` and `max_size: 1000` now limits a batch to 1000 bytes. Events larger
+    than that cannot be sent and are dropped.
 
   Before you upgrade, check every output that sets `otel.exporter.sending_queue.batch`:
 
