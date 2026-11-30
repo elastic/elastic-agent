@@ -1992,9 +1992,7 @@ func TestContainerEnvOverridesFleetServerTLS(t *testing.T) {
 	envCAPath := filepath.Join(t.TempDir(), "ca.crt")
 	require.NoError(t, os.WriteFile(envCAPath, rootPair.Cert, 0o644))
 
-	origCfg := paths.Config()
-	t.Cleanup(func() { paths.SetConfig(origCfg) })
-	paths.SetConfig(t.TempDir())
+	pathstest.SetConfig(t, t.TempDir())
 	t.Setenv("FLEET_SERVER_ENABLE", "1")
 	for _, key := range []string{"FLEET_SERVER_CERT", "FLEET_SERVER_CERT_KEY", "FLEET_SERVER_CERT_KEY_PASSPHRASE", "FLEET_SERVER_CLIENT_AUTH", "FLEET_CA"} {
 		if orig, ok := os.LookupEnv(key); ok {
