@@ -2,9 +2,9 @@
 navigation_title: Prometheus remote write v1 receiver
 description: The Prometheus remote write v1 receiver is an OpenTelemetry Collector component that receives metrics from Prometheus using the remote write 1.0 protocol.
 applies_to:
-  stack: ga 9.6
+  stack: beta 9.6
   serverless:
-    observability: ga
+    observability: beta
 products:
   - id: elastic-agent
   - id: observability
