@@ -7,10 +7,9 @@ This is an independent Elastic Agent release. Independent Elastic Agent releases
 
 ### Features and enhancements [elastic-agent-9.5.7+build202611302114-features-enhancements]
 
-* The Elastic Defend `get-file` response action can now collect many files into one archive on Linux, macOS, and Windows. Use `*` and `?` in any part of a path, and `**` as the last part. For example, `dir/*` collects the files in a folder, and `dir/**` collects all files below it. You can also give a list of up to 100 paths. The archive contains a `manifest.json` file that gives the collection details and the status of each file.
-* Add a `--force` option to the Elastic Defend `get-file` response action on Windows. It lets Elastic Defend collect files that are locked by the operating system, such as registry hives and some event logs. A file that cannot be read in full is reported as locked, and is never uploaded as if it were complete.
-* The Elastic Defend `get-file` response action now calculates the SHA-256 and the size from the bytes that it stores in the zip, for files of all sizes. On Linux and macOS, the action now collects a file that grows during the collection.
-* The Elastic Defend `get-file` response action result now includes `zip_sha256`, the SHA-256 of the uploaded zip. With it, you can verify the downloaded archive.
+* The Elastic Defend `get-file` response action can now collect multiple files into one archive on Linux, macOS, and Windows. Use `*` and `?` in any part of a path, and `**` as the last part. For example, `dir/*` collects the files in a folder, and `dir/**` collects all files below it. You can also give a list of up to 100 paths. The archive contains a `manifest.json` file that gives the collection details and the status of each file.
+* Add a `--force` option to the Elastic Defend `get-file` response action on Windows. It lets Elastic Defend collect files that are locked by the operating system, such as registry hives and some event logs. Files that can't be read in full are reported as locked instead of being uploaded incomplete.
+* The Elastic Defend `get-file` response action now computes each file's SHA-256 hash and size from the bytes stored in the archive. The action response also includes `zip_sha256`, the SHA-256 of the uploaded archive, so you can verify the download.
 * On macOS and Windows, the Elastic Defend `get-file` response action no longer downloads a file that is only in cloud storage, such as iCloud Drive or OneDrive. The action returns the error `ra_get-file_error_cloud-only` instead. Download the file on the host, then run the action again.
 
 
