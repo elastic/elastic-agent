@@ -39,7 +39,8 @@ settings:
     compile:
       cgo: true
       env:
-        GOEXPERIMENT: systemcrypto
+        # microsoft/go 1.27 enables system crypto automatically and rejects
+        # GOEXPERIMENT=systemcrypto, so FIPS builds no longer set it.
         MS_GOTOOLCHAIN_TELEMETRY_ENABLED: "0"
       tags:
         - requirefips
