@@ -198,17 +198,6 @@ func (ad *ActionDispatcher) Dispatch(ctx context.Context, detailsSetter details.
 	// gather queued actions that need to be dispatched and separate expired actions
 	actions = ad.mergeWithQueuedActions(now, actions, &upgradeDetailsNeedUpdate)
 
-	// Re-apply the uninstall gate to the merged set. Actions dequeued from the
-	// persisted queue did not pass through the receipt-time gate at the top of
-	// Dispatch, and the agent's state may have changed since they were queued (a
-	// POLICY_CHANGE may have re-enrolled the agent, or remote uninstall may have
-	// been disabled). Re-checking here rejects a queued UNINSTALL that is no longer
-	// eligible, and an action queued before an UNENROLL (e.g. a scheduled upgrade)
-	// that must not run while the agent is awaiting uninstall, instead of letting
-	// them reach their handler unconditionally. It is a no-op for freshly received
-	// actions that already passed the gate above.
-	actions = ad.gateUninstallActions(ctx, actions, acker)
-
 	if upgradeDetailsNeedUpdate {
 		upgradeDetailsNeedUpdate = false
 		ad.updateUpgradeDetails(now, detailsSetter)
@@ -239,6 +228,23 @@ func (ad *ActionDispatcher) Dispatch(ctx context.Context, detailsSetter details.
 		if err = ctx.Err(); err != nil {
 			ad.errCh <- err
 			return
+		}
+
+		// Re-check uninstall eligibility immediately before dispatching, using the
+		// agent's current state. An earlier action in this batch may have changed it
+		// (an UNENROLL puts the agent into the awaiting-uninstall state; a
+		// POLICY_CHANGE resumes a re-enrolled agent), and an action dequeued from the
+		// persisted queue may have become ineligible since it was queued in an earlier
+		// check-in. The receipt-time gate at the top of Dispatch cannot observe these
+		// transitions because it runs before any handler. On rejection the failure is
+		// acked (committed below) and the action is not dispatched.
+		if rejectErr := ad.uninstallGateError(action); rejectErr != nil {
+			ad.log.Warnf("rejecting action id %q of type %q before dispatch: %v", action.ID(), action.Type(), rejectErr)
+			markActionError(action, rejectErr)
+			if ackErr := acker.Ack(ctx, action); ackErr != nil {
+				ad.log.Errorf("failed to ack rejected action id %q: %v", action.ID(), ackErr)
+			}
+			continue
 		}
 
 		if err := ad.dispatchAction(ctx, action, acker); err != nil {
@@ -313,26 +319,11 @@ func (ad *ActionDispatcher) gateUninstallActions(ctx context.Context, actions []
 	if ad.wasUnenrolled == nil {
 		return actions
 	}
-	awaitingUninstall := ad.wasUnenrolled()
-	// The remote uninstall capability can be disabled per-agent from Fleet. When
-	// it is, the agent must not honor an UNINSTALL even if one is delivered: Fleet
-	// should not send one (the agent stops advertising uninstallable), but the
-	// agent is the authoritative enforcer of its own policy.
-	remoteUninstallDisabled := ad.remoteUninstallEnabled != nil && !ad.remoteUninstallEnabled()
 
 	kept := make([]fleetapi.Action, 0, len(actions))
 	rejected := false
 	for _, a := range actions {
-		var rejectErr error
-		switch {
-		case a.Type() == fleetapi.ActionTypeUninstall && remoteUninstallDisabled:
-			rejectErr = errUninstallDisabled
-		case awaitingUninstall && !isAllowedWhileAwaitingUninstall(a.Type()):
-			rejectErr = errActionWhileAwaitingUninstall
-		case !awaitingUninstall && a.Type() == fleetapi.ActionTypeUninstall:
-			rejectErr = errUninstallRequiresUnenroll
-		}
-
+		rejectErr := ad.uninstallGateError(a)
 		if rejectErr == nil {
 			kept = append(kept, a)
 			continue
@@ -355,6 +346,33 @@ func (ad *ActionDispatcher) gateUninstallActions(ctx context.Context, actions []
 	}
 
 	return kept
+}
+
+// uninstallGateError returns the reason an action must be rejected under the
+// agent-enforced remote-uninstall policy given the agent's current state, or nil
+// when the action may proceed. It reads the agent's state (wasUnenrolled,
+// remoteUninstallEnabled) on every call, so it reflects state changes made by an
+// earlier action in the same dispatch batch. It returns nil when the
+// unenroll-state predicate is not wired (the agent's state cannot be determined).
+func (ad *ActionDispatcher) uninstallGateError(a fleetapi.Action) error {
+	if ad.wasUnenrolled == nil {
+		return nil
+	}
+	awaitingUninstall := ad.wasUnenrolled()
+	// The remote uninstall capability can be disabled per-agent from Fleet. When
+	// it is, the agent must not honor an UNINSTALL even if one is delivered: Fleet
+	// should not send one (the agent stops advertising uninstallable), but the
+	// agent is the authoritative enforcer of its own policy.
+	remoteUninstallDisabled := ad.remoteUninstallEnabled != nil && !ad.remoteUninstallEnabled()
+	switch {
+	case a.Type() == fleetapi.ActionTypeUninstall && remoteUninstallDisabled:
+		return errUninstallDisabled
+	case awaitingUninstall && !isAllowedWhileAwaitingUninstall(a.Type()):
+		return errActionWhileAwaitingUninstall
+	case !awaitingUninstall && a.Type() == fleetapi.ActionTypeUninstall:
+		return errUninstallRequiresUnenroll
+	}
+	return nil
 }
 
 // isAllowedWhileAwaitingUninstall reports whether an action type may be acted on

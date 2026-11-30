@@ -1416,12 +1416,12 @@ func TestMergeWithQueuedActionsExpiredUninstall(t *testing.T) {
 	assert.False(t, needUpdate, "an expired uninstall must not trigger an upgrade-details update")
 }
 
-func TestDispatchReGatesDequeuedUninstall(t *testing.T) {
-	// A queued UNINSTALL that becomes ineligible before it is due (here: the agent
-	// was re-enrolled, so it is no longer awaiting an uninstall) must be rejected
-	// when it is dequeued and merged, not dispatched to the uninstall handler. The
-	// receipt-time gate does not see dequeued actions, so the dispatcher re-applies
-	// the gate after merging the queue.
+func TestDispatchRejectsIneligibleDequeuedUninstall(t *testing.T) {
+	// A queued UNINSTALL that became ineligible in an earlier check-in (here: the
+	// agent was re-enrolled, so it is no longer awaiting an uninstall) must be
+	// rejected when it is dequeued, not dispatched to the uninstall handler. The
+	// receipt-time gate does not see dequeued actions, so the dispatcher re-checks
+	// eligibility per action just before dispatching it.
 	now := time.Now().UTC()
 	rfc := func(ts time.Time) string { return ts.Format(time.RFC3339) }
 
@@ -1437,14 +1437,85 @@ func TestDispatchReGatesDequeuedUninstall(t *testing.T) {
 	require.NoError(t, d.Register(&fleetapi.ActionUninstall{}, handler))
 
 	acker := &recordingAcker{}
-	// Runs synchronously: the action is rejected and removed, so Dispatch returns
-	// without writing to the errors channel.
-	d.Dispatch(context.Background(), func(*details.Details) {}, acker)
+	go d.Dispatch(context.Background(), func(*details.Details) {}, acker)
+	require.NoError(t, <-d.Errors())
 
 	handler.AssertNotCalled(t, "Handle", mock.Anything, mock.Anything, mock.Anything)
 	require.Len(t, acker.acked, 1, "the ineligible dequeued UNINSTALL must be acked as rejected")
 	assert.Equal(t, "u1", acker.acked[0].ID())
 	assert.ErrorIs(t, queuedUninstall.Err, errUninstallRequiresUnenroll)
+}
+
+func TestDispatchRechecksEligibilityPerHandler(t *testing.T) {
+	now := time.Now().UTC()
+	rfc := func(ts time.Time) string { return ts.Format(time.RFC3339) }
+
+	t.Run("upgrade queued before an unenroll is rejected after the unenroll runs", func(t *testing.T) {
+		// A scheduled UPGRADE is already queued and becomes due in the same batch as
+		// a freshly received UNENROLL. The UNENROLL runs first and puts the agent
+		// into the awaiting-uninstall state; the upgrade must then be rejected rather
+		// than run on an unenrolled agent. The up-front gate cannot catch this
+		// because it runs before the UNENROLL handler.
+		queuedUpgrade := &fleetapi.ActionUpgrade{
+			ActionID:        "up1",
+			ActionType:      fleetapi.ActionTypeUpgrade,
+			ActionStartTime: rfc(now.Add(-time.Hour)), // due
+		}
+		d := newTestDispatcher(t, queuedUpgrade)
+
+		awaiting := false
+		d.SetWasUnenrolled(func() bool { return awaiting })
+
+		unenrollHandler := &mockHandler{}
+		unenrollHandler.On("Handle", mock.Anything, mock.Anything, mock.Anything).
+			Run(func(mock.Arguments) { awaiting = true }).Return(nil).Once()
+		require.NoError(t, d.Register(&fleetapi.ActionUnenroll{}, unenrollHandler))
+
+		upgradeHandler := &mockHandler{}
+		require.NoError(t, d.Register(&fleetapi.ActionUpgrade{}, upgradeHandler))
+
+		unenroll := &fleetapi.ActionUnenroll{ActionID: "ue1", ActionType: fleetapi.ActionTypeUnenroll}
+		acker := &recordingAcker{}
+		go d.Dispatch(context.Background(), func(*details.Details) {}, acker, unenroll)
+		require.NoError(t, <-d.Errors())
+
+		unenrollHandler.AssertCalled(t, "Handle", mock.Anything, mock.Anything, mock.Anything)
+		upgradeHandler.AssertNotCalled(t, "Handle", mock.Anything, mock.Anything, mock.Anything)
+		assert.ErrorIs(t, queuedUpgrade.Err, errActionWhileAwaitingUninstall)
+	})
+
+	t.Run("uninstall queued before a re-enroll is rejected after the policy change runs", func(t *testing.T) {
+		// A queued UNINSTALL becomes due in the same batch as a freshly received
+		// POLICY_CHANGE that re-enrolls the agent. The POLICY_CHANGE runs first and
+		// takes the agent out of the awaiting-uninstall state; the uninstall must
+		// then be rejected rather than execute on a re-enrolled agent.
+		queuedUninstall := &fleetapi.ActionUninstall{
+			ActionID:        "u1",
+			ActionType:      fleetapi.ActionTypeUninstall,
+			ActionStartTime: rfc(now.Add(-time.Hour)), // due
+		}
+		d := newTestDispatcher(t, queuedUninstall)
+
+		awaiting := true
+		d.SetWasUnenrolled(func() bool { return awaiting })
+
+		policyHandler := &mockHandler{}
+		policyHandler.On("Handle", mock.Anything, mock.Anything, mock.Anything).
+			Run(func(mock.Arguments) { awaiting = false }).Return(nil).Once()
+		require.NoError(t, d.Register(&fleetapi.ActionPolicyChange{}, policyHandler))
+
+		uninstallHandler := &mockHandler{}
+		require.NoError(t, d.Register(&fleetapi.ActionUninstall{}, uninstallHandler))
+
+		policy := &fleetapi.ActionPolicyChange{ActionID: "p1", ActionType: fleetapi.ActionTypePolicyChange}
+		acker := &recordingAcker{}
+		go d.Dispatch(context.Background(), func(*details.Details) {}, acker, policy)
+		require.NoError(t, <-d.Errors())
+
+		policyHandler.AssertCalled(t, "Handle", mock.Anything, mock.Anything, mock.Anything)
+		uninstallHandler.AssertNotCalled(t, "Handle", mock.Anything, mock.Anything, mock.Anything)
+		assert.ErrorIs(t, queuedUninstall.Err, errUninstallRequiresUnenroll)
+	})
 }
 
 func TestReportUninstallPending(t *testing.T) {
