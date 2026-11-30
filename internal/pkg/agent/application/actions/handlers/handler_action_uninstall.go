@@ -41,6 +41,15 @@ type Uninstall struct {
 	log       *logger.Logger
 	agentInfo info.Agent
 	coord     uninstallCoordinator
+
+	// signatureValidationKeyFn returns the key used to verify the UNINSTALL
+	// action signature. It defaults to the live protection key. Managed mode
+	// overrides it to use the key captured at unenroll time while the agent is
+	// awaiting a remote uninstall, because by then the empty unenroll policy has
+	// reset the live protection config (see state_store UninstallContext). Using
+	// the live (now empty) key would skip cryptographic verification entirely and
+	// accept a tampered action.
+	signatureValidationKeyFn func() []byte
 }
 
 // NewUninstall creates a new Uninstall handler.
@@ -49,7 +58,16 @@ func NewUninstall(log *logger.Logger, agentInfo info.Agent, coord uninstallCoord
 		log:       log,
 		agentInfo: agentInfo,
 		coord:     coord,
+		signatureValidationKeyFn: func() []byte {
+			return coord.Protection().SignatureValidationKey
+		},
 	}
+}
+
+// SetSignatureValidationKeyFn overrides the source of the signature validation
+// key used to verify the UNINSTALL action. See the signatureValidationKeyFn field.
+func (h *Uninstall) SetSignatureValidationKeyFn(fn func() []byte) {
+	h.signatureValidationKeyFn = fn
 }
 
 // Handle handles the UNINSTALL action.
@@ -75,7 +93,7 @@ func (h *Uninstall) Handle(ctx context.Context, a fleetapi.Action, ack acker.Ack
 	// host may have hibernated and the action expired while it waited out its
 	// grace period, but re-rejecting it here would needlessly leave the agent
 	// installed, so once invoked we commit to the uninstall.
-	if _, err := protection.VerifyActionSignature(action, h.coord.Protection().SignatureValidationKey, h.agentInfo.AgentID()); err != nil {
+	if _, err := protection.VerifyActionSignature(action, h.signatureValidationKeyFn(), h.agentInfo.AgentID()); err != nil {
 		return fmt.Errorf("uninstall action %s rejected: signature verification failed: %w", action.ActionID, err)
 	}
 

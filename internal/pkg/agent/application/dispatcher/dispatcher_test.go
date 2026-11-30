@@ -1391,6 +1391,62 @@ func TestScheduleUninstallActions(t *testing.T) {
 	})
 }
 
+func TestMergeWithQueuedActionsExpiredUninstall(t *testing.T) {
+	now := time.Now().UTC()
+	rfc := func(ts time.Time) string { return ts.Format(time.RFC3339) }
+
+	// An UNINSTALL that was valid when queued but has since expired (e.g. the host
+	// was stopped during the grace period) must be routed to its handler with an
+	// error so the handler fail-acks it, not silently dropped like other expired
+	// queued actions: the uninstall is terminal and Fleet needs the result.
+	expiredUninstall := &fleetapi.ActionUninstall{
+		ActionID:         "u1",
+		ActionType:       fleetapi.ActionTypeUninstall,
+		ActionStartTime:  rfc(now.Add(-time.Hour)),   // due
+		ActionExpiration: rfc(now.Add(-time.Minute)), // expired
+	}
+	d := newTestDispatcher(t, expiredUninstall)
+
+	needUpdate := false
+	out := d.mergeWithQueuedActions(now, nil, &needUpdate)
+
+	require.Len(t, out, 1, "the expired uninstall must be returned for the handler, not dropped")
+	assert.Equal(t, "u1", out[0].ID())
+	require.ErrorContains(t, expiredUninstall.Err, "expired")
+	assert.False(t, needUpdate, "an expired uninstall must not trigger an upgrade-details update")
+}
+
+func TestDispatchReGatesDequeuedUninstall(t *testing.T) {
+	// A queued UNINSTALL that becomes ineligible before it is due (here: the agent
+	// was re-enrolled, so it is no longer awaiting an uninstall) must be rejected
+	// when it is dequeued and merged, not dispatched to the uninstall handler. The
+	// receipt-time gate does not see dequeued actions, so the dispatcher re-applies
+	// the gate after merging the queue.
+	now := time.Now().UTC()
+	rfc := func(ts time.Time) string { return ts.Format(time.RFC3339) }
+
+	queuedUninstall := &fleetapi.ActionUninstall{
+		ActionID:        "u1",
+		ActionType:      fleetapi.ActionTypeUninstall,
+		ActionStartTime: rfc(now.Add(-time.Hour)), // due
+	}
+	d := newTestDispatcher(t, queuedUninstall)
+	d.SetWasUnenrolled(func() bool { return false }) // re-enrolled: no longer awaiting uninstall
+
+	handler := &mockHandler{}
+	require.NoError(t, d.Register(&fleetapi.ActionUninstall{}, handler))
+
+	acker := &recordingAcker{}
+	// Runs synchronously: the action is rejected and removed, so Dispatch returns
+	// without writing to the errors channel.
+	d.Dispatch(context.Background(), func(*details.Details) {}, acker)
+
+	handler.AssertNotCalled(t, "Handle", mock.Anything, mock.Anything, mock.Anything)
+	require.Len(t, acker.acked, 1, "the ineligible dequeued UNINSTALL must be acked as rejected")
+	assert.Equal(t, "u1", acker.acked[0].ID())
+	assert.ErrorIs(t, queuedUninstall.Err, errUninstallRequiresUnenroll)
+}
+
 func TestReportUninstallPending(t *testing.T) {
 	t.Run("reports the queued uninstall", func(t *testing.T) {
 		pending := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall, ActionStartTime: time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}

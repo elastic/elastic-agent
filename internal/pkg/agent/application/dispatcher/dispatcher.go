@@ -198,6 +198,17 @@ func (ad *ActionDispatcher) Dispatch(ctx context.Context, detailsSetter details.
 	// gather queued actions that need to be dispatched and separate expired actions
 	actions = ad.mergeWithQueuedActions(now, actions, &upgradeDetailsNeedUpdate)
 
+	// Re-apply the uninstall gate to the merged set. Actions dequeued from the
+	// persisted queue did not pass through the receipt-time gate at the top of
+	// Dispatch, and the agent's state may have changed since they were queued (a
+	// POLICY_CHANGE may have re-enrolled the agent, or remote uninstall may have
+	// been disabled). Re-checking here rejects a queued UNINSTALL that is no longer
+	// eligible, and an action queued before an UNENROLL (e.g. a scheduled upgrade)
+	// that must not run while the agent is awaiting uninstall, instead of letting
+	// them reach their handler unconditionally. It is a no-op for freshly received
+	// actions that already passed the gate above.
+	actions = ad.gateUninstallActions(ctx, actions, acker)
+
 	if upgradeDetailsNeedUpdate {
 		upgradeDetailsNeedUpdate = false
 		ad.updateUpgradeDetails(now, detailsSetter)
@@ -650,6 +661,16 @@ func (ad *ActionDispatcher) mergeWithQueuedActions(ts time.Time, actions []fleet
 				// this is an expired upgrade action thus we need to recalculate the upgrade details
 				*upgradeDetailsNeedUpdate = true
 				expiredUpgradeActions = append(expiredUpgradeActions, action)
+			} else if ua, ok := action.(*fleetapi.ActionUninstall); ok {
+				// An UNINSTALL that was valid when queued but expired before its
+				// start_time arrived (for example the host was stopped, or it sat
+				// between dispatcher flushes) is terminal: Fleet needs the result, so
+				// it must not be silently dropped. Route it to its handler with the
+				// error set so the handler acknowledges the failure without executing
+				// the uninstall (see the action.Err branch in the UNINSTALL handler).
+				ua.Err = fmt.Errorf("uninstall action expired at %s before it could run", ua.ActionExpiration)
+				ad.log.Warnf("queued uninstall action %s expired before running; acknowledging the failure", ua.ID())
+				actions = append(actions, action)
 			} else {
 				expired = append(expired, action)
 			}

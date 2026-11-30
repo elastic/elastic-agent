@@ -279,3 +279,62 @@ func TestActionUnenrollHandlerGateway(t *testing.T) {
 		require.True(t, closed.Load(), "an agent-detected unenroll must close the gateway")
 	})
 }
+
+// TestActionUnenrollHandlerCapturesUninstallContext verifies that a
+// Fleet-delivered UNENROLL captures and persists the signature validation key
+// and remote-uninstall flag before the empty unenroll policy resets them, so a
+// follow-up remote UNINSTALL can still be validated, while an agent-detected
+// unenroll captures nothing.
+func TestActionUnenrollHandlerCapturesUninstallContext(t *testing.T) {
+	ctx, cn := context.WithCancel(context.Background())
+	defer cn()
+
+	log, _ := logger.New("", false)
+	coord := &MockActionCoordinator{}
+	acker := &MockAcker{}
+
+	ch := make(chan coordinator.ConfigChange, 1)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case cc := <-ch:
+				_ = cc.Ack()
+			}
+		}
+	}()
+
+	key := []byte("signing-key")
+
+	newHandler := func(t *testing.T) (*Unenroll, *store.StateStore) {
+		s, err := storage.NewDiskStore(filepath.Join(t.TempDir(), "state.json"))
+		require.NoError(t, err)
+		st, err := store.NewStateStore(log, s)
+		require.NoError(t, err)
+		h := NewUnenroll(log, coord, ch, nil, st)
+		h.tamperProtectionFn = func() bool { return false }
+		h.SetCaptureUninstallContextFn(func() ([]byte, bool) { return key, false })
+		return h, st
+	}
+
+	t.Run("fleet unenroll captures and persists the context", func(t *testing.T) {
+		h, st := newHandler(t)
+		a := &fleetapi.ActionUnenroll{ActionID: "u1", ActionType: "UNENROLL"}
+		require.NoError(t, h.handle(ctx, a, acker, 100*time.Millisecond))
+
+		gotKey, gotRemoteUninstall, ok := st.UninstallContext()
+		require.True(t, ok, "a Fleet UNENROLL must capture the uninstall context")
+		require.Equal(t, key, gotKey)
+		require.False(t, gotRemoteUninstall, "the captured remote-uninstall flag must be preserved")
+	})
+
+	t.Run("agent-detected unenroll captures nothing", func(t *testing.T) {
+		h, st := newHandler(t)
+		a := &fleetapi.ActionUnenroll{ActionID: "u2", ActionType: "UNENROLL", IsDetected: true}
+		require.NoError(t, h.handle(ctx, a, acker, 100*time.Millisecond))
+
+		_, _, ok := st.UninstallContext()
+		require.False(t, ok, "an agent-detected unenroll is not part of the remote-uninstall flow")
+	})
+}

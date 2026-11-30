@@ -134,6 +134,68 @@ func (m *managedConfigManager) Run(ctx context.Context) error {
 	// Initialize the actionDispatcher.
 	policyChanger := m.initDispatcher(gatewayCancel)
 
+	// Install the dispatcher's uninstall predicates before any action is
+	// dispatched, including the policy/action restored from disk below, so a
+	// persisted UNINSTALL is gated correctly on startup rather than slipping
+	// through before the predicates are wired.
+	//
+	// The agent is the authoritative source of its own unenroll state, so the
+	// dispatcher (not Fleet Server) enforces which actions are valid: an UNINSTALL
+	// is rejected unless the agent has been unenrolled, and while awaiting the
+	// uninstall only UNINSTALL/CANCEL/REQUEST_DIAGNOSTICS are accepted.
+	m.dispatcher.SetWasUnenrolled(m.wasUnenrolled)
+
+	// The remote uninstall capability can be disabled per-agent from Fleet via the
+	// policy feature flag (agent.features.remote_uninstall.enabled: false). When it
+	// is disabled the dispatcher rejects UNINSTALL actions; the agent also stops
+	// advertising the "uninstallable" capability in its local metadata (see
+	// info.NewECSMetadata), so Fleet should not deliver an UNINSTALL in the first
+	// place. While awaiting uninstall the flag captured at unenroll time is used,
+	// since the empty unenroll policy reset the live feature flags.
+	m.dispatcher.SetRemoteUninstallEnabled(m.remoteUninstallEnabled)
+
+	// Surface a visible "Uninstall pending" state while an UNINSTALL action waits
+	// out its grace period in the queue, and clear it once the action executes,
+	// is cancelled, or expires. Runs on the single dispatcher goroutine, so the
+	// uninstallPendingSet flag needs no synchronization.
+	uninstallPendingSet := false
+	m.dispatcher.SetUninstallPendingObserver(func(pending *fleetapi.ActionUninstall) {
+		if pending != nil {
+			msg := "Uninstall pending"
+			if st, err := pending.StartTime(); err == nil {
+				msg = fmt.Sprintf("Uninstall pending, executes at %s", st.UTC().Format(time.RFC3339))
+			}
+			m.coord.SetOverrideState(agentclient.Stopping, msg)
+			uninstallPendingSet = true
+			return
+		}
+		// Only clear if we set it, so we don't clobber another override state
+		// (e.g. an in-progress upgrade or the uninstaller's own "Uninstalling").
+		if uninstallPendingSet {
+			m.coord.ClearOverrideState()
+			uninstallPendingSet = false
+		}
+	})
+
+	// Reject an UNINSTALL action with a missing/invalid signature on receipt so it
+	// is never scheduled into the grace-period queue. On success, overwrite the
+	// outer expiration with the verified signed one so the dispatcher's
+	// expiration checks operate on signed data (the signature covers the signed
+	// payload, not the action's mutable outer JSON). When the action is unsigned
+	// (no key configured) verified is nil and the outer expiration is left as-is.
+	// While awaiting uninstall the key captured at unenroll time is used, since
+	// the empty unenroll policy reset the live protection key.
+	m.dispatcher.SetUninstallSignatureVerifier(func(a *fleetapi.ActionUninstall) error {
+		verified, err := protection.VerifyActionSignature(a, m.uninstallSignatureValidationKey(), m.agentInfo.AgentID())
+		if err != nil {
+			return err
+		}
+		if verified != nil {
+			a.ActionExpiration = verified.Expiration
+		}
+		return nil
+	})
+
 	// Create ackers to enqueue/retry failed acks
 	if err := m.coord.AckUpgrade(ctx, m.actionAcker); err != nil {
 		m.log.Warnf("Failed to ack upgrade: %v", err)
@@ -250,60 +312,6 @@ func (m *managedConfigManager) Run(ctx context.Context) error {
 			defer stateWatch.Stop()
 		}
 		return gateway.Run(ctx)
-	})
-
-	// The agent is the authoritative source of its own unenroll state, so the
-	// dispatcher (not Fleet Server) enforces which actions are valid: an UNINSTALL
-	// is rejected unless the agent has been unenrolled, and while awaiting the
-	// uninstall only UNINSTALL/CANCEL/REQUEST_DIAGNOSTICS are accepted.
-	m.dispatcher.SetWasUnenrolled(m.wasUnenrolled)
-
-	// The remote uninstall capability can be disabled per-agent from Fleet via the
-	// policy feature flag (agent.features.remote_uninstall.enabled: false). When it
-	// is disabled the dispatcher rejects UNINSTALL actions; the agent also stops
-	// advertising the "uninstallable" capability in its local metadata (see
-	// info.NewECSMetadata), so Fleet should not deliver an UNINSTALL in the first
-	// place. features.RemoteUninstall reads the latest applied policy flag.
-	m.dispatcher.SetRemoteUninstallEnabled(features.RemoteUninstall)
-
-	// Surface a visible "Uninstall pending" state while an UNINSTALL action waits
-	// out its grace period in the queue, and clear it once the action executes,
-	// is cancelled, or expires. Runs on the single dispatcher goroutine, so the
-	// uninstallPendingSet flag needs no synchronization.
-	uninstallPendingSet := false
-	m.dispatcher.SetUninstallPendingObserver(func(pending *fleetapi.ActionUninstall) {
-		if pending != nil {
-			msg := "Uninstall pending"
-			if st, err := pending.StartTime(); err == nil {
-				msg = fmt.Sprintf("Uninstall pending, executes at %s", st.UTC().Format(time.RFC3339))
-			}
-			m.coord.SetOverrideState(agentclient.Stopping, msg)
-			uninstallPendingSet = true
-			return
-		}
-		// Only clear if we set it, so we don't clobber another override state
-		// (e.g. an in-progress upgrade or the uninstaller's own "Uninstalling").
-		if uninstallPendingSet {
-			m.coord.ClearOverrideState()
-			uninstallPendingSet = false
-		}
-	})
-
-	// Reject an UNINSTALL action with a missing/invalid signature on receipt so it
-	// is never scheduled into the grace-period queue. On success, overwrite the
-	// outer expiration with the verified signed one so the dispatcher's
-	// expiration checks operate on signed data (the signature covers the signed
-	// payload, not the action's mutable outer JSON). When the action is unsigned
-	// (no key configured) verified is nil and the outer expiration is left as-is.
-	m.dispatcher.SetUninstallSignatureVerifier(func(a *fleetapi.ActionUninstall) error {
-		verified, err := protection.VerifyActionSignature(a, m.coord.Protection().SignatureValidationKey, m.agentInfo.AgentID())
-		if err != nil {
-			return err
-		}
-		if verified != nil {
-			a.ActionExpiration = verified.Expiration
-		}
-		return nil
 	})
 
 	go runDispatcher(ctx, m.dispatcher, gateway, m.coord.SetUpgradeDetails, m.actionAcker, dispatchFlushInterval)
@@ -436,6 +444,33 @@ func (m *managedConfigManager) wasUnenrolled() bool {
 		m.stateStore.Action().Type() == fleetapi.ActionTypeUnenroll
 }
 
+// uninstallSignatureValidationKey returns the key used to verify a remote
+// UNINSTALL action signature. While the agent is awaiting the uninstall (it was
+// unenrolled as the first step), the empty unenroll policy has reset the live
+// protection key, so the key captured at unenroll time and persisted in the
+// state store is used instead; otherwise the live protection key is used.
+func (m *managedConfigManager) uninstallSignatureValidationKey() []byte {
+	if m.wasUnenrolled() {
+		if key, _, ok := m.stateStore.UninstallContext(); ok {
+			return key
+		}
+	}
+	return m.coord.Protection().SignatureValidationKey
+}
+
+// remoteUninstallEnabled reports whether the remote-uninstall capability is
+// enabled. While the agent is awaiting the uninstall, the empty unenroll policy
+// has reset the live feature flags, so the flag captured at unenroll time and
+// persisted in the state store is used instead; otherwise the live flag is used.
+func (m *managedConfigManager) remoteUninstallEnabled() bool {
+	if m.wasUnenrolled() {
+		if _, remoteUninstall, ok := m.stateStore.UninstallContext(); ok {
+			return remoteUninstall
+		}
+	}
+	return features.RemoteUninstall()
+}
+
 func (m *managedConfigManager) initFleetServer(ctx context.Context) error {
 	if m.fleetInitTimeout == 0 {
 		m.fleetInitTimeout = 30 * time.Second
@@ -519,15 +554,21 @@ func (m *managedConfigManager) initDispatcher(canceller context.CancelFunc) *han
 		handlers.NewPolicyReassign(m.log),
 	)
 
+	unenrollHandler := handlers.NewUnenroll(
+		m.log,
+		m.coord,
+		m.ch,
+		[]context.CancelFunc{canceller},
+		m.stateStore,
+	)
+	// Capture the security context before the empty unenroll policy resets it, so
+	// a follow-up remote UNINSTALL can still be validated (see UninstallContext).
+	unenrollHandler.SetCaptureUninstallContextFn(func() ([]byte, bool) {
+		return m.coord.Protection().SignatureValidationKey, features.RemoteUninstall()
+	})
 	m.dispatcher.MustRegister(
 		&fleetapi.ActionUnenroll{},
-		handlers.NewUnenroll(
-			m.log,
-			m.coord,
-			m.ch,
-			[]context.CancelFunc{canceller},
-			m.stateStore,
-		),
+		unenrollHandler,
 	)
 
 	m.dispatcher.MustRegister(
@@ -579,9 +620,15 @@ func (m *managedConfigManager) initDispatcher(canceller context.CancelFunc) *han
 		handlers.NewRestart(m.log, m.agentInfo, m.coord, m.stateStore),
 	)
 
+	uninstallHandler := handlers.NewUninstall(m.log, m.agentInfo, m.coord)
+	// While the agent is awaiting a remote uninstall, the live protection key has
+	// been reset by the empty unenroll policy, so verify the UNINSTALL signature
+	// with the key captured at unenroll time. This is the only signature check for
+	// an UNINSTALL restored from the persisted queue on restart.
+	uninstallHandler.SetSignatureValidationKeyFn(m.uninstallSignatureValidationKey)
 	m.dispatcher.MustRegister(
 		&fleetapi.ActionUninstall{},
-		handlers.NewUninstall(m.log, m.agentInfo, m.coord),
+		uninstallHandler,
 	)
 
 	m.dispatcher.MustRegister(
