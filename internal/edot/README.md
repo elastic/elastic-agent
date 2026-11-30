@@ -36,6 +36,7 @@ This section provides a summary of components included in the Elastic Distributi
 | Component | Version |
 |---|---|
 | [akamaisiemreceiver](https://github.com/elastic/opentelemetry-collector-components/blob/receiver/akamaisiemreceiver/v0.1.0/receiver/akamaisiemreceiver/README.md) | v0.1.0 |
+<<<<<<< HEAD
 | [apachereceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/apachereceiver/v0.165.1/receiver/apachereceiver/README.md) | v0.165.1 |
 | [awscloudwatchreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/awscloudwatchreceiver/v0.165.1/receiver/awscloudwatchreceiver/README.md) | v0.165.1 |
 | [awss3receiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/awss3receiver/v0.165.1/receiver/awss3receiver/README.md) | v0.165.1 |
@@ -82,6 +83,55 @@ This section provides a summary of components included in the Elastic Distributi
 | [windowsperfcountersreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/windowsperfcountersreceiver/v0.165.1/receiver/windowsperfcountersreceiver/README.md) | v0.165.1 |
 | [zipkinreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/zipkinreceiver/v0.165.1/receiver/zipkinreceiver/README.md) | v0.165.1 |
 | [zookeeperreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/zookeeperreceiver/v0.165.1/receiver/zookeeperreceiver/README.md) | v0.165.1 |
+=======
+| [apachereceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/apachereceiver/v0.166.0/receiver/apachereceiver/README.md) | v0.166.0 |
+| [awscloudwatchreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/awscloudwatchreceiver/v0.166.0/receiver/awscloudwatchreceiver/README.md) | v0.166.0 |
+| [awss3receiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/awss3receiver/v0.166.0/receiver/awss3receiver/README.md) | v0.166.0 |
+| [azureeventhubreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/azureeventhubreceiver/v0.166.0/receiver/azureeventhubreceiver/README.md) | v0.166.0 |
+| [azuremonitorreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/azuremonitorreceiver/v0.166.0/receiver/azuremonitorreceiver/README.md) | v0.166.0 |
+| [couchdbreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/couchdbreceiver/v0.166.0/receiver/couchdbreceiver/README.md) | v0.166.0 |
+| [dockerstatsreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/dockerstatsreceiver/v0.166.0/receiver/dockerstatsreceiver/README.md) | v0.166.0 |
+| [elasticapmintakereceiver](https://github.com/elastic/opentelemetry-collector-components/blob/receiver/elasticapmintakereceiver/v0.83.0/receiver/elasticapmintakereceiver/README.md) | v0.83.0 |
+| [filelogreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/filelogreceiver/v0.166.0/receiver/filelogreceiver/README.md) | v0.166.0 |
+| [googlecloudmonitoringreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/googlecloudmonitoringreceiver/v0.166.0/receiver/googlecloudmonitoringreceiver/README.md) | v0.166.0 |
+| [haproxyreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/haproxyreceiver/v0.166.0/receiver/haproxyreceiver/README.md) | v0.166.0 |
+| [hostmetricsreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/hostmetricsreceiver/v0.166.0/receiver/hostmetricsreceiver/README.md) | v0.166.0 |
+| [httpcheckreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/httpcheckreceiver/v0.166.0/receiver/httpcheckreceiver/README.md) | v0.166.0 |
+| [iisreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/iisreceiver/v0.166.0/receiver/iisreceiver/README.md) | v0.166.0 |
+| [jaegerreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/jaegerreceiver/v0.166.0/receiver/jaegerreceiver/README.md) | v0.166.0 |
+| [k8sclusterreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/k8sclusterreceiver/v0.166.0/receiver/k8sclusterreceiver/README.md) | v0.166.0 |
+| [k8seventsreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/k8seventsreceiver/v0.166.0/receiver/k8seventsreceiver/README.md) | v0.166.0 |
+| [k8sobjectsreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/k8sobjectsreceiver/v0.166.0/receiver/k8sobjectsreceiver/README.md) | v0.166.0 |
+| [kafkametricsreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/kafkametricsreceiver/v0.166.0/receiver/kafkametricsreceiver/README.md) | v0.166.0 |
+| [kafkareceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/kafkareceiver/v0.166.0/receiver/kafkareceiver/README.md) | v0.166.0 |
+| [kubeletstatsreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/kubeletstatsreceiver/v0.166.0/receiver/kubeletstatsreceiver/README.md) | v0.166.0 |
+| [memcachedreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/memcachedreceiver/v0.166.0/receiver/memcachedreceiver/README.md) | v0.166.0 |
+| [mongodbreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/mongodbreceiver/v0.166.0/receiver/mongodbreceiver/README.md) | v0.166.0 |
+| [mysqlreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/mysqlreceiver/v0.166.0/receiver/mysqlreceiver/README.md) | v0.166.0 |
+| [nginxreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/nginxreceiver/v0.166.0/receiver/nginxreceiver/README.md) | v0.166.0 |
+| [nopreceiver](https://github.com/open-telemetry/opentelemetry-collector/blob/receiver/nopreceiver/v0.166.0/receiver/nopreceiver/README.md) | v0.166.0 |
+| [oracledbreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/oracledbreceiver/v0.166.0/receiver/oracledbreceiver/README.md) | v0.166.0 |
+| [otlpreceiver](https://github.com/open-telemetry/opentelemetry-collector/blob/receiver/otlpreceiver/v0.166.0/receiver/otlpreceiver/README.md) | v0.166.0 |
+| [postgresqlreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/postgresqlreceiver/v0.166.0/receiver/postgresqlreceiver/README.md) | v0.166.0 |
+| [profiling](https://github.com/open-telemetry/opentelemetry-ebpf-profiler/blob/v0.0.202645/README.md) | v0.0.202645 |
+| [prometheusreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/prometheusreceiver/v0.166.0/receiver/prometheusreceiver/README.md) | v0.166.0 |
+| [prometheusremotewritereceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/prometheusremotewritereceiver/v0.166.0/receiver/prometheusremotewritereceiver/README.md) | v0.166.0 |
+| [prometheusremotewritev1receiver](https://github.com/elastic/opentelemetry-collector-components/blob/receiver/prometheusremotewritev1receiver/v0.83.0/receiver/prometheusremotewritev1receiver/README.md) | v0.83.0 |
+| [prometheusscrapereceiver](https://github.com/elastic/opentelemetry-collector-components/blob/receiver/prometheusscrapereceiver/v0.83.0/receiver/prometheusscrapereceiver/README.md) | v0.83.0 |
+| [rabbitmqreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/rabbitmqreceiver/v0.166.0/receiver/rabbitmqreceiver/README.md) | v0.166.0 |
+| [receivercreator](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/receivercreator/v0.166.0/receiver/receivercreator/README.md) | v0.166.0 |
+| [receivertest](https://github.com/open-telemetry/opentelemetry-collector/blob/receiver/receivertest/v0.166.0/receiver/receivertest/README.md) | v0.166.0 |
+| [redisreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/redisreceiver/v0.166.0/receiver/redisreceiver/README.md) | v0.166.0 |
+| [snmpreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/snmpreceiver/v0.166.0/receiver/snmpreceiver/README.md) | v0.166.0 |
+| [sqlserverreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/sqlserverreceiver/v0.166.0/receiver/sqlserverreceiver/README.md) | v0.166.0 |
+| [statsdreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/statsdreceiver/v0.166.0/receiver/statsdreceiver/README.md) | v0.166.0 |
+| [syslogreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/syslogreceiver/v0.166.0/receiver/syslogreceiver/README.md) | v0.166.0 |
+| [vcenterreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/vcenterreceiver/v0.166.0/receiver/vcenterreceiver/README.md) | v0.166.0 |
+| [windowseventlogreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/windowseventlogreceiver/v0.166.0/receiver/windowseventlogreceiver/README.md) | v0.166.0 |
+| [windowsperfcountersreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/windowsperfcountersreceiver/v0.166.0/receiver/windowsperfcountersreceiver/README.md) | v0.166.0 |
+| [zipkinreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/zipkinreceiver/v0.166.0/receiver/zipkinreceiver/README.md) | v0.166.0 |
+| [zookeeperreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/zookeeperreceiver/v0.166.0/receiver/zookeeperreceiver/README.md) | v0.166.0 |
+>>>>>>> 6751957 ([edot] add prometheus remote write v1 receiver in EDOT (#18128))
 
 ### Exporters
 

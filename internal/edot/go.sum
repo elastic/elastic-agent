@@ -574,10 +574,19 @@ github.com/elastic/opentelemetry-collector-components/processor/ratelimitprocess
 github.com/elastic/opentelemetry-collector-components/processor/ratelimitprocessor v0.81.0/go.mod h1:nd4EF14dblVeUj6kfDcW0/H998eUJxVA3sfpZOMiq78=
 github.com/elastic/opentelemetry-collector-components/receiver/akamaisiemreceiver v0.1.0 h1:D1YqFHwF9zG7ygYltN4wIOqilXkGGRYI0zRmftkRgrc=
 github.com/elastic/opentelemetry-collector-components/receiver/akamaisiemreceiver v0.1.0/go.mod h1:wxuk1s8hoiG0apiFowbT0d5tru+2oTwP6tDyA4STjfw=
+<<<<<<< HEAD
 github.com/elastic/opentelemetry-collector-components/receiver/elasticapmintakereceiver v0.81.0 h1:pbT4W1RWs5+ieZTTIjxNp3wSMtlE8YFt85pDUo0V87Q=
 github.com/elastic/opentelemetry-collector-components/receiver/elasticapmintakereceiver v0.81.0/go.mod h1:Iv4LO9KA+EMCEuYEBJ6bp6pbUzWbYduF2SWuLPqUQSs=
 github.com/elastic/opentelemetry-collector-components/receiver/prometheusscrapereceiver v0.78.0 h1:Yf+Bndi58MlUitw+ZN0XdNN3ywZZ29j2TfZ4sV3iuDE=
 github.com/elastic/opentelemetry-collector-components/receiver/prometheusscrapereceiver v0.78.0/go.mod h1:86s01O9fjFlfe0LUwqcrq47ER868kS1oqncAdXIrORU=
+=======
+github.com/elastic/opentelemetry-collector-components/receiver/elasticapmintakereceiver v0.83.0 h1:nr5qi/6nl5J6eotwA81dPqalMXwoFQ3Or8DIULRd7MM=
+github.com/elastic/opentelemetry-collector-components/receiver/elasticapmintakereceiver v0.83.0/go.mod h1:/bCPJVWO5AkBo/8UfSzCYW/f9d0ELubb6DkjCksjC28=
+github.com/elastic/opentelemetry-collector-components/receiver/prometheusremotewritev1receiver v0.83.0 h1:uoFA/babhlXdXE72RMp+Kw3g1cA/uh6HFfXJ9GLLCtc=
+github.com/elastic/opentelemetry-collector-components/receiver/prometheusremotewritev1receiver v0.83.0/go.mod h1:2p/x0ECsZreyXWd9mYW9gYE1B5+bfWsqveitVSj8n+Y=
+github.com/elastic/opentelemetry-collector-components/receiver/prometheusscrapereceiver v0.83.0 h1:tYZdKwLT6O8kt/cGDzg1+IP636dNm9QlH2JQhPBjlu0=
+github.com/elastic/opentelemetry-collector-components/receiver/prometheusscrapereceiver v0.83.0/go.mod h1:6nNXBSi+YTw4V8GDr4j0pGjs3Vl40vq8UcJ9Pyyot70=
+>>>>>>> 6751957 ([edot] add prometheus remote write v1 receiver in EDOT (#18128))
 github.com/elastic/opentelemetry-collector-contrib/receiver/awscloudwatchreceiver v0.0.0-20260915073819-8c118d44408b h1:e2vBkk6UyTNNP+2pR84VZC/LlBqnv4doLYsgjQNQ5pg=
 github.com/elastic/opentelemetry-collector-contrib/receiver/awscloudwatchreceiver v0.0.0-20260915073819-8c118d44408b/go.mod h1:pPlGoG0TbinC1TLZXt3czi2tdetTHya4a5iEa/HIWGE=
 github.com/elastic/opentelemetry-lib v0.51.0 h1:ab9BhwqFxlq2cwfXZhKPIGfoEVeC+tmYkgFOt0eaTYo=
