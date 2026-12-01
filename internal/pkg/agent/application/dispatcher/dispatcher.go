@@ -175,7 +175,7 @@ func (ad *ActionDispatcher) Dispatch(ctx context.Context, detailsSetter details.
 	// is the authoritative source of its own state): reject a freshly received
 	// UNINSTALL unless the agent has been unenrolled, and while the agent is
 	// awaiting an uninstall reject any action other than
-	// UNINSTALL/CANCEL/REQUEST_DIAGNOSTICS. Fleet Server no longer filters these.
+	// UNINSTALL/CANCEL/REQUEST_DIAGNOSTICS.
 	actions = ad.gateUninstallActions(ctx, actions, acker)
 
 	// remove duplicate upgrade actions from fleetgateway actions and remove all upgrade actions in the queue
@@ -378,13 +378,12 @@ func (ad *ActionDispatcher) uninstallGateError(a fleetapi.Action) error {
 // isAllowedWhileAwaitingUninstall reports whether an action type may be acted on
 // by an unenrolled agent that is awaiting a remote uninstall.
 //
-// POLICY_CHANGE is allowed so the agent can be resumed: Fleet Server does not
-// deliver policy changes to a pending-uninstall agent, so a POLICY_CHANGE only
-// arrives once the agent has been re-enrolled (which clears uninstall_pending on
-// the Fleet side). Letting it through lets the policy-change handler persist the
-// new action over the stored UNENROLL, which clears wasUnenrolled() and takes
-// the agent out of the awaiting-uninstall state. Rejecting it would deadlock a
-// re-enrolled agent (it would reject every policy it is ever sent).
+// POLICY_CHANGE is allowed so a re-enrolled agent can be resumed: receiving a new
+// policy means the agent is being reconfigured, so letting it through lets the
+// policy-change handler persist the new action over the stored UNENROLL, which
+// clears wasUnenrolled() and takes the agent out of the awaiting-uninstall state.
+// Rejecting it would deadlock a re-enrolled agent (it would reject every policy it
+// is ever sent).
 func isAllowedWhileAwaitingUninstall(actionType string) bool {
 	switch actionType {
 	case fleetapi.ActionTypeUninstall, fleetapi.ActionTypeCancel,
@@ -422,21 +421,6 @@ func detectTypes(actions []fleetapi.Action) []string {
 	return str
 }
 
-// scheduleUninstallActions performs the receipt-time handling of freshly received
-// UNINSTALL actions before they are queued or dispatched. The grace period is
-// expressed by the action's Fleet-provided start_time (the two-step uninstall
-// design): actions with a future start_time are moved into the cancellable,
-// persisted queue by queueScheduledActions, giving operators a window to cancel;
-// actions without one are dispatched immediately.
-//
-// It returns the actions to continue processing with and:
-//   - drops an UNINSTALL whose id is already pending in the queue (a Fleet
-//     redelivery, e.g. after a restart restored the original) so we never spawn
-//     more than one uninstaller for the same action;
-//   - verifies the signature on receipt so a missing/invalid signature is rejected
-//     immediately and a tampered action is never scheduled;
-//   - rejects an action that could never run before it expires so the queue does
-//     not silently drop it (terminal actions must be acked).
 const (
 	// minUninstallGracePeriod and maxUninstallGracePeriod bound the grace period
 	// an UNINSTALL action may schedule through its start_time, measured from the
@@ -460,6 +444,21 @@ const (
 	uninstallGracePeriodLowerTolerance = time.Minute
 )
 
+// scheduleUninstallActions performs the receipt-time handling of freshly received
+// UNINSTALL actions before they are queued or dispatched. The grace period is
+// expressed by the action's Fleet-provided start_time (the two-step uninstall
+// design): actions with a future start_time are moved into the cancellable,
+// persisted queue by queueScheduledActions, giving operators a window to cancel;
+// actions without one are dispatched immediately.
+//
+// It returns the actions to continue processing with and:
+//   - drops an UNINSTALL whose id is already pending in the queue (a Fleet
+//     redelivery, e.g. after a restart restored the original) so we never spawn
+//     more than one uninstaller for the same action;
+//   - verifies the signature on receipt so a missing/invalid signature is rejected
+//     immediately and a tampered action is never scheduled;
+//   - rejects an action that could never run before it expires so the queue does
+//     not silently drop it (terminal actions must be acked).
 func (ad *ActionDispatcher) scheduleUninstallActions(now time.Time, input []fleetapi.Action) []fleetapi.Action {
 	actions := make([]fleetapi.Action, 0, len(input))
 	for _, action := range input {
