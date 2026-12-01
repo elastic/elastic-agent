@@ -21,8 +21,6 @@ steps:
       image: "docker.elastic.co/release-eng/wolfi-build-essential-release-eng:latest"
       cpu: "1"
       memory: "1Gi"
-    env:
-      GCS_BUCKET: "${GCS_BUCKET:-elastic-artifacts-snapshot}"
     plugins:
       - elastic/oblt-google-auth#v1.3.5:
           lifetime: 3600
