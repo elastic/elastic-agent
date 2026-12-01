@@ -123,7 +123,9 @@ func TestBuildMergedConfigInjectsControlProtocolConnections(t *testing.T) {
 		},
 	}
 	components := []component.Component{comp}
-	unitServer.Update(components)
+	// The config is built before the units are delivered, so registering the
+	// components must be enough.
+	unitServer.Register(components)
 
 	result, err := m.buildMergedConfig(ConfigUpdate{Components: components}, &info.AgentInfo{}, logp.NewNopLogger())
 	require.NoError(t, err)
@@ -140,7 +142,7 @@ func TestBuildMergedConfigInjectsControlProtocolConnections(t *testing.T) {
 
 // If the unit server can't start, the receiver config must still get its
 // connection info, for when the server starts.
-func TestUpdateUnitServerStartError(t *testing.T) {
+func TestRegisterWithUnitServerStartError(t *testing.T) {
 	log, _ := loggertest.New("test")
 	// A socket under a regular file can't be created.
 	file := filepath.Join(t.TempDir(), "file")
@@ -156,7 +158,7 @@ func TestUpdateUnitServerStartError(t *testing.T) {
 			Spec: component.InputSpec{SingleReceiver: true, ControlProtocolUnits: true},
 		},
 	}
-	m.updateUnitServer(t.Context(), []component.Component{comp})
+	m.registerWithUnitServer(t.Context(), []component.Component{comp})
 	_, err = unitServer.ConnectionInfo(comp.ID)
 	assert.NoError(t, err, "the units should be kept even if the server isn't running")
 }

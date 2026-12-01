@@ -331,9 +331,10 @@ func (m *OTelManager) Run(ctx context.Context) error {
 			// and reset the retry count
 			m.recoveryTimer.Stop()
 			m.recoveryRetries.Store(0)
-			// Deliver the units before the collector config, so a new receiver
-			// finds them when it connects.
-			m.updateUnitServer(ctx, cfgUpdate.Components)
+			// The receiver config needs the connection info for the unit
+			// server. The units themselves are only delivered once the
+			// collector has its config.
+			m.registerWithUnitServer(ctx, cfgUpdate.Components)
 
 			mergedCfg, err := m.buildMergedConfig(cfgUpdate, m.agentInfo, m.managerLogger)
 			if err != nil {
@@ -384,6 +385,15 @@ func (m *OTelManager) Run(ctx context.Context) error {
 				forceFetchStatusCh <- struct{}{}
 			}
 
+			// Deliver the units right after handing the collector its config,
+			// so receivers only get the units of a config the collector was
+			// given. The collector applies the config asynchronously, so a new
+			// receiver may still connect before the units are delivered. It
+			// then gets them as soon as they are.
+			if m.unitServer != nil {
+				m.unitServer.Update(cfgUpdate.Components)
+			}
+
 		case <-unitServerStatusCh:
 			// The unit server changed what it applies to the component states
 			// from the collector status. Those are only emitted with a collector
@@ -410,11 +420,13 @@ func (m *OTelManager) Run(ctx context.Context) error {
 	}
 }
 
-// updateUnitServer sends the units of components with control protocol units to the
-// unit server, starting it for the first such component. The server is listening
-// once this returns, so the receivers started by the following collector config
-// can connect right away. If it fails to start, it keeps trying by itself.
-func (m *OTelManager) updateUnitServer(ctx context.Context, components []component.Component) {
+// registerWithUnitServer registers the components with control protocol units
+// with the unit server, so the connection info for their receivers is
+// available, and starts the server for the first such component. The server is
+// listening once this returns, so the receivers started by the following
+// collector config can connect right away. If it fails to start, it keeps
+// trying by itself.
+func (m *OTelManager) registerWithUnitServer(ctx context.Context, components []component.Component) {
 	if m.unitServer == nil {
 		return
 	}
@@ -424,9 +436,9 @@ func (m *OTelManager) updateUnitServer(ctx context.Context, components []compone
 		}
 		m.unitServerStarted = true
 	}
-	// The units are kept even if the server isn't running, as the receiver
-	// config needs the connection info for them.
-	m.unitServer.Update(components)
+	// The components are registered even if the server isn't running, as the
+	// receiver config needs the connection info for them.
+	m.unitServer.Register(components)
 }
 
 // injectControlProtocolConnections gives the receivers of components with control
