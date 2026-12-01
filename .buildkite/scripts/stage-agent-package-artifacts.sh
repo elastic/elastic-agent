@@ -3,7 +3,17 @@
 # and stages them into artifacts/ for the dra-prep plugin.
 set -euo pipefail
 
-WORKFLOW="${DRA_WORKFLOW:?DRA_WORKFLOW is required}"
+# When triggered manually via the input form, DRA_WORKFLOW and DRA_VERSION are
+# set as Buildkite meta-data rather than env vars. Fall back to meta-data so
+# manual builds work the same as poller-triggered ones.
+if [[ -z "${DRA_WORKFLOW:-}" ]]; then
+  DRA_WORKFLOW=$(buildkite-agent meta-data get DRA_WORKFLOW --default "")
+fi
+if [[ -z "${DRA_VERSION:-}" ]]; then
+  DRA_VERSION=$(buildkite-agent meta-data get DRA_VERSION --default "")
+fi
+
+WORKFLOW="${DRA_WORKFLOW:?DRA_WORKFLOW is required (set via env or input form)}"
 
 echo "--- :compression: Downloading ${WORKFLOW} artifacts"
 mkdir -p build/distributions/
