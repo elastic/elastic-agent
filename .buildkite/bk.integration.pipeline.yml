@@ -63,6 +63,7 @@ common:
   - windows_variants: &windows_variants
       - "default"
       - "fleet"
+      - "fleet-edr"
       - "fleet-endpoint-security"
       - "fleet-endpoint-security-mtls"
       - "fleet-privileged"
@@ -81,6 +82,7 @@ common:
     - fleet
     - fleet-airgapped
     - fleet-airgapped-privileged
+    - fleet-edr
     - fleet-endpoint-security
     - fleet-endpoint-security-mtls
     - fleet-privileged

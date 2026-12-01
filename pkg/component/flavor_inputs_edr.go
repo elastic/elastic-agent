@@ -13,7 +13,9 @@ package component
 // Filebeat: only filestream, log, and syslog inputs are compiled in, plus
 // journald on Linux and winlog on Windows (all x-pack filebeat inputs are
 // excluded).
-// Metricbeat: only the linux, system, and windows modules are compiled in.
+// Metricbeat: only the linux, system, and windows modules are compiled in, plus the
+// http module that the agent's own monitoring uses. beat/metrics is not needed: it is
+// only used to monitor beats that run as processes and in EDR they all run in the collector.
 // Auditbeat: only the auditd and file_integrity modules are compiled in.
 // Osquerybeat: all osquery inputs.
 //
@@ -30,6 +32,8 @@ var flavorAllowedInputTypes = map[string]struct{}{
 	"linux/metrics":   {},
 	"system/metrics":  {},
 	"windows/metrics": {},
+	// used by the agent's self-monitoring to collect the metrics of the agent and the collector
+	"http/metrics": {},
 	// auditbeat
 	"audit/auditd":         {},
 	"audit/file_integrity": {},

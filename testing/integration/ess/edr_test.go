@@ -27,6 +27,7 @@ import (
 
 	"github.com/elastic/beats/v7/pkg/kibana"
 	"github.com/elastic/beats/v7/pkg/testing/estools"
+	"github.com/elastic/elastic-agent/pkg/control/v2/client"
 	atesting "github.com/elastic/elastic-agent/pkg/testing"
 	"github.com/elastic/elastic-agent/pkg/testing/define"
 	"github.com/elastic/elastic-agent/pkg/testing/tools"
@@ -118,6 +119,13 @@ func TestEDRFlavorInstallAndUpgrade(t *testing.T) {
 	systemInputs, err := installGeneratedPackagePolicy(ctx, info.KibanaClient, "system", integration.PreinstalledPackages["system"], policyResp.ID)
 	require.NoError(t, err, "failed to install the System integration")
 	t.Logf("Inputs of the generated System policy: %v", systemInputs)
+
+	// Osquery Manager (osquery) and Auditd Manager (auditbeat, Linux only) must work in the EDR flavor too.
+	for _, packageName := range edrSecurityPackages() {
+		t.Logf("Installing the %s integration", packageName)
+		_, err = installGeneratedPackagePolicy(ctx, info.KibanaClient, packageName, integration.PreinstalledPackages[packageName], policyResp.ID)
+		require.NoErrorf(t, err, "failed to install the %s integration", packageName)
+	}
 
 	t.Log("Installing the Elastic Defend integration")
 	pkgPolicyResp, err := installElasticDefendPackage(t, info, policyResp.ID)
@@ -252,6 +260,50 @@ func verifyEDRAgent(ctx context.Context, t *testing.T, info *define.Info, fixtur
 	t.Run("system integration data", func(t *testing.T) {
 		verifySystemIntegrationData(ctx, t, info, fixture, agentID, systemInputs, since)
 	})
+
+	t.Run("osquery and auditd components run", func(t *testing.T) {
+		verifySecurityComponentsRun(ctx, t, fixture)
+	})
+}
+
+// edrSecurityPackages returns the integrations, besides System and Elastic Defend, that the EDR
+// flavor must support on this platform: Osquery Manager everywhere and Auditd Manager on Linux.
+func edrSecurityPackages() []string {
+	packages := []string{"osquery_manager"}
+	if runtime.GOOS == "linux" {
+		packages = append(packages, "auditd_manager")
+	}
+	return packages
+}
+
+// verifySecurityComponentsRun verifies that the agent has the osquery component, and on Linux the
+// auditd one, and that they are healthy.
+func verifySecurityComponentsRun(ctx context.Context, t *testing.T, fixture *atesting.Fixture) {
+	t.Helper()
+
+	agentClient := fixture.Client()
+	require.NoError(t, agentClient.Connect(ctx), "could not connect to the local agent")
+	defer agentClient.Disconnect()
+
+	expected := []string{"osquery"}
+	if runtime.GOOS == "linux" {
+		expected = append(expected, "audit/auditd")
+	}
+	for _, prefix := range expected {
+		require.EventuallyWithT(t, func(c *assert.CollectT) {
+			state, err := agentClient.State(ctx)
+			require.NoError(c, err)
+			found := false
+			for _, comp := range state.Components {
+				if !strings.HasPrefix(comp.ID, prefix) {
+					continue
+				}
+				found = true
+				assert.Equal(c, client.Healthy, comp.State, "component %s is not healthy: %s", comp.ID, comp.Message)
+			}
+			assert.True(c, found, "the agent has no %s component", prefix)
+		}, 5*time.Minute, 5*time.Second, "the %s component is not running healthy", prefix)
+	}
 }
 
 // verifySystemIntegrationData verifies that every input of the generated System policy produces

@@ -24,7 +24,10 @@ import (
 	mbreceiver "github.com/elastic/beats/v7/x-pack/metricbeat/mbreceiver"
 
 	// Processors:
+	transformprocessor "github.com/open-telemetry/opentelemetry-collector-contrib/processor/transformprocessor"
+
 	"github.com/elastic/beats/v7/x-pack/otel/processor/beatprocessor"
+	elasticmonitoringprocessor "github.com/elastic/elastic-agent/internal/edot/processors/elasticmonitoring"
 
 	// Exporters:
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/elasticsearchexporter"
@@ -34,10 +37,12 @@ import (
 	"github.com/elastic/beats/v7/x-pack/otel/exporter/logstashexporter"
 
 	// Extensions:
+	headersetterextension "github.com/open-telemetry/opentelemetry-collector-contrib/extension/headerssetterextension"
 	healthcheckv2extension "github.com/open-telemetry/opentelemetry-collector-contrib/extension/healthcheckv2extension"
 
 	"github.com/elastic/beats/v7/x-pack/otel/extension/beatsauthextension"
 	kafkapartitionerextension "github.com/elastic/beats/v7/x-pack/otel/extension/kafkapartitionerextension"
+	"github.com/elastic/elastic-agent/internal/edot/extensions/meterlifecycle"
 	elasticdiagnostics "github.com/elastic/elastic-agent/internal/pkg/otel/extension/elasticdiagnostics"
 
 	// Connectors:
@@ -85,9 +90,12 @@ func Default(extensionFactories ...extension.Factory) func() (otelcol.Factories,
 			return otelcol.Factories{}, err
 		}
 
-		// Processors — only the beat processor used by beats receiver pipelines
+		// Processors — the beat processor used by beats receiver pipelines, the processor of the
+		// internal telemetry monitoring pipeline and the transform processor that the Kafka output uses
 		factories.Processors, err = otelcol.MakeFactoryMap[processor.Factory](
 			beatprocessor.NewFactory(),
+			elasticmonitoringprocessor.NewFactory(),
+			transformprocessor.NewFactory(),
 		)
 		if err != nil {
 			return otelcol.Factories{}, err
@@ -115,7 +123,9 @@ func Default(extensionFactories ...extension.Factory) func() (otelcol.Factories,
 		}
 
 		extensions := []extension.Factory{
+			headersetterextension.NewFactory(),
 			healthcheckv2extension.NewFactory(),
+			meterlifecycle.NewFactory(),
 			beatsauthextension.NewFactory(),
 			elasticdiagnostics.NewFactory(),
 			kafkapartitionerextension.NewFactory(),
