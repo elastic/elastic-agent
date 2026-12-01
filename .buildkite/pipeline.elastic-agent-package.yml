@@ -210,7 +210,7 @@ steps:
   - label: ":pipeline: DRA processing for elastic-agent-package / ${DRA_VERSION} / ${DRA_WORKFLOW}"
     trigger: "unified-release-dra-processing"
     depends_on: "dra-prep"
-    if: build.pull_request.id == null && (build.branch == "main" || build.branch =~ /^[0-9]+\.[0-9x]+\$/)
+    if: build.pull_request.id == null && (build.branch == "main" || build.branch =~ /^[0-9]+\.[0-9x]+\$/) && build.env("DRA_DRY_RUN") != "--dry-run"
     build:
       env:
         DRA_PRODUCT_ID: "elastic-agent-package"
