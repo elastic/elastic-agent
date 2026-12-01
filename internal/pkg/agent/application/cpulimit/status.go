@@ -7,6 +7,7 @@ package cpulimit
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/elastic/elastic-agent/pkg/limits"
 )
@@ -83,6 +84,11 @@ func (q Quota) mismatchErr(target float64) error {
 	default:
 		return nil
 	}
+}
+
+// validCPUs reports whether CPUs is valid. A set quota needs a finite number above 0.
+func (q Quota) validCPUs() bool {
+	return q.Kind != QuotaSet || (q.CPUs > 0 && !math.IsInf(q.CPUs, 1))
 }
 
 // Snapshot is one consistent view of the CPU limit.
