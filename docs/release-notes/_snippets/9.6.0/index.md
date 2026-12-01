@@ -83,10 +83,8 @@ _This release also includes: [Breaking changes](/release-notes/breaking-changes.
 * Reduce the memory used by the `computed-config` diagnostic for policies with many inputs. [#17636](https://github.com/elastic/elastic-agent/pull/17636)
 * Fix components and units that are removed and quickly re-added by a policy change staying stopped until the agent restarts. [#17715](https://github.com/elastic/elastic-agent/pull/17715) [#17714](https://github.com/elastic/elastic-agent/issues/17714)
 * Fix the OTel Collector keeping diagnostics hooks of stopped Beat receivers in memory. [#18033](https://github.com/elastic/elastic-agent/pull/18033)
-* Fix the timeout setting for OAuth authentication on the Kafka output in the OTel runtime. [#17893](https://github.com/elastic/elastic-agent/pull/17893)
 * Fix the Kafka output not falling back to the process runtime when `ssl.ca_sha256` is configured. [#17893](https://github.com/elastic/elastic-agent/pull/17893)
 * Fix the `elastic-agent logs` command failing on Windows before the event logs directory exists. [#17897](https://github.com/elastic/elastic-agent/pull/17897)
 * Fix a component telemetry memory leak when partial configuration reload is enabled. [#17877](https://github.com/elastic/elastic-agent/pull/17877)
 * Fix the upgrade watcher double-counting Elastic Agent restarts after an upgrade. [#17938](https://github.com/elastic/elastic-agent/pull/17938)
-* Apply reader temporality and aggregation configuration to component-scoped internal telemetry metrics. [#18059](https://github.com/elastic/elastic-agent/pull/18059) [#18047](https://github.com/elastic/elastic-agent/issues/18047)
 
