@@ -5,11 +5,14 @@
 package manager
 
 import (
+	"context"
 	"encoding/base64"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/status"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/confmap"
@@ -23,6 +26,7 @@ import (
 	"github.com/elastic/elastic-agent/internal/pkg/otel/translate"
 	"github.com/elastic/elastic-agent/internal/pkg/otel/unitserver"
 	"github.com/elastic/elastic-agent/pkg/component"
+	"github.com/elastic/elastic-agent/pkg/core/logger"
 	"github.com/elastic/elastic-agent/pkg/core/logger/loggertest"
 )
 
@@ -161,4 +165,105 @@ func TestRegisterWithUnitServerStartError(t *testing.T) {
 	m.registerWithUnitServer(t.Context(), []component.Component{comp})
 	_, err = unitServer.ConnectionInfo(comp.ID)
 	assert.NoError(t, err, "the units should be kept even if the server isn't running")
+}
+
+// When what the unit server applies to component states changes, the manager
+// has the collector report its status again, so the component states are
+// emitted with it.
+func TestUnitServerStatusChangeFetchesCollectorStatus(t *testing.T) {
+	pathstest.SetTop(t, t.TempDir())
+	log, _ := loggertest.New("test")
+	fetches := make(chan struct{}, 10)
+	execution := &fetchRecordingExecution{mockExecution: &mockExecution{}, fetches: fetches}
+	factory := func(string, string, int) (collectorExecution, error) { return execution, nil }
+	mgr, err := NewOTelManager(log, logp.InfoLevel, log, &info.AgentInfo{}, testHostInfo, nil, time.Second, factory, true)
+	require.NoError(t, err)
+	mgr.recoveryTimer = newRestarterNoop()
+	// No receiver checks in, so the missed check-ins change after a period.
+	mgr.unitServer, err = unitserver.New(log, "unix://"+filepath.Join(t.TempDir(), "units.sock"), &info.AgentInfo{}, 1024*1024,
+		unitserver.WithCheckinPeriod(50*time.Millisecond))
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	go func() {
+		assert.ErrorIs(t, mgr.Run(ctx), context.Canceled)
+	}()
+	go func() {
+		for {
+			select {
+			case <-mgr.WatchCollector():
+			case <-mgr.WatchComponents():
+			case <-mgr.Errors(): //nolint:errcheck // errors are ignored in this test
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+
+	comp := component.Component{
+		ID:             "synthetics/tcp-default",
+		InputType:      "synthetics/tcp",
+		OutputType:     "elasticsearch",
+		OutputName:     "default",
+		RuntimeManager: component.OtelRuntimeManager,
+		InputSpec: &component.InputRuntimeSpec{
+			BinaryName: "elastic-otel-collector",
+			Spec: component.InputSpec{
+				Name:                 "synthetics/tcp",
+				Command:              &component.CommandSpec{Args: []string{"heartbeat"}},
+				SingleReceiver:       true,
+				ControlProtocolUnits: true,
+			},
+		},
+		Units: []component.Unit{
+			{
+				ID:     "synthetics/tcp-default-monitor-a",
+				Type:   client.UnitTypeInput,
+				Config: component.MustExpectedConfig(map[string]any{"id": "monitor-a", "type": "synthetics/tcp"}),
+			},
+			{
+				ID:     "synthetics/tcp-default",
+				Type:   client.UnitTypeOutput,
+				Config: component.MustExpectedConfig(map[string]any{"type": "elasticsearch", "hosts": []any{"localhost:9200"}}),
+			},
+		},
+	}
+	mgr.Update(ConfigUpdate{AgentLogLevel: logp.InfoLevel, Components: []component.Component{comp}})
+
+	select {
+	case <-fetches:
+	case <-time.After(10 * time.Second):
+		require.FailNow(t, "the manager should have the collector report its status when the unit server's status changes")
+	}
+}
+
+// fetchRecordingExecution records the forced status fetches of the collectors
+// it starts.
+type fetchRecordingExecution struct {
+	*mockExecution
+	fetches chan<- struct{}
+}
+
+func (e *fetchRecordingExecution) startCollector(
+	ctx context.Context,
+	agentLogger *logger.Logger,
+	collectorLogger *logger.Logger,
+	collectorLevel logp.Level,
+	cfg *confmap.Conf,
+	errCh chan error,
+	statusCh chan *status.AggregateStatus,
+	forceFetchStatusCh chan struct{},
+) (collectorHandle, error) {
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-forceFetchStatusCh:
+				e.fetches <- struct{}{}
+			}
+		}
+	}()
+	return e.mockExecution.startCollector(ctx, agentLogger, collectorLogger, collectorLevel, cfg, errCh, statusCh, forceFetchStatusCh)
 }
