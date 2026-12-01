@@ -565,6 +565,8 @@ github.com/elastic/opentelemetry-collector-components/receiver/akamaisiemreceive
 github.com/elastic/opentelemetry-collector-components/receiver/akamaisiemreceiver v0.1.0/go.mod h1:wxuk1s8hoiG0apiFowbT0d5tru+2oTwP6tDyA4STjfw=
 github.com/elastic/opentelemetry-collector-components/receiver/elasticapmintakereceiver v0.83.0 h1:nr5qi/6nl5J6eotwA81dPqalMXwoFQ3Or8DIULRd7MM=
 github.com/elastic/opentelemetry-collector-components/receiver/elasticapmintakereceiver v0.83.0/go.mod h1:/bCPJVWO5AkBo/8UfSzCYW/f9d0ELubb6DkjCksjC28=
+github.com/elastic/opentelemetry-collector-components/receiver/prometheusremotewritev1receiver v0.83.0 h1:uoFA/babhlXdXE72RMp+Kw3g1cA/uh6HFfXJ9GLLCtc=
+github.com/elastic/opentelemetry-collector-components/receiver/prometheusremotewritev1receiver v0.83.0/go.mod h1:2p/x0ECsZreyXWd9mYW9gYE1B5+bfWsqveitVSj8n+Y=
 github.com/elastic/opentelemetry-collector-components/receiver/prometheusscrapereceiver v0.83.0 h1:tYZdKwLT6O8kt/cGDzg1+IP636dNm9QlH2JQhPBjlu0=
 github.com/elastic/opentelemetry-collector-components/receiver/prometheusscrapereceiver v0.83.0/go.mod h1:6nNXBSi+YTw4V8GDr4j0pGjs3Vl40vq8UcJ9Pyyot70=
 github.com/elastic/opentelemetry-collector-contrib/receiver/awscloudwatchreceiver v0.0.0-20260915073819-8c118d44408b h1:e2vBkk6UyTNNP+2pR84VZC/LlBqnv4doLYsgjQNQ5pg=
