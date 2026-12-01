@@ -36,6 +36,7 @@ import (
 	"github.com/elastic/elastic-agent/pkg/testing/tools/testcontext"
 	"github.com/elastic/elastic-agent/pkg/version"
 	"github.com/elastic/elastic-agent/testing/integration"
+	"github.com/elastic/elastic-agent/testing/pgptest"
 	"github.com/elastic/elastic-agent/testing/upgradetest"
 )
 
@@ -146,6 +147,17 @@ func TestEDRFlavorInstallAndUpgrade(t *testing.T) {
 	require.NoError(t, err)
 	edrPackageDir := filepath.Dir(repackagedArchive)
 
+	// An agent managed by Fleet can only be upgraded from the command line with --force, which does not
+	// allow skipping the verification of the package. Sign the package and trust only that key.
+	archive, err := os.Open(repackagedArchive)
+	require.NoError(t, err)
+	publicKey, signature := pgptest.Sign(t, archive)
+	require.NoError(t, archive.Close())
+	require.NoError(t, os.WriteFile(repackagedArchive+".asc", signature, 0o644))
+	publicKeyPath := filepath.Join(t.TempDir(), "public.pgp")
+	require.NoError(t, os.WriteFile(publicKeyPath, publicKey, 0o644))
+	upgradeFlags := []string{"--force", "--skip-default-pgp", "--pgp-path", publicKeyPath}
+
 	endFixture, err := atesting.NewFixture(t, versionForFixture.String(),
 		atesting.WithFetcher(atesting.LocalFetcher(edrPackageDir, atesting.WithLocalFlavor(edrFlavor))))
 	require.NoError(t, err, "error creating the EDR end agent fixture")
@@ -169,8 +181,8 @@ func TestEDRFlavorInstallAndUpgrade(t *testing.T) {
 			require.NoError(t, os.WriteFile(filepath.Join(otherFlavorDir, otherFlavorName+suffix), content, 0o644)) //nolint:gosec // G703: path in test temp dir
 		}
 
-		output, err := startFixture.Exec(ctx, []string{"upgrade", endVersionInfo.Binary.String(),
-			"--source-uri", "file://" + otherFlavorDir, "--skip-verify"})
+		output, err := startFixture.Exec(ctx, append([]string{"upgrade", endVersionInfo.Binary.String(),
+			"--source-uri", "file://" + otherFlavorDir}, upgradeFlags...))
 		t.Logf("upgrade output (err: %v):\n%s", err, output)
 		require.Error(t, err, "the upgrade must not use a package of another flavor")
 
@@ -183,8 +195,8 @@ func TestEDRFlavorInstallAndUpgrade(t *testing.T) {
 
 	t.Log("Upgrading to the new EDR build")
 	upgradeStarted := time.Now()
-	output, err := startFixture.Exec(ctx, []string{"upgrade", endVersionInfo.Binary.String(),
-		"--source-uri", "file://" + edrPackageDir, "--skip-verify"})
+	output, err := startFixture.Exec(ctx, append([]string{"upgrade", endVersionInfo.Binary.String(),
+		"--source-uri", "file://" + edrPackageDir}, upgradeFlags...))
 	if err != nil {
 		// The gRPC server can shut down before replying, which is expected, see PerformUpgrade.
 		outputString := string(output)
@@ -218,7 +230,7 @@ func verifyEDRAgent(ctx context.Context, t *testing.T, info *define.Info, fixtur
 		require.NoError(t, err)
 		assert.Equal(t, edrFlavor, versionInfo.Binary.Flavor, "binary flavor")
 
-		flavorFile := filepath.Join(filepath.Dir(fixture.AgentDataDir()), ".flavor")
+		flavorFile := filepath.Join(fixture.AgentDataDir(), ".flavor")
 		content, err := os.ReadFile(flavorFile)
 		require.NoError(t, err, "the install must record its flavor")
 		assert.Equal(t, edrFlavor, strings.TrimSpace(string(content)), "recorded flavor")
