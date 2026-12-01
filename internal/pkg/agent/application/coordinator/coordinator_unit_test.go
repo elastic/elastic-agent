@@ -3599,3 +3599,20 @@ func TestUninstallSleepHelper(t *testing.T) {
 	}
 	time.Sleep(30 * time.Second)
 }
+
+func TestCoordinatorUpgradeRejectsInvalidProxyURL(t *testing.T) {
+	overrideStateChan := make(chan *coordinatorOverrideState, 2)
+	upgradeMgr := &fakeUpgradeManager{upgradeable: true}
+	coord := &Coordinator{
+		stateBroadcaster:   broadcaster.New(State{}, 0, 0),
+		overrideStateChan:  overrideStateChan,
+		upgradeDetailsChan: make(chan *details.Details, 2),
+		upgradeMgr:         upgradeMgr,
+		logger:             logp.NewLogger("testing"),
+	}
+
+	err := coord.Upgrade(t.Context(), "1.2.3", nil, nil, WithProxyURL("http://proxy.example:bad"))
+	require.ErrorContains(t, err, "invalid upgrade proxy URL")
+	assert.False(t, upgradeMgr.upgradeCalled, "an invalid proxy must stop the upgrade before it starts")
+	assert.Empty(t, overrideStateChan, "an invalid proxy must not change the agent state")
+}

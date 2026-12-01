@@ -136,6 +136,12 @@ message UpgradeRequest {
 
   // If true it indicates that we wish to rollback the current/last upgrade
   bool rollback = 6;
+
+  // (Optional) Proxy URL used to download the upgrade artifact and its signature.
+  //
+  // If provided it overrides the proxy_url of the agent.download configuration
+  // for this upgrade only.
+  string proxyURL = 7;
 }
 
 // An upgrade response message.

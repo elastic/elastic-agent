@@ -276,6 +276,18 @@ func checkUpgrade(log *logger.Logger, currentVersion, newVersion agentVersion, m
 	return nil
 }
 
+// downloaderWithProxy returns a downloader that uses proxyURL for this upgrade.
+// The upgrader settings are copied, so the configured proxy is left untouched.
+func (u *Upgrader) downloaderWithProxy(proxyURL *httpcommon.ProxyURI) artifactDownloadHandler {
+	settings := *u.settings
+	settings.Proxy.URL = proxyURL
+	settings.Proxy.Disable = false
+	d := newArtifactDownloader(&settings, u.log)
+	d.withFleetServerURI(u.fleetServerURI)
+	d.withFleetTransport(u.fleetTransport)
+	return d
+}
+
 // Upgrade upgrades running agent, function returns shutdown callback that must be called by reexec.
 func (u *Upgrader) Upgrade(ctx context.Context, version string, rollback bool, sources []string, action *fleetapi.ActionUpgrade, det *details.Details, skipVerifyOverride bool, skipDefaultPgp bool, pgpBytes []string, opts ...Option) (_ reexec.ShutdownCallbackFn, err error) {
 
@@ -416,7 +428,11 @@ func (u *Upgrader) Upgrade(ctx context.Context, version string, rollback bool, s
 		return nil, fmt.Errorf("failed to build agent artifact: %w", err)
 	}
 
-	archivePath, err := u.artifactDownloader.downloadArtifact(ctx, target, sources, det, skipVerifyOverride, skipDefaultPgp, pgpBytes...)
+	downloader := u.artifactDownloader
+	if uOpts.proxyURL != nil {
+		downloader = u.downloaderWithProxy(uOpts.proxyURL)
+	}
+	archivePath, err := downloader.downloadArtifact(ctx, target, sources, det, skipVerifyOverride, skipDefaultPgp, pgpBytes...)
 	cleanupPaths = append(cleanupPaths, getInstallReservation())
 
 	// If the artifactPath is not empty, then the artifact was downloaded.
