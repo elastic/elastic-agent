@@ -20,14 +20,20 @@ BRANCH="${BUILDKITE_BRANCH:?BUILDKITE_BRANCH is required}"
 DEP_BRANCH="${BRANCH}"
 [[ "${BRANCH}" == "main" ]] && DEP_BRANCH="master"
 WORKFLOW="${DRA_WORKFLOW:?DRA_WORKFLOW is required}"
-GCS_BUCKET="${GCS_BUCKET:?GCS_BUCKET is required}"
+# GCS_BUCKET is derived from WORKFLOW below if not set explicitly.
 BK_ORG="elastic"
 BK_PIPELINE="elastic-agent-package"
 PACKAGES_YML="dev-tools/packaging/packages.yml"
 
 case "${WORKFLOW}" in
-  snapshot) ARTIFACT_HOST="https://artifacts-snapshot.elastic.co" ;;
-  staging)  ARTIFACT_HOST="https://artifacts-staging.elastic.co" ;;
+  snapshot)
+    ARTIFACT_HOST="https://artifacts-snapshot.elastic.co"
+    GCS_BUCKET="${GCS_BUCKET:-elastic-artifacts-snapshot}"
+    ;;
+  staging)
+    ARTIFACT_HOST="https://artifacts-staging.elastic.co"
+    GCS_BUCKET="${GCS_BUCKET:-elastic-artifacts-staging}"
+    ;;
   *) echo "ERROR: unknown workflow '${WORKFLOW}'" >&2; exit 1 ;;
 esac
 
