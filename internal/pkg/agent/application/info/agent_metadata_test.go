@@ -70,6 +70,19 @@ func TestNewECSMetadataUninstallableFeatureFlagDisabled(t *testing.T) {
 		"uninstallable must be false when the remote_uninstall feature flag is disabled")
 }
 
+func TestNewECSMetadataUninstallableFleetServer(t *testing.T) {
+	// An agent running its own Fleet Server must not advertise the remote-uninstall
+	// capability: the unenroll step would stop the local Fleet Server and strand
+	// the agent, so Fleet must keep the legacy unenroll behavior for it.
+	agentInfo := new(AgentInfo)
+	agentInfo.agentID = "fake-agent-id"
+	agentInfo.runningFleetServer = true
+
+	metadata := NewECSMetadata(agentInfo, hostinfo.Info{})
+	assert.False(t, metadata.Elastic.Agent.Uninstallable,
+		"an agent running its own Fleet Server must not advertise uninstallable")
+}
+
 func TestNewECSMetadata(t *testing.T) {
 	agentInfo := new(AgentInfo)
 	agentInfo.agentID = "fake-agent-id"
