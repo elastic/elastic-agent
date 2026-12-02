@@ -89,17 +89,18 @@ type fleetModeInfo struct {
 
 // getInfoFromStore uses the IO store to return the config from agent.* fields in
 // the config, as well as the agent's Fleet deployment mode (see fleetModeInfo).
-func getInfoFromStore(s ioStore, logLevel string) (*persistentAgentInfo, fleetModeInfo, error) {
+// The returned fleetModeInfo is nil only when a non-nil error is returned.
+func getInfoFromStore(s ioStore, logLevel string) (*persistentAgentInfo, *fleetModeInfo, error) {
 	agentConfigFile := paths.AgentConfigFile()
 	reader, err := s.Load()
 	if err != nil {
-		return nil, fleetModeInfo{}, fmt.Errorf("failed to load from ioStore: %w", err)
+		return nil, nil, fmt.Errorf("failed to load from ioStore: %w", err)
 	}
 
 	// reader is closed by this function
 	cfg, err := config.NewConfigFrom(reader)
 	if err != nil {
-		return nil, fleetModeInfo{}, errors.New(err,
+		return nil, nil, errors.New(err,
 			fmt.Sprintf("fail to read configuration %s for the agent", agentConfigFile),
 			errors.TypeFilesystem,
 			errors.M(errors.MetaKeyPath, agentConfigFile))
@@ -107,7 +108,7 @@ func getInfoFromStore(s ioStore, logLevel string) (*persistentAgentInfo, fleetMo
 
 	configMap, err := cfg.ToMapStr()
 	if err != nil {
-		return nil, fleetModeInfo{}, errors.New(err,
+		return nil, nil, errors.New(err,
 			"failed to unpack stored config to map",
 			errors.TypeFilesystem)
 	}
@@ -115,7 +116,7 @@ func getInfoFromStore(s ioStore, logLevel string) (*persistentAgentInfo, fleetMo
 	// Derive the Fleet deployment mode from the fleet config. standalone defaults
 	// to true (no fleet config means standalone).
 	fleetmode, fleetExists := configMap["fleet"]
-	fleetMode := fleetModeInfo{standalone: true}
+	fleetMode := &fleetModeInfo{standalone: true}
 	if fleetExists {
 		fleetCfg, ok := fleetmode.(map[string]interface{})
 		if ok {
@@ -138,7 +139,7 @@ func getInfoFromStore(s ioStore, logLevel string) (*persistentAgentInfo, fleetMo
 
 	cc, err := config.NewConfigFrom(agentInfoSubMap)
 	if err != nil {
-		return nil, fleetModeInfo{}, errors.New(err, "failed to create config from agent info submap")
+		return nil, nil, errors.New(err, "failed to create config from agent info submap")
 	}
 
 	pid := &persistentAgentInfo{
@@ -146,7 +147,7 @@ func getInfoFromStore(s ioStore, logLevel string) (*persistentAgentInfo, fleetMo
 		MonitoringHTTP: monitoringConfig.DefaultConfig().HTTP,
 	}
 	if err := cc.UnpackTo(&pid); err != nil {
-		return nil, fleetModeInfo{}, errors.New(err, "failed to unpack stored config to map")
+		return nil, nil, errors.New(err, "failed to unpack stored config to map")
 	}
 
 	return pid, fleetMode, nil
@@ -211,10 +212,10 @@ func yamlToReader(in interface{}) (io.Reader, error) {
 	return bytes.NewReader(data), nil
 }
 
-func loadAgentInfoWithBackoff(ctx context.Context, forceUpdate bool, logLevel string, createAgentID bool) (*persistentAgentInfo, fleetModeInfo, error) {
+func loadAgentInfoWithBackoff(ctx context.Context, forceUpdate bool, logLevel string, createAgentID bool) (*persistentAgentInfo, *fleetModeInfo, error) {
 	var err error
 	var ai *persistentAgentInfo
-	var fleetMode fleetModeInfo
+	var fleetMode *fleetModeInfo
 
 	signal := make(chan struct{})
 	backExp := backoff.NewExpBackoff(signal, 100*time.Millisecond, 3*time.Second)
@@ -231,10 +232,10 @@ func loadAgentInfoWithBackoff(ctx context.Context, forceUpdate bool, logLevel st
 	return ai, fleetMode, err
 }
 
-func loadAgentInfo(ctx context.Context, forceUpdate bool, logLevel string, createAgentID bool) (*persistentAgentInfo, fleetModeInfo, error) {
+func loadAgentInfo(ctx context.Context, forceUpdate bool, logLevel string, createAgentID bool) (*persistentAgentInfo, *fleetModeInfo, error) {
 	idLock := paths.AgentConfigFileLock()
 	if err := idLock.TryLock(); err != nil {
-		return nil, fleetModeInfo{}, err
+		return nil, nil, err
 	}
 	//nolint:errcheck // keeping the same behavior, and making linter happy
 	defer idLock.Unlock()
@@ -242,12 +243,12 @@ func loadAgentInfo(ctx context.Context, forceUpdate bool, logLevel string, creat
 	agentConfigFile := paths.AgentConfigFile()
 	diskStore, err := storage.NewEncryptedDiskStore(ctx, agentConfigFile)
 	if err != nil {
-		return nil, fleetModeInfo{}, fmt.Errorf("error instantiating encrypted disk store: %w", err)
+		return nil, nil, fmt.Errorf("error instantiating encrypted disk store: %w", err)
 	}
 
 	agentInfo, fleetMode, err := getInfoFromStore(diskStore, logLevel)
 	if err != nil {
-		return nil, fleetModeInfo{}, fmt.Errorf("could not get agent info from store: %w", err)
+		return nil, nil, fmt.Errorf("could not get agent info from store: %w", err)
 	}
 
 	if agentInfo != nil && !forceUpdate && (agentInfo.ID != "" || !createAgentID) {
@@ -255,7 +256,7 @@ func loadAgentInfo(ctx context.Context, forceUpdate bool, logLevel string, creat
 	}
 
 	if err := updateID(agentInfo, diskStore); err != nil {
-		return nil, fleetModeInfo{}, fmt.Errorf("could not update agent ID on disk store: %w", err)
+		return nil, nil, fmt.Errorf("could not update agent ID on disk store: %w", err)
 	}
 
 	return agentInfo, fleetMode, nil

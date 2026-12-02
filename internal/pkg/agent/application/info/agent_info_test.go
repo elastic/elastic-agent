@@ -107,8 +107,8 @@ func TestNewAgentInfoWithLog(t *testing.T) {
 			defer func() {
 				doLoadAgentInfoWithBackoff = prevDoLoadAgentInfoWithBackoff
 			}()
-			doLoadAgentInfoWithBackoff = func(ctx context.Context, forceUpdate bool, logLevel string, createAgentID bool) (*persistentAgentInfo, fleetModeInfo, error) {
-				return tc.persistentAgentInfo, fleetModeInfo{standalone: tc.isStandalone, runningFleetServer: tc.runningFleetServer}, nil
+			doLoadAgentInfoWithBackoff = func(ctx context.Context, forceUpdate bool, logLevel string, createAgentID bool) (*persistentAgentInfo, *fleetModeInfo, error) {
+				return tc.persistentAgentInfo, &fleetModeInfo{standalone: tc.isStandalone, runningFleetServer: tc.runningFleetServer}, nil
 			}
 
 			ai, err := NewAgentInfoWithLog(context.Background(), tc.levelFromConfig, true)
