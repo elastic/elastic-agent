@@ -5,6 +5,7 @@ on:
   pull_request:
   push:
     branches:
+      - main
       - '8.19'
       - '9.[0-9]+'
 
