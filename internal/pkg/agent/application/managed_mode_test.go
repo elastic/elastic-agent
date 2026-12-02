@@ -333,6 +333,27 @@ func TestManagedConfigManager_wasUnenrolled(t *testing.T) {
 	})
 }
 
+func TestManagedConfigManager_uninstallContextHelpers(t *testing.T) {
+	log, _ := loggertest.New("managed")
+
+	// While the agent is awaiting a remote uninstall, both helpers must use the
+	// values captured at unenroll time rather than the live ones, because the empty
+	// unenroll policy has reset the live protection key and feature flags.
+	t.Run("uses the retained context while awaiting uninstall", func(t *testing.T) {
+		ss := newTestStateStore(t)
+		ss.SetAction(&fleetapi.ActionUnenroll{ActionID: "u1", ActionType: fleetapi.ActionTypeUnenroll})
+		ss.SetUninstallContext([]byte("captured-key"), false)
+		require.NoError(t, ss.Save())
+
+		m := &managedConfigManager{log: log, stateStore: ss}
+
+		assert.Equal(t, []byte("captured-key"), m.uninstallSignatureValidationKey(),
+			"must verify with the signing key captured at unenroll time")
+		assert.False(t, m.remoteUninstallEnabled(),
+			"must gate on the remote-uninstall flag captured at unenroll time")
+	})
+}
+
 func TestManagedConfigManager_ackPendingRestart(t *testing.T) {
 	log, _ := loggertest.New("managed")
 

@@ -81,18 +81,19 @@ func (h *Uninstall) Handle(ctx context.Context, a fleetapi.Action, ack acker.Ack
 	// Verify the action signature before doing anything destructive. When a
 	// signature validation key is configured (tamper protection), the action must
 	// be signed and valid; a missing or invalid signature rejects the action so it
-	// is not executed. The dispatcher performs the same check on receipt (so an
-	// invalid action is never scheduled); this is the defensive check at execution
-	// time, also covering actions restored from the persisted queue on restart.
-	// The error is returned (not acked) so a potentially tampered action is not
-	// acknowledged, mirroring the MIGRATE handler.
-	// Verify the action signature (tamper protection). Only the signature is
-	// re-checked here; the grace-period window and expiry are enforced by the
-	// dispatcher on receipt (an expired or out-of-window action is rejected before
-	// it is ever scheduled). Reaching the handler is the point of no return: the
-	// host may have hibernated and the action expired while it waited out its
-	// grace period, but re-rejecting it here would needlessly leave the agent
-	// installed, so once invoked we commit to the uninstall.
+	// is not executed. The error is returned (not acked) so a potentially tampered
+	// action is never acknowledged, mirroring the MIGRATE handler. The dispatcher
+	// performs the same check on receipt (so an invalid action is never
+	// scheduled); this re-check is the defensive one at execution time, and is the
+	// only signature check for an action restored from the persisted queue on
+	// restart.
+	//
+	// Only the signature is re-checked here: the grace-period window and expiry
+	// are enforced by the dispatcher on receipt (an expired or out-of-window action
+	// is rejected before it is ever scheduled). Reaching the handler is the point
+	// of no return: the host may have hibernated and the action expired while it
+	// waited out its grace period, but re-rejecting it here would needlessly leave
+	// the agent installed, so once invoked we commit to the uninstall.
 	if _, err := protection.VerifyActionSignature(action, h.signatureValidationKeyFn(), h.agentInfo.AgentID()); err != nil {
 		return fmt.Errorf("uninstall action %s rejected: signature verification failed: %w", action.ActionID, err)
 	}
