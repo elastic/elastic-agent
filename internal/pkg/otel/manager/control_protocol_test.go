@@ -23,6 +23,7 @@ import (
 	"github.com/elastic/elastic-agent-client/v7/pkg/proto"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/info"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths/pathstest"
+	"github.com/elastic/elastic-agent/internal/pkg/agent/configuration"
 	"github.com/elastic/elastic-agent/internal/pkg/otel/translate"
 	"github.com/elastic/elastic-agent/internal/pkg/otel/unitserver"
 	"github.com/elastic/elastic-agent/pkg/component"
@@ -176,7 +177,7 @@ func TestUnitServerStatusChangeFetchesCollectorStatus(t *testing.T) {
 	fetches := make(chan struct{}, 10)
 	execution := &fetchRecordingExecution{mockExecution: &mockExecution{}, fetches: fetches}
 	factory := func(string, string, int) (collectorExecution, error) { return execution, nil }
-	mgr, err := NewOTelManager(log, logp.InfoLevel, log, &info.AgentInfo{}, testHostInfo, nil, time.Second, factory, true)
+	mgr, err := NewOTelManager(log, logp.InfoLevel, log, &info.AgentInfo{}, nil, configuration.DefaultGRPCConfig(), time.Second, factory, true)
 	require.NoError(t, err)
 	mgr.recoveryTimer = newRestarterNoop()
 	// No receiver checks in, so the missed check-ins change after a period.
@@ -266,4 +267,29 @@ func (e *fetchRecordingExecution) startCollector(
 		}
 	}()
 	return e.mockExecution.startCollector(ctx, agentLogger, collectorLogger, collectorLevel, cfg, errCh, statusCh, forceFetchStatusCh)
+}
+
+// The unit server applies the agent's control protocol settings, as the runtime
+// manager's server does.
+func TestNewOTelManagerAppliesGRPCConfig(t *testing.T) {
+	log, _ := loggertest.New("test")
+	factory := func(string, string, int) (collectorExecution, error) { return &mockExecution{}, nil }
+	grpcConfig := configuration.DefaultGRPCConfig()
+	grpcConfig.MaxMsgSize = 1234
+	mgr, err := NewOTelManager(log, logp.InfoLevel, log, &info.AgentInfo{}, nil, grpcConfig, time.Second, factory, true)
+	require.NoError(t, err)
+
+	comp := component.Component{
+		ID:             "synthetics/tcp-default",
+		RuntimeManager: component.OtelRuntimeManager,
+		InputSpec: &component.InputRuntimeSpec{
+			Spec: component.InputSpec{SingleReceiver: true, ControlProtocolUnits: true},
+		},
+	}
+	mgr.unitServer.Register([]component.Component{comp})
+	connInfo, err := mgr.unitServer.ConnectionInfo(comp.ID)
+	require.NoError(t, err)
+	var startUpInfo proto.StartUpInfo
+	require.NoError(t, gproto.Unmarshal(connInfo, &startUpInfo))
+	assert.EqualValues(t, 1234, startUpInfo.GetMaxMessageSize())
 }

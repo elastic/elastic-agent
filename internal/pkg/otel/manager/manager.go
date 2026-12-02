@@ -46,8 +46,6 @@ import (
 )
 
 const (
-	// unitServerMaxMessageSize matches the default control protocol message size.
-	unitServerMaxMessageSize = 100 * 1024 * 1024
 	// CollectorStopTimeout is the duration to wait for the collector to stop. Note: this needs to be shorter
 	// than 5 * time.Second (coordinator.managerShutdownTimeout) otherwise we might end up with a defunct process.
 	CollectorStopTimeout = 3 * time.Second
@@ -162,6 +160,7 @@ func NewOTelManager(
 	collectorLogger *logger.Logger,
 	agentInfo info.Agent,
 	agentCollectorConfig *configuration.CollectorConfig,
+	grpcConfig *configuration.GRPCConfig,
 	stopTimeout time.Duration,
 	execFactory ExecutionFactory,
 	enablePartialReload bool,
@@ -200,7 +199,13 @@ func NewOTelManager(
 	}
 	healthCheckExtComponentID := otelcomponent.NewIDWithName(componentType, hcUUIDStr).String()
 
-	unitServer, err := unitserver.New(managerLogger.Named("unit_server"), paths.OtelUnitsSocket(), agentInfo, unitServerMaxMessageSize)
+	// The unit server applies the control protocol settings of the runtime
+	// manager's server.
+	if grpcConfig == nil {
+		return nil, errors.New("the control protocol settings are required")
+	}
+	unitServer, err := unitserver.New(managerLogger.Named("unit_server"), paths.OtelUnitsSocket(), agentInfo, grpcConfig.MaxMsgSize,
+		unitserver.WithCheckinChunkingDisabled(grpcConfig.CheckinChunkingDisabled))
 	if err != nil {
 		return nil, fmt.Errorf("failed to create unit server: %w", err)
 	}
