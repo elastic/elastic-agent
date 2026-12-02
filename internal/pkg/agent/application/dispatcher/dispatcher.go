@@ -203,16 +203,6 @@ func (ad *ActionDispatcher) Dispatch(ctx context.Context, detailsSetter details.
 		ad.updateUpgradeDetails(now, detailsSetter)
 	}
 
-	// If the agent is no longer awaiting a remote uninstall (e.g. a POLICY_CHANGE
-	// re-enrolled it), cancel any UNINSTALL still waiting out its grace period in
-	// the queue. This handles a re-enroll arriving while an uninstall is scheduled
-	// but not yet due, without requiring an explicit Fleet CANCEL action. Runs
-	// before queue.Save (so the cancellation is persisted) and before
-	// reportUninstallPending (so the "Uninstall pending" state clears).
-	if ad.wasUnenrolled != nil && !ad.wasUnenrolled() {
-		ad.cancelQueuedUninstalls(ctx, acker)
-	}
-
 	if err := ad.queue.Save(); err != nil {
 		ad.log.Errorf("failed to persist action_queue: %v", err)
 	}
@@ -242,12 +232,12 @@ func (ad *ActionDispatcher) Dispatch(ctx context.Context, detailsSetter details.
 
 		// Re-check uninstall eligibility immediately before dispatching, using the
 		// agent's current state. An earlier action in this batch may have changed it
-		// (an UNENROLL puts the agent into the awaiting-uninstall state; a
-		// POLICY_CHANGE resumes a re-enrolled agent), and an action dequeued from the
-		// persisted queue may have become ineligible since it was queued in an earlier
-		// check-in. The receipt-time gate at the top of Dispatch cannot observe these
-		// transitions because it runs before any handler. On rejection the failure is
-		// acked (committed below) and the action is not dispatched.
+		// (an UNENROLL earlier in the batch puts the agent into the awaiting-uninstall
+		// state), and an action dequeued from the persisted queue may have become
+		// ineligible since it was queued in an earlier check-in. The receipt-time gate
+		// at the top of Dispatch cannot observe these transitions because it runs
+		// before any handler. On rejection the failure is acked (committed below) and
+		// the action is not dispatched.
 		if rejectErr := ad.uninstallGateError(action); rejectErr != nil {
 			ad.log.Warnf("rejecting action id %q of type %q before dispatch: %v", action.ID(), action.Type(), rejectErr)
 			markActionError(action, rejectErr)
@@ -303,10 +293,6 @@ var (
 	// errUninstallDisabled is recorded on an UNINSTALL received while the remote
 	// uninstall capability is disabled for the agent (via the policy feature flag).
 	errUninstallDisabled = errors.New("UNINSTALL rejected: the remote uninstall capability is disabled for this agent")
-	// errUninstallCancelledByReenroll is recorded on a queued UNINSTALL cancelled
-	// because the agent left the awaiting-uninstall state (e.g. a POLICY_CHANGE
-	// re-enrolled it) before the scheduled uninstall's grace period elapsed.
-	errUninstallCancelledByReenroll = errors.New("UNINSTALL cancelled: the agent was re-enrolled before the scheduled uninstall ran")
 )
 
 // gateUninstallActions enforces, from the agent side, which freshly received
@@ -316,9 +302,8 @@ var (
 //     for this agent (agent.features.remote_uninstall.enabled: false), regardless
 //     of the unenroll state;
 //   - while the agent is awaiting a remote uninstall (it has been unenrolled) it
-//     only accepts UNINSTALL, its grace-period CANCEL, REQUEST_DIAGNOSTICS, and
-//     POLICY_CHANGE (which resumes a re-enrolled agent, see
-//     isAllowedWhileAwaitingUninstall); every other action is rejected;
+//     only accepts UNINSTALL, its grace-period CANCEL, and REQUEST_DIAGNOSTICS
+//     (see isAllowedWhileAwaitingUninstall); every other action is rejected;
 //   - otherwise an UNINSTALL is rejected because the agent must be unenrolled
 //     first.
 //
@@ -390,18 +375,20 @@ func (ad *ActionDispatcher) uninstallGateError(a fleetapi.Action) error {
 }
 
 // isAllowedWhileAwaitingUninstall reports whether an action type may be acted on
-// by an unenrolled agent that is awaiting a remote uninstall.
+// by an unenrolled agent that is awaiting a remote uninstall. Only the UNINSTALL
+// itself, its grace-period CANCEL, and REQUEST_DIAGNOSTICS are allowed.
 //
-// POLICY_CHANGE is allowed so a re-enrolled agent can be resumed: receiving a new
-// policy means the agent is being reconfigured, so letting it through lets the
-// policy-change handler persist the new action over the stored UNENROLL, which
-// clears wasUnenrolled() and takes the agent out of the awaiting-uninstall state.
-// Rejecting it would deadlock a re-enrolled agent (it would reject every policy it
-// is ever sent).
+// POLICY_CHANGE is intentionally rejected: a bare policy change is not a reliable
+// signal of an operator's intent to re-enroll (a stray or buggy policy change
+// could otherwise silently take the agent out of the awaiting-uninstall state and
+// abort a pending uninstall). A dedicated re-enroll mechanism is tracked
+// separately; until it exists an agent awaiting a remote uninstall stays in that
+// state until it is uninstalled, the uninstall is cancelled, or it is re-enrolled
+// out of band (for example by re-running the enroll command).
 func isAllowedWhileAwaitingUninstall(actionType string) bool {
 	switch actionType {
 	case fleetapi.ActionTypeUninstall, fleetapi.ActionTypeCancel,
-		fleetapi.ActionTypeDiagnostics, fleetapi.ActionTypePolicyChange:
+		fleetapi.ActionTypeDiagnostics:
 		return true
 	default:
 		return false
@@ -596,37 +583,6 @@ func (ad *ActionDispatcher) reportUninstallPending() {
 		}
 	}
 	ad.uninstallPendingObserver(pending)
-}
-
-// cancelQueuedUninstalls removes any UNINSTALL actions still waiting out their
-// grace period in the queue and acknowledges each as a failure. It is called when
-// the agent is no longer awaiting a remote uninstall (for example a POLICY_CHANGE
-// re-enrolled it), so a scheduled uninstall is cancelled without an explicit Fleet
-// CANCEL action, rather than firing when it becomes due (where the per-dispatch
-// eligibility re-check would reject it) or leaving the agent reporting "Uninstall
-// pending" until then. The queue mutation is persisted by the caller's queue.Save.
-func (ad *ActionDispatcher) cancelQueuedUninstalls(ctx context.Context, acker acker.Acker) {
-	var cancelled []fleetapi.Action
-	for _, action := range ad.queue.Actions() {
-		if _, ok := action.(*fleetapi.ActionUninstall); ok {
-			cancelled = append(cancelled, action)
-		}
-	}
-	if len(cancelled) == 0 {
-		return
-	}
-
-	ad.queue.CancelType(fleetapi.ActionTypeUninstall)
-	for _, a := range cancelled {
-		ad.log.Infof("cancelling queued uninstall action id %q: the agent left the awaiting-uninstall state", a.ID())
-		markActionError(a, errUninstallCancelledByReenroll)
-		if err := acker.Ack(ctx, a); err != nil {
-			ad.log.Errorf("failed to ack cancelled uninstall action id %q: %v", a.ID(), err)
-		}
-	}
-	if err := acker.Commit(ctx); err != nil {
-		ad.log.Errorf("failed to commit cancelled uninstall acks: %v", err)
-	}
 }
 
 // queueScheduledActions will add any action in actions with a valid start time to the queue and return the rest.

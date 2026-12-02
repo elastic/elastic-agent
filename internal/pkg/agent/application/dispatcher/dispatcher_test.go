@@ -72,7 +72,7 @@ func TestGateUninstallActions(t *testing.T) {
 		assert.Equal(t, 1, acker.committed, "rejection acks are flushed")
 	})
 
-	t.Run("while awaiting uninstall only UNINSTALL/CANCEL/REQUEST_DIAGNOSTICS/POLICY_CHANGE are allowed", func(t *testing.T) {
+	t.Run("while awaiting uninstall only UNINSTALL/CANCEL/REQUEST_DIAGNOSTICS are allowed", func(t *testing.T) {
 		d := &ActionDispatcher{log: log}
 		d.SetWasUnenrolled(func() bool { return true })
 
@@ -80,15 +80,16 @@ func TestGateUninstallActions(t *testing.T) {
 		uninstall := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall}
 		cancel := &fleetapi.ActionCancel{ActionID: "c1", ActionType: fleetapi.ActionTypeCancel}
 		diag := &fleetapi.ActionDiagnostics{ActionID: "d1", ActionType: fleetapi.ActionTypeDiagnostics}
-		// POLICY_CHANGE resumes a re-enrolled agent; it must pass through so the
-		// policy-change handler can clear the stored UNENROLL (wasUnenrolled).
+		// POLICY_CHANGE is rejected while awaiting uninstall: a bare policy change
+		// is not a reliable re-enroll signal and must not silently take the agent
+		// out of the awaiting-uninstall state.
 		policy := &fleetapi.ActionPolicyChange{ActionID: "p1", ActionType: fleetapi.ActionTypePolicyChange}
 		acker := &recordingAcker{}
 
 		kept := d.gateUninstallActions(ctx, []fleetapi.Action{upgrade, uninstall, cancel, diag, policy}, acker)
 
-		assert.Equal(t, []string{"u1", "c1", "d1", "p1"}, ids(kept), "allowed actions pass through")
-		assert.Equal(t, []string{"up1"}, ids(acker.acked), "the disallowed action is rejected and acked")
+		assert.Equal(t, []string{"u1", "c1", "d1"}, ids(kept), "allowed actions pass through")
+		assert.Equal(t, []string{"up1", "p1"}, ids(acker.acked), "the disallowed actions are rejected and acked")
 		assert.ErrorIs(t, upgrade.Err, errActionWhileAwaitingUninstall)
 		assert.Equal(t, 1, acker.committed)
 	})
@@ -1501,72 +1502,6 @@ func TestDispatchRechecksEligibilityPerHandler(t *testing.T) {
 		upgradeHandler.AssertNotCalled(t, "Handle", mock.Anything, mock.Anything, mock.Anything)
 		assert.ErrorIs(t, queuedUpgrade.Err, errActionWhileAwaitingUninstall)
 	})
-
-	t.Run("uninstall queued before a re-enroll is rejected after the policy change runs", func(t *testing.T) {
-		// A queued UNINSTALL becomes due in the same batch as a freshly received
-		// POLICY_CHANGE that re-enrolls the agent. The POLICY_CHANGE runs first and
-		// takes the agent out of the awaiting-uninstall state; the uninstall must
-		// then be rejected rather than execute on a re-enrolled agent.
-		queuedUninstall := &fleetapi.ActionUninstall{
-			ActionID:        "u1",
-			ActionType:      fleetapi.ActionTypeUninstall,
-			ActionStartTime: rfc(now.Add(-time.Hour)), // due
-		}
-		d := newTestDispatcher(t, queuedUninstall)
-
-		awaiting := true
-		d.SetWasUnenrolled(func() bool { return awaiting })
-
-		policyHandler := &mockHandler{}
-		policyHandler.On("Handle", mock.Anything, mock.Anything, mock.Anything).
-			Run(func(mock.Arguments) { awaiting = false }).Return(nil).Once()
-		require.NoError(t, d.Register(&fleetapi.ActionPolicyChange{}, policyHandler))
-
-		uninstallHandler := &mockHandler{}
-		require.NoError(t, d.Register(&fleetapi.ActionUninstall{}, uninstallHandler))
-
-		policy := &fleetapi.ActionPolicyChange{ActionID: "p1", ActionType: fleetapi.ActionTypePolicyChange}
-		acker := &recordingAcker{}
-		go d.Dispatch(context.Background(), func(*details.Details) {}, acker, policy)
-		require.NoError(t, <-d.Errors())
-
-		policyHandler.AssertCalled(t, "Handle", mock.Anything, mock.Anything, mock.Anything)
-		uninstallHandler.AssertNotCalled(t, "Handle", mock.Anything, mock.Anything, mock.Anything)
-		assert.ErrorIs(t, queuedUninstall.Err, errUninstallRequiresUnenroll)
-	})
-}
-
-func TestDispatchCancelsQueuedUninstallOnReenroll(t *testing.T) {
-	now := time.Now().UTC()
-	rfc := func(ts time.Time) string { return ts.Format(time.RFC3339) }
-
-	// A scheduled UNINSTALL is waiting out its grace period (future start_time) in
-	// the queue when the agent is re-enrolled (no longer awaiting uninstall). It
-	// must be cancelled and fail-acked, not left to fire later or keep the agent
-	// reporting "Uninstall pending".
-	queuedUninstall := &fleetapi.ActionUninstall{
-		ActionID:        "u1",
-		ActionType:      fleetapi.ActionTypeUninstall,
-		ActionStartTime: rfc(now.Add(time.Hour)), // not yet due
-	}
-	d := newTestDispatcher(t, queuedUninstall)
-	d.SetWasUnenrolled(func() bool { return false }) // re-enrolled: no longer awaiting uninstall
-
-	var pending *fleetapi.ActionUninstall
-	observed := false
-	d.SetUninstallPendingObserver(func(p *fleetapi.ActionUninstall) { pending = p; observed = true })
-
-	acker := &recordingAcker{}
-	// No fresh actions and the uninstall is not due, so Dispatch returns without
-	// writing to the errors channel.
-	d.Dispatch(context.Background(), func(*details.Details) {}, acker)
-
-	require.Len(t, acker.acked, 1, "the cancelled uninstall must be fail-acked so Fleet learns it will not run")
-	assert.Equal(t, "u1", acker.acked[0].ID())
-	assert.ErrorIs(t, queuedUninstall.Err, errUninstallCancelledByReenroll)
-	assert.Empty(t, d.queue.Actions(), "the uninstall must be removed from the queue")
-	assert.True(t, observed, "the uninstall-pending observer must run")
-	assert.Nil(t, pending, "no uninstall should be reported pending after cancellation")
 }
 
 func TestReportUninstallPending(t *testing.T) {
