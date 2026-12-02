@@ -964,7 +964,7 @@ func getInputsForUnit(unit component.Unit, defaultDataStreamType string, comp *c
 		result = keepScheduledMonitors(result)
 	}
 
-	if strings.HasPrefix(comp.InputType, "synthetics/") {
+	if comp.BeatName() == "heartbeat" {
 		result = useInputIDForMonitorsWithoutOrigin(result, unit.Config)
 	}
 
