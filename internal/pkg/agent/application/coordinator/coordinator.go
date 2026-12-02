@@ -387,10 +387,8 @@ type Coordinator struct {
 	hostInfo HostInfoWatcher
 	// hostInfoChanged is closed when the host information changes.
 	hostInfoChanged <-chan struct{}
-	// hostname is the last hostname from hostInfo, if hostnameKnown. It's used in the OTel configuration, which is
-	// updated when it changes.
-	hostname      string
-	hostnameKnown bool
+	// hostname is the latest hostname from hostInfo, or the OS hostname until host information is available.
+	hostname string
 
 	initialCfg *configuration.Configuration
 	currentCfg *configuration.Configuration
@@ -1962,10 +1960,10 @@ func (c *Coordinator) runner(ctx context.Context) error {
 				c.logger.Errorf("Failed watching host information: %v", err)
 			}
 		}()
-		c.initHostname(ctx, initialHostInfoTimeout)
 	} else {
 		close(hostInfoDone)
 	}
+	c.initHostname(ctx, initialHostInfoTimeout)
 
 	upgradeMarkerWatcherErrCh := make(chan error, 1)
 	if c.upgradeMgr != nil && c.upgradeMgr.MarkerWatcher() != nil {
@@ -2592,29 +2590,42 @@ func componentIDs(components []component.Component) []string {
 	return ids
 }
 
-// initHostname waits for the host information for up to timeout, and keeps its hostname, so the first fetch of the
-// host information isn't treated as a hostname change. If the host information takes longer, the first change is
-// treated as a hostname change.
+// initHostname waits up to timeout for host information, falling back to the OS hostname if unavailable.
 func (c *Coordinator) initHostname(ctx context.Context, timeout time.Duration) {
+	if c.hostInfo == nil {
+		c.useOSHostname()
+		return
+	}
+
 	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	select {
-	case <-c.hostInfo.Synced():
-	case <-timer.C:
-		c.logger.Warnf("The host information wasn't available within %s", timeout)
-		return
 	case <-ctx.Done():
 		return
+	case <-timer.C:
+		c.logger.Warnf("The host information wasn't available within %s", timeout)
+		c.useOSHostname()
+		return
+	case <-c.hostInfo.Synced():
 	}
-	// Watch for changes before reading the hostname, so a change in between isn't missed.
+
+	// Subscribe before reading the cached hostname so a change in between isn't missed.
 	c.hostInfoChanged = c.hostInfo.Changed()
-	// The host information has been fetched, so this doesn't fetch it again.
 	host, err := c.hostInfo.Get(ctx)
 	if err != nil {
 		c.logger.Warnf("Failed to get the host information: %v", err)
+		c.useOSHostname()
 		return
 	}
-	c.hostname, c.hostnameKnown = host.Hostname, true
+	c.hostname = host.Hostname
+}
+
+func (c *Coordinator) useOSHostname() {
+	hostname, err := os.Hostname()
+	if err != nil {
+		c.logger.Warnf("Failed to get the OS hostname: %v", err)
+	}
+	c.hostname = hostname
 }
 
 // processHostInfoChange refreshes the component model when the hostname changes, so the OTel collector
@@ -2626,10 +2637,10 @@ func (c *Coordinator) processHostInfoChange(ctx context.Context) {
 		c.logger.Warnf("Failed to get the host information: %v", err)
 		return
 	}
-	if c.hostnameKnown && host.Hostname == c.hostname {
+	if host.Hostname == c.hostname {
 		return
 	}
-	c.hostname, c.hostnameKnown = host.Hostname, true
+	c.hostname = host.Hostname
 	if err := c.refreshComponentModel(ctx); err != nil {
 		c.logger.Errorf("Error refreshing component model for hostname change: %v", err)
 	}
@@ -2642,17 +2653,12 @@ func (c *Coordinator) applyOTelUpdate(components []component.Component) {
 	if len(ids) > 0 {
 		c.logger.With("component_ids", ids).Info("Using OpenTelemetry collector runtime.")
 	}
-	hostname := c.hostname
-	if !c.hostnameKnown {
-		// Use the OS hostname until the shared watcher has its first result.
-		hostname, _ = os.Hostname()
-	}
 	c.otelMgr.Update(otelmanager.ConfigUpdate{
 		CollectorConfig:  c.otelCfg,
 		MonitoringConfig: c.currentCfg.Settings.MonitoringConfig,
 		AgentLogLevel:    c.state.LogLevel,
 		Components:       components,
-		Hostname:         hostname,
+		Hostname:         c.hostname,
 	})
 }
 

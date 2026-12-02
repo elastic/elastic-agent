@@ -1249,28 +1249,24 @@ inputs:
 	})
 }
 
-// TestCoordinatorSlowInitialHostInfo verifies that the Coordinator doesn't wait for the host information longer than
-// the timeout, and treats its first fetch as a hostname change then.
+// TestCoordinatorSlowInitialHostInfo verifies that the OS hostname is used until the watcher supplies a new one.
 func TestCoordinatorSlowInitialHostInfo(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
+	osHostname, err := os.Hostname()
+	require.NoError(t, err)
+	resolvedHostname := osHostname + ".example.test"
 	fetched := make(chan struct{})
 	watcher := hostinfo.NewWatcherWithFetcher(logp.NewLogger("testing"), time.Hour, func(ctx context.Context) (hostinfo.Info, error) {
 		select {
 		case <-fetched:
-			return hostinfo.Info{Hostname: "host"}, nil
+			return hostinfo.Info{Hostname: resolvedHostname}, nil
 		case <-ctx.Done():
 			return hostinfo.Info{}, ctx.Err()
 		}
 	})
-	var update otelmanager.ConfigUpdate
 	coord := &Coordinator{
-		currentCfg: configuration.DefaultConfiguration(),
-		otelMgr: &fakeOTelManager{updateCollectorCallback: func(u otelmanager.ConfigUpdate) error {
-			update = u
-			return nil
-		}},
 		logger:             logp.NewLogger("testing"),
 		componentPIDTicker: time.NewTicker(time.Second * 30),
 		hostInfo:           watcher,
@@ -1281,17 +1277,11 @@ func TestCoordinatorSlowInitialHostInfo(t *testing.T) {
 	go func() { _ = watcher.Run(watchCtx) }()
 
 	coord.initHostname(ctx, 10*time.Millisecond)
-	assert.False(t, coord.hostnameKnown, "the host information wasn't fetched yet")
-
-	osHostname, err := os.Hostname()
-	require.NoError(t, err)
-	coord.applyOTelUpdate(nil)
-	require.Equal(t, osHostname, update.Hostname)
+	require.Equal(t, osHostname, coord.hostname)
 
 	close(fetched)
 	coord.runLoopIteration(ctx)
-	assert.True(t, coord.hostnameKnown)
-	assert.Equal(t, "host", coord.hostname)
+	assert.Equal(t, resolvedHostname, coord.hostname)
 }
 
 func TestCoordinatorPolicyChangeUpdatesRuntimeAndOTelManagerWithOtelComponents(t *testing.T) {
