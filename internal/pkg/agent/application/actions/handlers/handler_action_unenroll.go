@@ -28,6 +28,7 @@ type stateStore interface {
 	Action() fleetapi.Action
 	SaveAction(fleetapi.Action) error
 	SetUninstallContext(signatureValidationKey []byte, remoteUninstall bool)
+	ClearUninstallContext()
 }
 
 // Unenroll results in  running agent entering idle state, non managed non standalone.

@@ -1889,8 +1889,62 @@ func (m *mockStateStore) SetUninstallContext(signatureValidationKey []byte, remo
 	m.Called(signatureValidationKey, remoteUninstall)
 }
 
+func (m *mockStateStore) ClearUninstallContext() {
+	m.Called()
+}
+
+func TestPolicyChangeClearsUninstallContextOnReenroll(t *testing.T) {
+	log, _ := logger.New("", false)
+	agentInfo := &info.AgentInfo{}
+	nullStore := &storage.NullStore{}
+
+	action := &fleetapi.ActionPolicyChange{
+		ActionID:   "abc123",
+		ActionType: "POLICY_CHANGE",
+		Data:       fleetapi.ActionPolicyChangeData{Policy: map[string]interface{}{"hello": "world"}},
+	}
+
+	t.Run("clears the uninstall context when re-enrolling out of the awaiting-uninstall state", func(t *testing.T) {
+		ch := make(chan coordinator.ConfigChange, 1)
+		store := &mockStateStore{}
+		// The agent is awaiting a remote uninstall: the stored action is an UNENROLL.
+		store.On("Action").Return(&fleetapi.ActionUnenroll{ActionID: "u1", ActionType: fleetapi.ActionTypeUnenroll})
+		store.On("ClearUninstallContext").Return().Once()
+		store.On("SaveAction", mock.Anything).Return(nil).Once()
+
+		cfg := configuration.DefaultConfiguration()
+		handler := NewPolicyChangeHandler(log, agentInfo, nil, cfg, nullStore, store, ch, defaultLogLevelSet(t))
+
+		require.NoError(t, handler.Handle(context.Background(), action, &testAcker{}))
+		<-ch
+		store.AssertExpectations(t)
+		store.AssertCalled(t, "ClearUninstallContext")
+	})
+
+	t.Run("does not clear the uninstall context during normal operation", func(t *testing.T) {
+		ch := make(chan coordinator.ConfigChange, 1)
+		store := &mockStateStore{}
+		// Not awaiting uninstall: the stored action is a prior POLICY_CHANGE.
+		store.On("Action").Return(&fleetapi.ActionPolicyChange{ActionID: "p0", ActionType: fleetapi.ActionTypePolicyChange})
+		store.On("SaveAction", mock.Anything).Return(nil).Once()
+
+		cfg := configuration.DefaultConfiguration()
+		handler := NewPolicyChangeHandler(log, agentInfo, nil, cfg, nullStore, store, ch, defaultLogLevelSet(t))
+
+		require.NoError(t, handler.Handle(context.Background(), action, &testAcker{}))
+		<-ch
+		store.AssertExpectations(t)
+		store.AssertNotCalled(t, "ClearUninstallContext")
+	})
+}
+
 func newStateStoreMock() *mockStateStore {
 	s := &mockStateStore{}
+	// The handler reads the current action to detect a re-enroll out of the
+	// awaiting-uninstall state; default to none so the uninstall context is not
+	// cleared.
+	s.On("Action").Return(nil).Maybe()
+	s.On("ClearUninstallContext").Return().Maybe()
 	s.On("SaveAction", mock.Anything).Return(nil).Once()
 	return s
 }
@@ -1917,6 +1971,7 @@ func TestPolicyChangeStateStoreSaveFail(t *testing.T) {
 	}
 
 	failStore := &mockStateStore{}
+	failStore.On("Action").Return(nil).Maybe()
 	failStore.On("SaveAction", action).Return(errors.New("injected disk error")).Once()
 
 	debugLevel := logp.DebugLevel

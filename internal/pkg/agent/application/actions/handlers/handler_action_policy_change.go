@@ -308,6 +308,15 @@ func (h *PolicyChangeHandler) handlePolicyChange(ctx context.Context, c *config.
 		return fmt.Errorf("failed to persist policy config: %w", err)
 	}
 	if h.stateStore != nil {
+		// A POLICY_CHANGE is the mechanism that moves an agent out of the
+		// awaiting-uninstall state (re-enrolling it). When it does, clear the
+		// retained uninstall security context (the signing key and remote_uninstall
+		// flag captured at unenroll time) so a stale signing key is not persisted
+		// once the stored UNENROLL is overwritten by SaveAction below. Cleared
+		// before SaveAction so both are flushed to disk together.
+		if prev := h.stateStore.Action(); prev != nil && prev.Type() == fleetapi.ActionTypeUnenroll {
+			h.stateStore.ClearUninstallContext()
+		}
 		if err := h.stateStore.SaveAction(action); err != nil {
 			return fmt.Errorf("failed to persist policy action to state store: %w", err)
 		}
