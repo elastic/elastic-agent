@@ -30,11 +30,7 @@ It runs on pull requests, pushes to `8.19` and numbered `9.x` release branches, 
 | --- | --- |
 | Inputs | Mage target from the matrix. |
 | Permissions | `contents: read`. |
-<<<<<<< HEAD
 | Outputs | Test and coverage results; no artifact upload is declared. |
-=======
-| Outputs | Test results. |
->>>>>>> de2347d (Save macos build and lint cache only on release branches (#18342))
 
 ## Operational notes
 
