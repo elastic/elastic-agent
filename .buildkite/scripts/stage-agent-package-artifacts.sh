@@ -54,10 +54,13 @@ DEPS_YAML=""
 if [[ -n "${MANIFEST_URL:-}" ]]; then
   MANIFEST_JSON=$(curl -sf --retry 3 "${MANIFEST_URL}" 2>/dev/null || true)
   if [[ -n "${MANIFEST_JSON}" ]]; then
-    while IFS= read -r manifest_url; do
-      [[ -z "${manifest_url}" || "${manifest_url}" == "null" ]] && continue
-      DEPS_YAML+="          - \"${manifest_url}\""$'\n'
-    done < <(echo "${MANIFEST_JSON}" | jq -r '.projects | to_entries[] | .value.manifest_url // empty' | sort -u)
+    # Use the top-level dep manifest URLs embedded by merge-dep-manifests.sh.
+    # These are one URL per dep (not per project), matching what dractl records as
+    # dependencies[].build_uri — which the poller reads for change detection.
+    while IFS= read -r dep_url; do
+      [[ -z "${dep_url}" || "${dep_url}" == "null" ]] && continue
+      DEPS_YAML+="          - \"${dep_url}\""$'\n'
+    done < <(echo "${MANIFEST_JSON}" | jq -r '.dep_manifests[]? // empty')
   fi
 fi
 
