@@ -45,6 +45,11 @@ echo "Dependencies: ${DEPS[*]}"
 
 PROJECTS_JSON="{}"
 STACK_VERSION=""
+# Top-level dep manifest URLs (one per dep). Written into the merged manifest so
+# stage-agent-package-artifacts.sh can pass them to dra-prep dependencies: and
+# so the poller can compare them against elastic-agent-package's recorded
+# dependencies[].build_uri for change detection without a separate GCS state file.
+DEP_MANIFEST_URLS_JSON="[]"
 
 for dep in "${DEPS[@]}"; do
   latest_url="${ARTIFACT_HOST}/${dep}/latest/${DEP_BRANCH}.json"
@@ -66,6 +71,9 @@ for dep in "${DEPS[@]}"; do
 
   echo "  ${dep}: version=${version} build_id=${build_id}"
   [[ -z "${STACK_VERSION}" ]] && STACK_VERSION="${version}"
+
+  # Record the top-level dep manifest URL for provenance and change detection.
+  DEP_MANIFEST_URLS_JSON=$(echo "${DEP_MANIFEST_URLS_JSON}" | jq --arg url "${manifest_url}" '. + [$url]')
 
   # Fetch the dep's full manifest and inline its projects.
   # The packaging code (manifest.go DownloadComponents) only downloads the single
@@ -100,6 +108,7 @@ fi
 # Write the merged manifest
 jq -n \
   --argjson projects "${PROJECTS_JSON}" \
+  --argjson dep_manifests "${DEP_MANIFEST_URLS_JSON}" \
   --arg branch "${BRANCH}" \
   --arg workflow "${WORKFLOW}" \
   --arg version "${STACK_VERSION}" \
@@ -107,6 +116,7 @@ jq -n \
     version: $version,
     branch: $branch,
     workflow: $workflow,
+    dep_manifests: $dep_manifests,
     projects: $projects
   }' > "${OUTPUT_FILE}"
 

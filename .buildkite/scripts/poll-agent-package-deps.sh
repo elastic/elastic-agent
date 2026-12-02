@@ -7,7 +7,9 @@
 #
 # Required env vars:
 #   BUILDKITE_BRANCH      - release branch (e.g. "main", "9.6")
-#   BUILDKITE_API_TOKEN   - Buildkite API token (read access, for in-flight check)
+#   BUILDKITE_API_TOKEN   - Buildkite API token (read access; used for in-flight check)
+# Optional:
+#   DRA_WORKFLOW          - restrict to one workflow; defaults to all applicable
 set -euo pipefail
 
 BRANCH="${BUILDKITE_BRANCH:?BUILDKITE_BRANCH is required}"
@@ -54,31 +56,46 @@ for WORKFLOW in "${WORKFLOWS[@]}"; do
   echo ""
   echo "=== Checking ${WORKFLOW} ==="
 
-  # --- Step 1: Load last-triggered dep build IDs from poller state -----------
+  # --- Step 1: Load last dep manifest URLs from elastic-agent-package manifest --
+  # Read what dep manifest URLs went into the last successful elastic-agent-package
+  # build. The manifest is published to the artifact host by DRA processing after
+  # a successful build, so it only moves when a build fully succeeds — a failed
+  # build leaves the manifest unchanged, and the next poll tick retries automatically.
+  # Cold start (no manifest yet) triggers unconditionally.
 
-  declare -A LAST_DEP_BUILD_IDS
+  declare -A LAST_DEP_MANIFEST_URLS
 
-  # Read the poller state file from GCS — this records the dep build IDs used by
-  # the last triggered build. GCS_BUCKET already differs between snapshot and
-  # staging so the path is implicitly workflow-scoped.
-  POLLER_STATE_GCS_PATH="${GCS_BUCKET}/elastic-agent-package/poller-state/${BRANCH}.json"
-  POLLER_STATE=$(gsutil cat "gs://${POLLER_STATE_GCS_PATH}" 2>/dev/null || true)
+  pkg_latest_url="${ARTIFACT_HOST}/elastic-agent-package/latest/${BRANCH}.json"
+  pkg_latest=$(curl -sf --retry 3 "${pkg_latest_url}" 2>/dev/null || true)
 
-  if [[ -n "${POLLER_STATE}" ]]; then
-    echo "Last poller state loaded from gs://${POLLER_STATE_GCS_PATH}"
-    for dep in "${DEPS[@]}"; do
-      build_id=$(echo "${POLLER_STATE}" | jq -r --arg dep "${dep}" \
-        '.dep_build_ids[$dep] // empty' 2>/dev/null || true)
-      LAST_DEP_BUILD_IDS["${dep}"]="${build_id:-}"
-    done
+  if [[ -n "${pkg_latest}" ]]; then
+    pkg_manifest_url=$(echo "${pkg_latest}" | jq -r '.manifest_url // empty')
+    if [[ -z "${pkg_manifest_url}" ]]; then
+      echo "ERROR: no manifest_url in elastic-agent-package latest pointer" >&2
+      exit 1
+    fi
+    pkg_manifest=$(curl -sf --retry 3 "${pkg_manifest_url}" 2>/dev/null || true)
+    if [[ -z "${pkg_manifest}" ]]; then
+      echo "ERROR: failed to fetch elastic-agent-package manifest from ${pkg_manifest_url}" >&2
+      exit 1
+    fi
+    echo "Last elastic-agent-package manifest: ${pkg_manifest_url}"
+    # Build a map of dep name → manifest URL from the recorded dependencies.
+    # dractl writes dependencies as [{prefix: <dep-name>, build_uri: <manifest-url>}].
+    while IFS=$'\t' read -r prefix build_uri; do
+      [[ -n "${prefix}" ]] && LAST_DEP_MANIFEST_URLS["${prefix}"]="${build_uri}"
+    done < <(echo "${pkg_manifest}" | jq -r \
+      '.projects["elastic-agent-package"].dependencies[]? | [.prefix, .build_uri] | @tsv' 2>/dev/null || true)
+    if [[ ${#LAST_DEP_MANIFEST_URLS[@]} -eq 0 ]]; then
+      echo "No dependencies recorded in last elastic-agent-package manifest — cold start."
+    fi
   else
-    echo "No poller state at gs://${POLLER_STATE_GCS_PATH} — cold start, will trigger unconditionally."
+    echo "No elastic-agent-package ${WORKFLOW} manifest yet (${pkg_latest_url}) — cold start, will trigger unconditionally."
   fi
 
   # --- Step 2: Check each dependency for newer versions ----------------------
 
   HAS_NEWER=false
-  declare -A CURRENT_BUILD_IDS
   STACK_VERSION=""
 
   for dep in "${DEPS[@]}"; do
@@ -90,29 +107,26 @@ for WORKFLOW in "${WORKFLOWS[@]}"; do
       exit 1
     fi
 
-    current_build_id=$(echo "${latest_json}" | jq -r '.build_id')
-    CURRENT_BUILD_IDS["${dep}"]="${current_build_id}"
-    last_build_id="${LAST_DEP_BUILD_IDS[${dep}]:-}"
+    current_manifest_url=$(echo "${latest_json}" | jq -r '.manifest_url')
+    last_manifest_url="${LAST_DEP_MANIFEST_URLS[${dep}]:-}"
 
-    if [[ "${current_build_id}" != "${last_build_id}" ]]; then
-      echo "  ${dep}: NEWER (was '${last_build_id}', now '${current_build_id}')"
+    if [[ "${current_manifest_url}" != "${last_manifest_url}" ]]; then
+      echo "  ${dep}: NEWER (was '${last_manifest_url}', now '${current_manifest_url}')"
       HAS_NEWER=true
     else
-      echo "  ${dep}: up to date (${current_build_id})"
+      echo "  ${dep}: up to date (${current_manifest_url})"
     fi
 
     # Grab version from elastic-agent-core while we have its latest pointer.
-    # This avoids a second fetch later and ensures version matches the build IDs
-    # used for change detection.
     if [[ "${dep}" == "elastic-agent-core" ]]; then
       STACK_VERSION=$(echo "${latest_json}" | jq -r '.version')
     fi
   done
 
-  if [[ "${HAS_NEWER}" == "false" && -n "${POLLER_STATE}" ]]; then
+  if [[ "${HAS_NEWER}" == "false" && ${#LAST_DEP_MANIFEST_URLS[@]} -gt 0 ]]; then
     echo "All ${WORKFLOW} dependencies are up to date — skipping."
-    unset LAST_DEP_BUILD_IDS CURRENT_BUILD_IDS
-    declare -A LAST_DEP_BUILD_IDS CURRENT_BUILD_IDS
+    unset LAST_DEP_MANIFEST_URLS
+    declare -A LAST_DEP_MANIFEST_URLS
     continue
   fi
 
@@ -134,8 +148,8 @@ for WORKFLOW in "${WORKFLOWS[@]}"; do
 
   if [[ "${RUNNING}" -gt 0 ]]; then
     echo "An elastic-agent-package ${WORKFLOW} build is already running on branch ${BRANCH} — skipping."
-    unset LAST_DEP_BUILD_IDS CURRENT_BUILD_IDS
-    declare -A LAST_DEP_BUILD_IDS CURRENT_BUILD_IDS
+    unset LAST_DEP_MANIFEST_URLS
+    declare -A LAST_DEP_MANIFEST_URLS
     continue
   fi
 
@@ -192,24 +206,10 @@ steps:
 PIPELINE_EOF
 
   echo "Queued elastic-agent-package ${WORKFLOW} build on branch ${BRANCH}."
+  # No state save needed — the elastic-agent-package DRA manifest (updated by
+  # DRA processing after a successful build) is the source of truth. The next
+  # poll tick will read it and compare against current dep manifest URLs.
 
-  # --- Step 7: Save poller state to GCS --------------------------------------
-  # Record the dep build IDs used for this trigger so the next poll tick can
-  # detect changes without re-reading the DRA manifest.
-
-  echo "--- :gcloud: Saving poller state to gs://${POLLER_STATE_GCS_PATH}"
-  DEP_IDS_JSON="{}"
-  for dep in "${DEPS[@]}"; do
-    bid="${CURRENT_BUILD_IDS[${dep}]:-}"
-    DEP_IDS_JSON=$(echo "${DEP_IDS_JSON}" | jq --arg k "${dep}" --arg v "${bid}" '. + {($k): $v}')
-  done
-  jq -n --argjson ids "${DEP_IDS_JSON}" '{dep_build_ids: $ids}' \
-    | gcloud storage cp \
-        --content-type=application/json \
-        --cache-control="no-store, no-cache, max-age=0" \
-        - \
-        "gs://${POLLER_STATE_GCS_PATH}"
-
-  unset LAST_DEP_BUILD_IDS CURRENT_BUILD_IDS
-  declare -A LAST_DEP_BUILD_IDS CURRENT_BUILD_IDS
+  unset LAST_DEP_MANIFEST_URLS
+  declare -A LAST_DEP_MANIFEST_URLS
 done
