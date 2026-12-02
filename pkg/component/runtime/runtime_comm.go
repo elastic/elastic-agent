@@ -120,25 +120,7 @@ func (c *runtimeComm) WriteStartUpInfo(w io.Writer, services ...client.Service) 
 	if !hasV2 {
 		srvs = append(srvs, proto.ConnInfoServices_CheckinV2)
 	}
-	startupInfo := &proto.StartUpInfo{
-		Addr:       c.listenAddr,
-		ServerName: c.name,
-		Token:      c.token,
-		CaCert:     c.ca.Crt(),
-		PeerCert:   c.cert.Crt,
-		PeerKey:    c.cert.Key,
-		Services:   srvs,
-		// chunking is always allowed if the client supports it
-		Supports:       []proto.ConnectionSupports{proto.ConnectionSupports_CheckinChunking},
-		MaxMessageSize: uint32(c.maxMessageSize), //nolint:gosec // guaranteed to be valid
-		AgentInfo: &proto.AgentInfo{
-			Id:           c.agentInfo.AgentID(),
-			Version:      c.agentInfo.Version(),
-			Snapshot:     c.agentInfo.Snapshot(),
-			Mode:         ProtoAgentMode(c.agentInfo),
-			Unprivileged: c.agentInfo.Unprivileged(),
-		},
-	}
+	startupInfo := NewStartUpInfo(c.listenAddr, c.name, c.token, c.ca, c.cert, srvs, c.maxMessageSize, c.agentInfo)
 	infoBytes, err := protobuf.Marshal(startupInfo)
 	if err != nil {
 		return fmt.Errorf("failed to marshal startup information: %w", err)
@@ -267,7 +249,7 @@ func (c *runtimeComm) checkin(server proto.ElasticAgent_CheckinV2Server, init *p
 			// always allow a chunked observed message to be received
 			checkin, err := chunk.RecvObserved(server)
 			if err != nil {
-				if reportableErr(err) {
+				if ReportableErr(err) {
 					c.logger.Debugf("check-in stream failed to receive data: %s", err)
 				}
 				return
@@ -307,10 +289,10 @@ func (c *runtimeComm) checkin(server proto.ElasticAgent_CheckinV2Server, init *p
 		case expected = <-afterInitCheckinExpectedCh:
 		}
 
-		err := sendExpectedChunked(server, expected, c.chunkingAllowed, c.maxMessageSize)
+		err := SendExpectedChunked(server, expected, c.chunkingAllowed, c.maxMessageSize)
 		if err != nil {
 			c.logger.Debugf("check-in stream failed to send expected state: %s", err)
-			if reportableErr(err) {
+			if ReportableErr(err) {
 				return err
 			}
 			return nil
@@ -361,7 +343,7 @@ func (c *runtimeComm) actions(server proto.ElasticAgent_ActionsServer) error {
 
 			err := server.Send(req)
 			if err != nil {
-				if reportableErr(err) {
+				if ReportableErr(err) {
 					c.logger.Debugf("actions stream failed to send action request: %s", err)
 				}
 				return
@@ -373,7 +355,7 @@ func (c *runtimeComm) actions(server proto.ElasticAgent_ActionsServer) error {
 		for {
 			resp, err := server.Recv()
 			if err != nil {
-				if reportableErr(err) {
+				if ReportableErr(err) {
 					c.logger.Debugf("check-in stream failed to receive data: %s", err)
 				}
 				close(recvDone)
@@ -412,7 +394,9 @@ func (c *runtimeComm) destroyActions() {
 	c.actionsLock.Unlock()
 }
 
-func reportableErr(err error) bool {
+// ReportableErr returns whether an error ending a control protocol stream is
+// worth reporting, as opposed to the stream ending normally.
+func ReportableErr(err error) bool {
 	if errors.Is(err, io.EOF) {
 		return false
 	}
@@ -434,7 +418,9 @@ func genServerName() (string, error) {
 	return strings.ReplaceAll(u.String(), "-", ""), nil
 }
 
-func sendExpectedChunked(server proto.ElasticAgent_CheckinV2Server, msg *proto.CheckinExpected, chunkingAllowed bool, maxSize int) error {
+// SendExpectedChunked sends the expected state to a component, in chunks if
+// chunking is allowed and the state doesn't fit in maxSize.
+func SendExpectedChunked(server proto.ElasticAgent_CheckinV2Server, msg *proto.CheckinExpected, chunkingAllowed bool, maxSize int) error {
 	if !chunkingAllowed {
 		// chunking is disabled
 		return server.Send(msg)
@@ -449,6 +435,31 @@ func sendExpectedChunked(server proto.ElasticAgent_CheckinV2Server, msg *proto.C
 		}
 	}
 	return nil
+}
+
+// NewStartUpInfo returns the connection info a component reads to connect to
+// the control protocol server at addr: the server's name in its certificate,
+// the component's token and client certificate, and the services it may use.
+func NewStartUpInfo(addr, serverName, token string, ca *authority.CertificateAuthority, cert *authority.Pair, services []proto.ConnInfoServices, maxMessageSize int, agentInfo info.Agent) *proto.StartUpInfo {
+	return &proto.StartUpInfo{
+		Addr:       addr,
+		ServerName: serverName,
+		Token:      token,
+		CaCert:     ca.Crt(),
+		PeerCert:   cert.Crt,
+		PeerKey:    cert.Key,
+		Services:   services,
+		// chunking is always allowed if the client supports it
+		Supports:       []proto.ConnectionSupports{proto.ConnectionSupports_CheckinChunking},
+		MaxMessageSize: uint32(maxMessageSize), //nolint:gosec // guaranteed to be valid
+		AgentInfo: &proto.AgentInfo{
+			Id:           agentInfo.AgentID(),
+			Version:      agentInfo.Version(),
+			Snapshot:     agentInfo.Snapshot(),
+			Mode:         ProtoAgentMode(agentInfo),
+			Unprivileged: agentInfo.Unprivileged(),
+		},
+	}
 }
 
 // ProtoAgentMode converts the agent info mode bool to the AgentManagedMode enum
