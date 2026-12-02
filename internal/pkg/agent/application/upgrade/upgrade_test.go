@@ -25,8 +25,8 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
-	"github.com/elastic/elastic-agent-libs/transport/httpcommon"
-	"github.com/elastic/elastic-agent-libs/transport/tlscommon"
+	"github.com/elastic/beats/v7/pkg/transport/httpcommon"
+	"github.com/elastic/beats/v7/pkg/transport/tlscommon"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/info"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/upgrade/artifact"
@@ -335,6 +335,8 @@ agent.download:
   install_path: "/sonic_screwdriver"
   drop_path: "/gallifrey"
   retry_sleep_init_duration: 10s
+  reserve_diskspace:
+    enabled: true
   timeout: 30s
   proxy_url: "http://trenzalore:1234"
   proxy_headers:
@@ -432,6 +434,7 @@ agent.download:
 		InstallPath:            "/sonic_screwdriver",
 		DropPath:               "/gallifrey",
 		RetrySleepInitDuration: 10 * time.Second,
+		ReserveDiskSpace:       artifact.ReserveDiskSpaceConfig{Enabled: true},
 
 		HTTPTransportSettings: httpcommon.HTTPTransportSettings{
 			TLS: &tlscommon.Config{
@@ -1045,6 +1048,7 @@ type mockArtifactDownloader struct {
 	returnError       error
 	returnArchivePath string
 	fleetServerURI    string
+	fleetTransport    httpcommon.HTTPTransportSettings
 }
 
 func (m *mockArtifactDownloader) downloadArtifact(ctx context.Context, target artifact.Artifact, sources []string, upgradeDetails *details.Details, skipVerifyOverride, skipDefaultPgp bool, pgpBytes ...string) (_ string, err error) {
@@ -1053,6 +1057,10 @@ func (m *mockArtifactDownloader) downloadArtifact(ctx context.Context, target ar
 
 func (m *mockArtifactDownloader) withFleetServerURI(fleetServerURI string) {
 	m.fleetServerURI = fleetServerURI
+}
+
+func (m *mockArtifactDownloader) withFleetTransport(fleetTransport httpcommon.HTTPTransportSettings) {
+	m.fleetTransport = fleetTransport
 }
 
 type mockUnpacker struct {
@@ -1077,8 +1085,9 @@ func TestUpgradeErrorHandling(t *testing.T) {
 	type upgraderMocker func(upgrader *Upgrader, archivePath string, versionedHome string)
 
 	type testCase struct {
-		isDiskSpaceErrorResult    bool
+		isDiskSpaceLowErrorResult bool
 		expectedError             error
+		expectDiskSpaceLowError   bool
 		upgraderMocker            upgraderMocker
 		upgradeOpts               []Option
 		checkArchiveCleanup       bool
@@ -1088,8 +1097,8 @@ func TestUpgradeErrorHandling(t *testing.T) {
 
 	testCases := map[string]testCase{
 		"should return error and cleanup downloaded archive if downloadArtifact fails after download is complete": {
-			isDiskSpaceErrorResult: false,
-			expectedError:          testError,
+			isDiskSpaceLowErrorResult: false,
+			expectedError:             testError,
 			upgraderMocker: func(upgrader *Upgrader, archivePath string, versionedHome string) {
 				upgrader.artifactDownloader = &mockArtifactDownloader{
 					returnError:       testError,
@@ -1103,8 +1112,8 @@ func TestUpgradeErrorHandling(t *testing.T) {
 			},
 		},
 		"should return error if getPackageMetadata fails": {
-			isDiskSpaceErrorResult: false,
-			expectedError:          testError,
+			isDiskSpaceLowErrorResult: false,
+			expectedError:             testError,
 			upgraderMocker: func(upgrader *Upgrader, archivePath string, versionedHome string) {
 				upgrader.artifactDownloader = &mockArtifactDownloader{
 					returnArchivePath: archivePath,
@@ -1120,8 +1129,8 @@ func TestUpgradeErrorHandling(t *testing.T) {
 			},
 		},
 		"should return error and cleanup downloaded archive if unpack fails before extracting": {
-			isDiskSpaceErrorResult: false,
-			expectedError:          testError,
+			isDiskSpaceLowErrorResult: false,
+			expectedError:             testError,
 			upgraderMocker: func(upgrader *Upgrader, archivePath string, versionedHome string) {
 				upgrader.artifactDownloader = &mockArtifactDownloader{
 					returnArchivePath: archivePath,
@@ -1149,8 +1158,8 @@ func TestUpgradeErrorHandling(t *testing.T) {
 			},
 		},
 		"should return error and cleanup downloaded archive if unpack fails after extracting": {
-			isDiskSpaceErrorResult: false,
-			expectedError:          testError,
+			isDiskSpaceLowErrorResult: false,
+			expectedError:             testError,
 			upgraderMocker: func(upgrader *Upgrader, archivePath string, versionedHome string) {
 				upgrader.artifactDownloader = &mockArtifactDownloader{
 					returnArchivePath: archivePath,
@@ -1182,8 +1191,8 @@ func TestUpgradeErrorHandling(t *testing.T) {
 			},
 		},
 		"should return error and cleanup downloaded artifact and extracted archive if copyActionStore fails": {
-			isDiskSpaceErrorResult: false,
-			expectedError:          testError,
+			isDiskSpaceLowErrorResult: false,
+			expectedError:             testError,
 			upgraderMocker: func(upgrader *Upgrader, archivePath string, versionedHome string) {
 				upgrader.artifactDownloader = &mockArtifactDownloader{
 					returnArchivePath: archivePath,
@@ -1217,8 +1226,8 @@ func TestUpgradeErrorHandling(t *testing.T) {
 			},
 		},
 		"should return error and cleanup downloaded artifact and extracted archive if copyRunDirectory fails": {
-			isDiskSpaceErrorResult: false,
-			expectedError:          testError,
+			isDiskSpaceLowErrorResult: false,
+			expectedError:             testError,
 			upgraderMocker: func(upgrader *Upgrader, archivePath string, versionedHome string) {
 				upgrader.artifactDownloader = &mockArtifactDownloader{}
 				upgrader.artifactDownloader = &mockArtifactDownloader{
@@ -1256,8 +1265,8 @@ func TestUpgradeErrorHandling(t *testing.T) {
 			},
 		},
 		"should return error and cleanup downloaded artifact and extracted archive if changeSymlink fails": {
-			isDiskSpaceErrorResult: false,
-			expectedError:          testError,
+			isDiskSpaceLowErrorResult: false,
+			expectedError:             testError,
 			upgraderMocker: func(upgrader *Upgrader, archivePath string, versionedHome string) {
 				upgrader.artifactDownloader = &mockArtifactDownloader{
 					returnArchivePath: archivePath,
@@ -1300,8 +1309,8 @@ func TestUpgradeErrorHandling(t *testing.T) {
 			},
 		},
 		"should return error and cleanup downloaded artifact if writeUpgradeMarker fails": {
-			isDiskSpaceErrorResult: false,
-			expectedError:          testError,
+			isDiskSpaceLowErrorResult: false,
+			expectedError:             testError,
 			upgraderMocker: func(upgrader *Upgrader, archivePath string, versionedHome string) {
 				upgrader.artifactDownloader = &mockArtifactDownloader{
 					returnArchivePath: archivePath,
@@ -1331,8 +1340,9 @@ func TestUpgradeErrorHandling(t *testing.T) {
 			},
 		},
 		"should add disk space error to the error chain if downloadArtifact fails with disk space error": {
-			isDiskSpaceErrorResult: true,
-			expectedError:          upgradeErrors.ErrInsufficientDiskSpace,
+			isDiskSpaceLowErrorResult: true,
+			expectedError:             testError,
+			expectDiskSpaceLowError:   true,
 			upgraderMocker: func(upgrader *Upgrader, archivePath string, versionedHome string) {
 				upgrader.artifactDownloader = &mockArtifactDownloader{
 					returnError: testError,
@@ -1463,12 +1473,14 @@ func TestUpgradeErrorHandling(t *testing.T) {
 			err = os.WriteFile(filepath.Join(baseDir, "versionedHome"), []byte("test"), 0o600)
 			require.NoError(t, err)
 
-			upgrader.isDiskSpaceErrorFunc = func(err error) bool {
-				return tc.isDiskSpaceErrorResult
+			upgrader.isDiskSpaceLowErrorFunc = func(err error) bool {
+				return tc.isDiskSpaceLowErrorResult
 			}
 
 			_, err = upgrader.Upgrade(context.Background(), "9.0.0", false, nil, nil, details.NewDetails("9.0.0", details.StateRequested, "test"), true, true, nil, tc.upgradeOpts...)
 			require.ErrorIs(t, err, tc.expectedError)
+			var diskSpaceLowErr upgradeErrors.DiskSpaceLowError
+			require.Equal(t, tc.expectDiskSpaceLowError, errors.As(err, &diskSpaceLowErr))
 
 			// If the downloaded archive needs to be cleaned up assert that it is indeed cleaned up, if not assert that it still exists. The downloaded archive is a mock file that is created for all tests cases.
 			if tc.checkArchiveCleanup {
@@ -1972,6 +1984,10 @@ func (m *mockSender) Send(ctx context.Context, method, path string, params url.V
 func (m *mockSender) URI() string {
 	return "mockURI"
 }
+
+func (m *mockSender) Transport() httpcommon.HTTPTransportSettings {
+	return httpcommon.HTTPTransportSettings{Timeout: time.Second}
+}
 func TestSetClient(t *testing.T) {
 	log, _ := loggertest.New("test")
 	upgrader := &Upgrader{
@@ -1981,4 +1997,19 @@ func TestSetClient(t *testing.T) {
 
 	upgrader.SetClient(&mockSender{})
 	require.Equal(t, "mockURI", upgrader.artifactDownloader.(*mockArtifactDownloader).fleetServerURI)
+	require.Equal(t, httpcommon.HTTPTransportSettings{Timeout: time.Second}, upgrader.artifactDownloader.(*mockArtifactDownloader).fleetTransport)
+}
+
+func TestSetClientURISurvivesReload(t *testing.T) {
+	log, _ := loggertest.New("test")
+	upgrader := &Upgrader{
+		log:                log,
+		artifactDownloader: &mockArtifactDownloader{},
+	}
+
+	sender := &mockSender{}
+	upgrader.SetClient(sender)
+	require.NoError(t, upgrader.Reload(config.MustNewConfigFrom("")))
+	require.Equal(t, sender.URI(), upgrader.artifactDownloader.(*artifactDownloader).fleetServerURI)
+	require.Equal(t, sender.Transport(), upgrader.artifactDownloader.(*artifactDownloader).fleetTransport)
 }
