@@ -40,6 +40,9 @@ func (s *InputSpec) Validate() error {
 	if s.Command == nil && s.Service == nil {
 		return fmt.Errorf("input '%s' must define either command or service", s.Name)
 	}
+	if s.ControlProtocolUnits && !s.SingleReceiver {
+		return fmt.Errorf("input '%s' must set single_receiver to set control_protocol_units", s.Name)
+	}
 	for i, a := range s.Platforms {
 		if !GlobalPlatforms.Exists(a) {
 			return fmt.Errorf("input '%s' defines an unknown platform '%s'", s.Name, a)

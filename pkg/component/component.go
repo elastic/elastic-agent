@@ -582,8 +582,8 @@ func (c *Component) BeatName() string {
 }
 
 // UsesControlProtocolUnits returns true when the component runs in the OTel runtime with its
-// units sent to the receiver over the control protocol. The runtime manager then serves the
-// control protocol for the component, and the OTel manager runs its receiver.
+// units sent to the receiver over the control protocol. The OTel manager then runs its receiver,
+// and serves the control protocol for it.
 func (c *Component) UsesControlProtocolUnits() bool {
 	return c.RuntimeManager == OtelRuntimeManager &&
 		c.InputSpec != nil &&
