@@ -116,7 +116,7 @@ func (cfg Config) reloadInterval(log logs) time.Duration {
 }
 
 func exists(path string) bool {
-	_, err := os.Stat(path) //nolint:gosec // Configured CA locations and browser homes are intentional; this only checks existence.
+	_, err := os.Stat(path)
 	return err == nil
 }
 

@@ -389,7 +389,7 @@ func managedStore(home string) bool {
 
 // managed only looks at the marker: it never follows a link or runs anything.
 func (m *manager) managed() bool {
-	info, err := os.Lstat(filepath.Join(m.dbDir(), managedMarker)) //nolint:gosec // Browser homes are intentional; this only checks the marker without following links.
+	info, err := os.Lstat(filepath.Join(m.dbDir(), managedMarker))
 	return err == nil && info.Mode().IsRegular()
 }
 
