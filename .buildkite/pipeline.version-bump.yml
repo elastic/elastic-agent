@@ -57,6 +57,9 @@ steps:
       memory: 512Mi
       ephemeralStorage: 1Gi
     timeout_in_minutes: 480
+    # The plugin only polls DRA manifests; skip cloning the repo (and its beats submodule).
+    env:
+      BUILDKITE_SKIP_CHECKOUT: "true"
     retry:
       automatic:
         - exit_status: "*"
@@ -78,6 +81,9 @@ steps:
       memory: 512Mi
       ephemeralStorage: 1Gi
     timeout_in_minutes: 480
+    # The plugin only polls DRA manifests; skip cloning the repo (and its beats submodule).
+    env:
+      BUILDKITE_SKIP_CHECKOUT: "true"
     retry:
       automatic:
         - exit_status: "*"
