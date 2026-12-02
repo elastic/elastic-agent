@@ -410,6 +410,11 @@ func markActionError(a fleetapi.Action, err error) {
 		act.Err = err
 	case *fleetapi.ActionPrivilegeLevelChange:
 		act.Err = err
+	case *fleetapi.ActionApp:
+		// Input actions (e.g. osquery, response actions) carry the error as a
+		// string. Record it so a rejected input action is acked as failed rather
+		// than silently acked as successful even though it never ran.
+		act.Error = err.Error()
 	}
 }
 

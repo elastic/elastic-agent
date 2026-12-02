@@ -93,6 +93,24 @@ func TestGateUninstallActions(t *testing.T) {
 		assert.Equal(t, 1, acker.committed)
 	})
 
+	t.Run("a rejected input action records the error so it is not acked as a success", func(t *testing.T) {
+		d := &ActionDispatcher{log: log}
+		d.SetWasUnenrolled(func() bool { return true })
+
+		// Input actions (e.g. osquery, response actions) carry their error as a
+		// string rather than an error field; the rejection must still be recorded
+		// so the ack reports a failure instead of a silent success.
+		app := &fleetapi.ActionApp{ActionID: "a1", ActionType: fleetapi.ActionTypeInputAction, InputType: "osquery"}
+		acker := &recordingAcker{}
+
+		kept := d.gateUninstallActions(ctx, []fleetapi.Action{app}, acker)
+
+		assert.Empty(t, ids(kept), "the input action is rejected while awaiting uninstall")
+		assert.Equal(t, []string{"a1"}, ids(acker.acked), "the rejected input action is acked")
+		assert.Equal(t, errActionWhileAwaitingUninstall.Error(), app.Error,
+			"the rejection error must be recorded so the ack is a failure, not a silent success")
+	})
+
 	t.Run("no rejection when nothing is disallowed", func(t *testing.T) {
 		d := &ActionDispatcher{log: log}
 		d.SetWasUnenrolled(func() bool { return false })
