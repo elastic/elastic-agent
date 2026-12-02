@@ -267,7 +267,7 @@ queue:
 						"cleanup_on_start":              true,
 						"directory":                     filepath.Join(dir, "compaction"),
 						"on_rebound":                    true,
-						"on_start":                      true,
+						"on_start":                      false,
 						"rebound_needed_threshold_mib":  int64(125),
 						"rebound_trigger_threshold_mib": int64(25),
 					},
@@ -571,7 +571,7 @@ queue:
 		fs, err := translateWith("      max_size: 262144000\n")
 		require.NoError(t, err)
 		comp := fs["compaction"].(map[string]any)
-		require.Equal(t, true, comp["on_start"])
+		require.Equal(t, false, comp["on_start"])
 		require.Equal(t, true, comp["on_rebound"])
 		require.Equal(t, true, comp["cleanup_on_start"])
 		require.EqualValues(t, 125, comp["rebound_needed_threshold_mib"])

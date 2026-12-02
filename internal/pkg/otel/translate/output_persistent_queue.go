@@ -189,9 +189,9 @@ func getFileStorageExtensionConfig(fsCfg *config.C, outputName string) (map[stri
 		return nil, fmt.Errorf("%s.compaction.directory is managed by the agent and must not be set", persistentQueueConfigPath)
 	}
 	compaction["directory"] = compactionDir
-	for _, k := range []string{"on_start", "on_rebound", "cleanup_on_start"} {
+	for k, v := range map[string]bool{"on_start": false, "on_rebound": true, "cleanup_on_start": true} {
 		if _, ok := compaction[k]; !ok {
-			compaction[k] = true
+			compaction[k] = v
 		}
 	}
 	if err := validatePersistentThresholds(fsCfg, compaction); err != nil {
