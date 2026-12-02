@@ -205,9 +205,9 @@ func TestBuildMergedConfigElasticsearchStorageAuthenticator(t *testing.T) {
 
 	forEachMergeAppendGate(t, func(t *testing.T, _ bool) {
 		t.Run("the storage uses the elasticsearchauth extension of the collector config", func(t *testing.T) {
-			got := buildTestMergedConfig(t, configUpdate{
-				components:   components,
-				collectorCfg: collectorCfg(map[string]any{esAuth: esAuthCfg}),
+			got := buildTestMergedConfig(t, ConfigUpdate{
+				Components:      components,
+				CollectorConfig: collectorCfg(map[string]any{esAuth: esAuthCfg}),
 			})
 
 			assert.Equal(t, esAuth, got.Get(authenticatorKey))
@@ -217,18 +217,18 @@ func TestBuildMergedConfigElasticsearchStorageAuthenticator(t *testing.T) {
 		})
 
 		t.Run("without an elasticsearchauth extension the storage uses beatsauth", func(t *testing.T) {
-			got := buildTestMergedConfig(t, configUpdate{
-				components:   components,
-				collectorCfg: collectorCfg(map[string]any{"zpages": map[string]any{}}),
+			got := buildTestMergedConfig(t, ConfigUpdate{
+				Components:      components,
+				CollectorConfig: collectorCfg(map[string]any{"zpages": map[string]any{}}),
 			})
 
 			assert.Equal(t, beatsAuth, got.Get(authenticatorKey))
 		})
 
 		t.Run("with more than one elasticsearchauth extension the storage uses beatsauth", func(t *testing.T) {
-			got := buildTestMergedConfig(t, configUpdate{
-				components:   components,
-				collectorCfg: collectorCfg(map[string]any{esAuth: esAuthCfg, "elasticsearchauth/other": esAuthCfg}),
+			got := buildTestMergedConfig(t, ConfigUpdate{
+				Components:      components,
+				CollectorConfig: collectorCfg(map[string]any{esAuth: esAuthCfg, "elasticsearchauth/other": esAuthCfg}),
 			})
 
 			assert.Equal(t, beatsAuth, got.Get(authenticatorKey))
@@ -241,9 +241,9 @@ func TestBuildMergedConfigElasticsearchStorageAuthenticator(t *testing.T) {
 		t.Setenv("AGENTLESS_ELASTICSEARCH_STATE_STORE_INPUT_TYPES", "")
 		fbfeatures.ReinitForTest()
 
-		got := buildTestMergedConfig(t, configUpdate{
-			components:   components,
-			collectorCfg: collectorCfg(map[string]any{esAuth: esAuthCfg}),
+		got := buildTestMergedConfig(t, ConfigUpdate{
+			Components:      components,
+			CollectorConfig: collectorCfg(map[string]any{esAuth: esAuthCfg}),
 		})
 
 		assert.False(t, got.IsSet("extensions::elasticsearch_storage"))

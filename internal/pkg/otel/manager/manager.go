@@ -509,7 +509,7 @@ func (m *OTelManager) buildMergedConfig(
 		}
 
 		if componentOtelCfg != nil {
-			if err := useElasticsearchAuthForStorage(overlay, componentOtelCfg, cfgUpdate.collectorCfg, logger); err != nil {
+			if err := useElasticsearchAuthForStorage(overlay, componentOtelCfg, cfgUpdate.CollectorConfig, logger); err != nil {
 				return nil, fmt.Errorf("failed to configure the Elasticsearch storage authenticator: %w", err)
 			}
 		}
