@@ -36,12 +36,14 @@ core_components:
   - kubeletstatsreceiver
   - otlpreceiver
   - prometheusscrapereceiver
+  - prometheusremotewritev1receiver
 
 # Exporters
   - elasticsearchexporter
   - kafkaexporter
   - otlpexporter
   - otlphttpexporter
+  - prometheusremotewriteexporter
 
 # Processors
   - attributesprocessor
@@ -221,7 +223,9 @@ since:
   profiling: v9.2.0
   profilingmetricsconnector: v9.2.0
   prometheusreceiver: v9.0.0
+  prometheusremotewriteexporter: v9.6.0
   prometheusremotewritereceiver: v9.3.0
+  prometheusremotewritev1receiver: v9.6.0
   prometheusscrapereceiver: v9.7.0
   rabbitmqreceiver: v9.4.0
   ratelimitprocessor: v9.4.0
@@ -231,6 +235,7 @@ since:
   resourcedetectionprocessor: v9.0.0
   resourceprocessor: v9.0.0
   routingconnector: v9.0.0
+  sigv4authextension: v9.5.7
   snmpreceiver: v9.3.0
   spanmetricsconnector: v9.0.0
   sqlserverreceiver: v9.2.0
