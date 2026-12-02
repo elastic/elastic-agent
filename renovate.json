@@ -141,6 +141,17 @@
       "groupName": "k8s-ecosystem"
     },
     {
+      "description": "Keep Kustomize at v0.21.2. Both v0.21.3 modules pull in kube-openapi with structured-merge-diff/v7 schema types, while apimachinery v0.37 uses v6 and fails to compile. Remove this pin when apimachinery is compatible with the kube-openapi revision required by Kustomize.",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchPackageNames": [
+        "sigs.k8s.io/kustomize/api",
+        "sigs.k8s.io/kustomize/kyaml"
+      ],
+      "allowedVersions": "v0.21.2"
+    },
+    {
       "description": "Disabled: replace directives are manually managed Elastic forks; Renovate must not touch them",
       "matchManagers": [
         "gomod"
