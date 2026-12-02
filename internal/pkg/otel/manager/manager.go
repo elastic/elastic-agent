@@ -409,7 +409,7 @@ func (m *OTelManager) Run(ctx context.Context) error {
 			// receiver may still connect before the units are delivered. It
 			// then gets them as soon as they are.
 			if m.unitServer != nil {
-				m.unitServer.Update(cfgUpdate.components)
+				m.unitServer.Update(controlProtocolComponents(cfgUpdate.components))
 			}
 
 		case <-unitServerStatusCh:
@@ -448,7 +448,8 @@ func (m *OTelManager) registerWithUnitServer(ctx context.Context, components []c
 	if m.unitServer == nil {
 		return
 	}
-	if !m.unitServerStarted && slices.ContainsFunc(components, func(c component.Component) bool { return c.UsesControlProtocolUnits() }) {
+	components = controlProtocolComponents(components)
+	if !m.unitServerStarted && len(components) > 0 {
 		if err := m.unitServer.Start(ctx); err != nil {
 			m.managerLogger.Errorf("failed to start the unit server, will retry: %v", err)
 		}
@@ -457,6 +458,18 @@ func (m *OTelManager) registerWithUnitServer(ctx context.Context, components []c
 	// The components are registered even if the server isn't running, as the
 	// receiver config needs the connection info for them.
 	m.unitServer.Register(components)
+}
+
+// controlProtocolComponents returns the components whose units are delivered to
+// their receivers by the unit server.
+func controlProtocolComponents(components []component.Component) []component.Component {
+	var result []component.Component
+	for _, comp := range components {
+		if comp.UsesControlProtocolUnits() {
+			result = append(result, comp)
+		}
+	}
+	return result
 }
 
 // injectControlProtocolConnections gives the receivers of components with control
