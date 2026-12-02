@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"maps"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -33,9 +35,9 @@ import (
 	gproto "google.golang.org/protobuf/proto"
 	"gopkg.in/yaml.v3"
 
+	"github.com/elastic/beats/v7/pkg/logp"
 	"github.com/elastic/elastic-agent-client/v7/pkg/client"
 	"github.com/elastic/elastic-agent-client/v7/pkg/proto"
-	"github.com/elastic/elastic-agent-libs/logp"
 
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/enroll"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/info"
@@ -53,6 +55,7 @@ import (
 	internalfleetapi "github.com/elastic/elastic-agent/internal/pkg/fleetapi"
 	"github.com/elastic/elastic-agent/internal/pkg/fleetapi/acker"
 	fleetapiClient "github.com/elastic/elastic-agent/internal/pkg/fleetapi/client"
+	"github.com/elastic/elastic-agent/internal/pkg/hostinfo"
 	"github.com/elastic/elastic-agent/pkg/component"
 	"github.com/elastic/elastic-agent/pkg/component/runtime"
 	agentclient "github.com/elastic/elastic-agent/pkg/control/v2/client"
@@ -63,6 +66,7 @@ import (
 	"github.com/elastic/elastic-agent/pkg/fleetapi"
 	"github.com/elastic/elastic-agent/pkg/limits"
 	"github.com/elastic/elastic-agent/pkg/upgrade/details"
+	"github.com/elastic/elastic-agent/pkg/utils"
 	"github.com/elastic/elastic-agent/pkg/utils/broadcaster"
 )
 
@@ -88,6 +92,29 @@ var ErrNotUpgradable = errors.New(
 var ErrNotRestartable = errors.New(
 	"cannot be restarted; must be running under the control of the system " +
 		"supervisor (an installed, DEB or RPM agent running as a service)")
+
+// ErrNotUninstallable error is returned when an uninstall cannot be performed
+// because the agent is not an installed, self-managed agent (for example when
+// running from a non-installed binary). Uninstall in a container is reported
+// separately with ErrContainerNotSupported.
+var ErrNotUninstallable = errors.New(
+	"cannot be uninstalled; must be an installed agent running under the service supervisor")
+
+// ErrUninstallRequiresRoot error is returned when an uninstall cannot be
+// performed because the agent process lacks the administrator/root privileges
+// required to remove the service. This is the case for unprivileged
+// installations whose service runs as a non-root user; such an agent cannot
+// uninstall itself and the action is acknowledged as failed instead of failing
+// silently.
+var ErrUninstallRequiresRoot = errors.New(
+	"cannot be uninstalled; requires administrator (root) privileges")
+
+// UninstallFleetAckActionIDFlag is the name of the hidden uninstall sub-command
+// flag that carries the Fleet UNINSTALL action ID. The detached uninstaller uses
+// it to acknowledge the action to Fleet. It is defined here because the
+// coordinator builds the uninstall invocation; the uninstall command registers
+// the flag under the same name.
+const UninstallFleetAckActionIDFlag = "fleet-ack-action-id"
 
 // ErrUpgradeInProgress error is returned if two or more upgrades are
 // attempted at the same time.
@@ -170,6 +197,15 @@ type RuntimeManager interface {
 	// PerformComponentDiagnostics executes the diagnostic action for the provided components. If no components are provided,
 	// then it performs the diagnostics for all current units.
 	PerformComponentDiagnostics(ctx context.Context, additionalMetrics []cproto.AdditionalDiagnosticRequest, req ...component.Component) ([]runtime.ComponentDiagnostic, error)
+}
+
+// HostInfoWatcher keeps the agent's host information up to date while it runs.
+type HostInfoWatcher interface {
+	// Run keeps the host information up to date until ctx is done.
+	Run(ctx context.Context) error
+
+	// Get returns the latest host information.
+	Get(ctx context.Context) (hostinfo.Info, error)
 }
 
 // OTelManager provides an interface to run components and plain otel configurations in an otel collector.
@@ -338,6 +374,9 @@ type Coordinator struct {
 	agentInfo info.Agent
 	isManaged bool
 
+	// hostInfo is the agent's shared host information. The Coordinator runs it.
+	hostInfo HostInfoWatcher
+
 	initialCfg *configuration.Configuration
 	currentCfg *configuration.Configuration
 	specs      component.RuntimeSpecs
@@ -393,6 +432,21 @@ type Coordinator struct {
 	// overrideStateChan forwards override states from the publicly accessible
 	// SetOverrideState helper to the Coordinator goroutine.
 	overrideStateChan chan *coordinatorOverrideState
+
+	// uninstallMu guards the in-flight uninstall bookkeeping below.
+	uninstallMu sync.Mutex
+	// uninstalling is true while a detached uninstaller has been spawned but has
+	// not finished, and uninstallingActionID is the Fleet action ID it is handling
+	// (empty for a non-Fleet uninstall). A successful uninstall removes the agent's
+	// service and terminates this process, so at most one uninstall is ever in
+	// flight; this lets Uninstall drop a redelivery of the SAME action (Fleet may
+	// resend it because the success ack is delayed until the point of no return)
+	// while rejecting a DIFFERENT concurrent action with an error so its handler
+	// can acknowledge the failure. It is reset only if the uninstaller exits while
+	// the agent is still installed (a pre-point-of-no-return failure), so a later
+	// retry can proceed.
+	uninstalling         bool
+	uninstallingActionID string
 
 	// upgradeDetailsChan forwards upgrade details from the publicly accessible
 	// SetUpgradeDetails helper to the Coordinator goroutine.
@@ -553,6 +607,7 @@ func New(
 	otelMgr OTelManager,
 	fleetAcker acker.Acker,
 	initialUpgradeDetails *details.Details,
+	hostInfo HostInfoWatcher,
 	modifiers ...component.ComponentsModifier,
 ) *Coordinator {
 	var fleetState cproto.State
@@ -576,6 +631,7 @@ func New(
 		initialCfg: cfg,
 		currentCfg: cfg,
 		agentInfo:  agentInfo,
+		hostInfo:   hostInfo,
 		isManaged:  isManaged,
 		specs:      specs,
 		reexecMgr:  reexecMgr,
@@ -750,6 +806,234 @@ func (c *Coordinator) Restart(_ context.Context, _ *fleetapi.ActionRestart) erro
 
 	// ReExec sets the override state to Stopping and performs the re-execution.
 	c.ReExec(nil)
+	return nil
+}
+
+// uninstallCmd is overridable in tests so Uninstall can be exercised without
+// actually spawning a process. It builds a detached command that runs the
+// uninstall sub-command from the given executable.
+var uninstallCmd = func(executable string, args ...string) *exec.Cmd {
+	return upgrade.InvokeCmdWithArgs(executable, args...)
+}
+
+// uninstallHasRoot reports whether the current process has the
+// administrator/root privileges required to uninstall. It is a var so tests can
+// override it; it defaults to utils.HasRoot.
+var uninstallHasRoot = utils.HasRoot
+
+// uninstallReapTimeout bounds how long the reaping goroutine waits for the
+// detached uninstaller to finish. On a successful uninstall the agent's service
+// is removed and this process is terminated before the timeout; the bound only
+// matters if the child neither finishes nor removes the service (e.g. it hangs),
+// in which case the agent must not report Stopping forever. It is a var so tests
+// can shorten it.
+var uninstallReapTimeout = 10 * time.Minute
+
+// Uninstall fulfils an UNINSTALL action by spawning a detached process that runs
+// the uninstall sub-command. The uninstall cannot run in-process: it stops (and
+// removes) the agent service, which would kill this process mid-operation, so
+// the detached process is created in its own session/process group to outlive
+// the agent.
+//
+// The action is NOT acknowledged here. The detached uninstaller acknowledges it
+// to Fleet at the point of no return, and acknowledges a failure if the
+// uninstall fails before that point (see install.Uninstall). Uninstalling is
+// only possible for an installed agent running under the service supervisor
+// (not interactively) with root/administrator privileges, and is unsupported in
+// containers. When those preconditions are not met an error is returned so the
+// handler can acknowledge the failure to Fleet rather than spawning an
+// uninstaller that would fail silently.
+// Called from external goroutines.
+func (c *Coordinator) Uninstall(_ context.Context, action *fleetapi.ActionUninstall) error {
+	if c.isContainerizedEnvironment() {
+		return ErrContainerNotSupported
+	}
+	if !paths.RunningInstalled() {
+		return ErrNotUninstallable
+	}
+	// An unprivileged agent's service runs as a non-root user and cannot remove
+	// its own service, so it cannot uninstall itself. Fail explicitly instead of
+	// spawning an uninstaller that would exit before it could ack.
+	hasRoot, err := uninstallHasRoot()
+	if err != nil {
+		return fmt.Errorf("failed to determine privileges for uninstall: %w", err)
+	}
+	if !hasRoot {
+		return ErrUninstallRequiresRoot
+	}
+	// The uninstall removes the agent's service, which only makes sense when this
+	// process is the one running under that service supervisor. An installed agent
+	// started interactively (service stopped) passes RunningInstalled but is not
+	// supervised; uninstalling it would remove the installation while this
+	// foreground process keeps running. canRestart (supervised execution) gates
+	// that out, matching the uninstallable capability the agent advertises.
+	if !c.canRestart() {
+		return ErrNotUninstallable
+	}
+
+	actionID := ""
+	if action != nil {
+		actionID = action.ActionID
+	}
+
+	// Guard against spawning more than one detached uninstaller. The detached
+	// process delays its success ack until the point of no return, so Fleet can
+	// redeliver the action (which is no longer in the scheduled-action queue once
+	// dequeued) before the ack is observed. A redelivery of the SAME action is
+	// dropped (returning nil so the handler does not fail-ack it; the in-flight
+	// uninstaller owns the acknowledgement). A DIFFERENT action received while one
+	// is in flight is rejected with an error so its handler acknowledges the
+	// failure instead of leaving it silently pending after the agent is removed.
+	c.uninstallMu.Lock()
+	if c.uninstalling {
+		inflightID := c.uninstallingActionID
+		c.uninstallMu.Unlock()
+		if inflightID == actionID {
+			c.logger.Infow("Uninstall already in progress, ignoring duplicate action",
+				"action.id", actionID)
+			return nil
+		}
+		return fmt.Errorf("another uninstall (action %q) is already in progress; refusing action %q", inflightID, actionID)
+	}
+	c.uninstalling = true
+	c.uninstallingActionID = actionID
+	c.uninstallMu.Unlock()
+
+	// clearInFlight clears the in-flight marker so a later attempt can retry. It is
+	// called on every failure path before the point of no return; on the success
+	// path the agent's service is removed and this process terminates, so the
+	// marker simply disappears with it.
+	clearInFlight := func() {
+		c.uninstallMu.Lock()
+		c.uninstalling = false
+		c.uninstallingActionID = ""
+		c.uninstallMu.Unlock()
+	}
+
+	executable, err := os.Executable()
+	if err != nil {
+		clearInFlight()
+		return fmt.Errorf("failed to resolve agent executable for uninstall: %w", err)
+	}
+
+	// Forward the agent's paths and selected config file as ABSOLUTE paths. The
+	// child runs from a different working directory (set below), so a relative
+	// --path.home, --path.config, or --config would misdirect the install marker,
+	// state, fleet.enc, and vault lookups to the temp dir and prevent the
+	// uninstaller from loading its configuration or acknowledging the action. An
+	// agent started with --config custom.yml must also not fall back to the
+	// default elastic-agent.yml.
+	homePath, err := filepath.Abs(paths.Top())
+	if err != nil {
+		clearInFlight()
+		return fmt.Errorf("failed to resolve home path for uninstall: %w", err)
+	}
+	configPath, err := filepath.Abs(paths.Config())
+	if err != nil {
+		clearInFlight()
+		return fmt.Errorf("failed to resolve config path for uninstall: %w", err)
+	}
+	configFile, err := filepath.Abs(paths.ConfigFile())
+	if err != nil {
+		clearInFlight()
+		return fmt.Errorf("failed to resolve config file path for uninstall: %w", err)
+	}
+
+	args := []string{
+		"uninstall",
+		"--force",
+		"--path.home", homePath,
+		"--path.config", configPath,
+		"--config", configFile,
+	}
+	// Forward the installation namespace so the detached uninstaller targets this
+	// agent's service and paths when it was installed into a non-default namespace
+	// (--develop or --namespace). --path.home lets the child auto-detect the
+	// namespace from the install directory name, but forwarding it explicitly
+	// keeps the uninstaller from ever falling back to the primary agent's service.
+	if ns := paths.InstallNamespace(); ns != "" {
+		args = append(args, "--namespace", ns)
+	}
+	if actionID != "" {
+		args = append(args, "--"+UninstallFleetAckActionIDFlag, actionID)
+	}
+	// No --uninstall-token is passed: a tamper-protected (Elastic Defend) agent
+	// is uninstalled by handling the preceding UNENROLL action, which removes
+	// Endpoint. By the time the UNINSTALL action runs Endpoint is already gone,
+	// so the uninstaller does not need the token to remove it.
+
+	cmd := uninstallCmd(executable, args...)
+	// The uninstall sub-command refuses to run from within the install
+	// directory on Windows, so run the detached process from elsewhere.
+	cmd.Dir = os.TempDir()
+
+	// Reflect the imminent shutdown in the reported state.
+	c.SetOverrideState(agentclient.Stopping, "Uninstalling")
+
+	if err := cmd.Start(); err != nil {
+		c.ClearOverrideState()
+		clearInFlight()
+		return fmt.Errorf("failed to start uninstall process: %w", err)
+	}
+
+	c.logger.Infow("Uninstall process started",
+		"uninstall.process.pid", cmd.Process.Pid,
+		"agent.process.pid", os.Getpid())
+
+	// A successful uninstall stops the agent's service, which terminates this
+	// process; this goroutine then dies with it. If the uninstaller instead exits
+	// while the agent is still installed (an uninstall failure before the service
+	// is stopped), reap it to avoid a zombie and clear the Stopping override so
+	// the agent does not report Stopping indefinitely after it recovers. If it
+	// neither finishes nor removes the service within uninstallReapTimeout (e.g.
+	// it hangs), stop waiting and clear the state so the agent recovers and a
+	// redelivery can retry.
+	go func() {
+		waitErr := make(chan error, 1)
+		go func() {
+			waitErr <- cmd.Wait()
+		}()
+
+		// handleExit runs once the child has exited. RunningInstalled only checks
+		// the install marker, so it is a coarse signal: it stays true for an
+		// uninstall that failed before removing anything and for a partial failure
+		// that left the marker behind. In all those cases the uninstall did not
+		// complete; the failure is communicated to Fleet by the detached
+		// uninstaller (it acks the action with the error before the point of no
+		// return) and detailed in the collectable uninstall.log, and the child's
+		// exit status is logged here too. The in-flight guard is released only here
+		// (after the child has exited), never while it is still alive, so a
+		// redelivery cannot start a second, concurrent uninstaller that would race
+		// this one and send a conflicting acknowledgement.
+		handleExit := func(exitErr error, clearOverride bool) {
+			if paths.RunningInstalled() {
+				c.logger.Warnw("Uninstall process exited but the agent is still installed; the uninstall did not complete",
+					"uninstall.process.pid", cmd.Process.Pid,
+					"uninstall.process.error", exitErr)
+				if clearOverride {
+					c.ClearOverrideState()
+				}
+			}
+			clearInFlight()
+		}
+
+		select {
+		case exitErr := <-waitErr:
+			handleExit(exitErr, true)
+		case <-time.After(uninstallReapTimeout):
+			// The detached uninstaller is still running after the timeout. Stop
+			// reporting Stopping so the agent does not appear stuck forever, but
+			// keep the in-flight guard: the child is still alive and owns the
+			// action, so a redelivery must not start a second uninstaller. Keep
+			// waiting below to release the guard once the child actually exits.
+			c.logger.Warnw("Uninstall process still running after the timeout; clearing Stopping state but keeping the in-flight guard until it exits",
+				"uninstall.process.pid", cmd.Process.Pid,
+				"timeout", uninstallReapTimeout)
+			c.ClearOverrideState()
+			handleExit(<-waitErr, false)
+		}
+	}()
+
 	return nil
 }
 
@@ -1295,6 +1579,19 @@ func (c *Coordinator) Run(ctx context.Context) error {
 	return err
 }
 
+// ecsMetadata returns the agent's ECS metadata, with the host information from the shared watcher.
+// Called by external goroutines.
+func (c *Coordinator) ecsMetadata(ctx context.Context) (*ecsmeta.ECSMeta, error) {
+	if c.hostInfo == nil {
+		return nil, errors.New("host information isn't available")
+	}
+	host, err := c.hostInfo.Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return info.NewECSMetadata(c.agentInfo, host), nil
+}
+
 // DiagnosticHooks returns diagnostic hooks that can be connected to the control server to provide diagnostic
 // information about the state of the Elastic Agent.
 // Called by external goroutines.
@@ -1305,8 +1602,8 @@ func (c *Coordinator) DiagnosticHooks() diagnostics.Hooks {
 			Filename:    "agent-info.yaml",
 			Description: "current state of the agent information of the running Elastic Agent",
 			ContentType: "application/yaml",
-			Hook: func(_ context.Context) []byte {
-				meta, err := c.agentInfo.ECSMetadata(c.logger)
+			Hook: func(ctx context.Context) []byte {
+				meta, err := c.ecsMetadata(ctx)
 				if err != nil {
 					c.logger.Errorw("Error getting ECS metadata", "error.message", err)
 				}
@@ -1403,8 +1700,7 @@ func (c *Coordinator) DiagnosticHooks() diagnostics.Hooks {
 			Description: "current computed configuration of the running Elastic Agent after variable substitution",
 			ContentType: "application/yaml",
 			Hook: func(_ context.Context) []byte {
-				cfg := c.derivedConfig
-				o, err := yaml.Marshal(cfg)
+				o, err := marshalPolicyYAML(c.derivedConfig)
 				if err != nil {
 					return []byte(fmt.Sprintf("error: %q", err))
 				}
@@ -1642,6 +1938,18 @@ func (c *Coordinator) runner(ctx context.Context) error {
 		otelErrCh <- nil
 	}
 
+	hostInfoDone := make(chan struct{})
+	if c.hostInfo != nil {
+		go func() {
+			defer close(hostInfoDone)
+			if err := c.hostInfo.Run(ctx); err != nil && ctx.Err() == nil {
+				c.logger.Errorf("Failed watching host information: %v", err)
+			}
+		}()
+	} else {
+		close(hostInfoDone)
+	}
+
 	upgradeMarkerWatcherErrCh := make(chan error, 1)
 	if c.upgradeMgr != nil && c.upgradeMgr.MarkerWatcher() != nil {
 		err := c.upgradeMgr.MarkerWatcher().Run(ctx)
@@ -1658,6 +1966,7 @@ func (c *Coordinator) runner(ctx context.Context) error {
 	for ctx.Err() == nil {
 		c.runLoopIteration(ctx)
 	}
+	<-hostInfoDone
 
 	// If we got fatal errors from any of the managers, return them.
 	// Otherwise, just return the context's closing error.
