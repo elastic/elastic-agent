@@ -4114,7 +4114,18 @@ func TestGetInputsForUnitSyntheticsHTTPInputID(t *testing.T) {
 			}),
 		}
 	}
-	comp := &component.Component{InputType: "synthetics/http"}
+	comp := &component.Component{
+		InputType: "synthetics/http",
+		InputSpec: &component.InputRuntimeSpec{
+			BinaryName: "elastic-otel-collector",
+			Spec: component.InputSpec{
+				Name: "synthetics/http",
+				Command: &component.CommandSpec{
+					Args: []string{"heartbeat"},
+				},
+			},
+		},
+	}
 
 	inputs, err := getInputsForUnit(newUnit(""), "synthetics", comp, nil)
 	require.NoError(t, err)
