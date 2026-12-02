@@ -90,3 +90,20 @@ func saveToStateStore(t *testing.T, tmpPath string, in map[string]interface{}) {
 	err = store.Save(reader)
 	require.NoError(t, err)
 }
+
+func TestLoadAgentInfoDoesNotWaitBeforeFirstAttempt(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+
+	pathstest.SetConfig(t, t.TempDir())
+
+	start := time.Now()
+	ai, _, err := loadAgentInfoWithBackoff(ctx, false, "", false)
+	elapsed := time.Since(start)
+	require.NoError(t, err)
+	require.NotNil(t, ai)
+
+	// The initial backoff is 100ms and the first Wait doubles it, so the
+	// old behavior never returned in under 200ms.
+	require.Less(t, elapsed, 100*time.Millisecond, "the first load attempt must not sleep")
+}
