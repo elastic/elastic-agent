@@ -841,23 +841,6 @@ func TestStateStoreUninstallContext(t *testing.T) {
 		assert.True(t, gotRemoteUninstall)
 	})
 
-	t.Run("clears the uninstall context", func(t *testing.T) {
-		path := filepath.Join(t.TempDir(), "state.json")
-		store := newStore(t, path)
-
-		store.SetUninstallContext([]byte("k"), true)
-		require.NoError(t, store.Save())
-		_, _, ok := store.UninstallContext()
-		require.True(t, ok)
-
-		store.ClearUninstallContext()
-		require.NoError(t, store.Save())
-
-		reloaded := newStore(t, path)
-		_, _, ok = reloaded.UninstallContext()
-		assert.False(t, ok, "a cleared uninstall context must not be reloaded")
-	})
-
 	t.Run("does not clobber the main action", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "state.json")
 		store := newStore(t, path)

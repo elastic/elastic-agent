@@ -303,18 +303,6 @@ func (s *StateStore) UninstallContext() (signatureValidationKey []byte, remoteUn
 		true
 }
 
-// ClearUninstallContext removes any stored uninstall security context.
-func (s *StateStore) ClearUninstallContext() {
-	s.mx.Lock()
-	defer s.mx.Unlock()
-
-	if s.state.UninstallContext == nil {
-		return
-	}
-	s.dirty = true
-	s.state.UninstallContext = nil
-}
-
 // SetAckToken set ack token to the agent state
 func (s *StateStore) SetAckToken(ackToken string) {
 	s.mx.Lock()

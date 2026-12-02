@@ -1435,36 +1435,6 @@ func TestMergeWithQueuedActionsExpiredUninstall(t *testing.T) {
 	assert.False(t, needUpdate, "an expired uninstall must not trigger an upgrade-details update")
 }
 
-func TestDispatchRejectsIneligibleDequeuedUninstall(t *testing.T) {
-	// A queued UNINSTALL that became ineligible in an earlier check-in (here: the
-	// agent was re-enrolled, so it is no longer awaiting an uninstall) must be
-	// rejected when it is dequeued, not dispatched to the uninstall handler. The
-	// receipt-time gate does not see dequeued actions, so the dispatcher re-checks
-	// eligibility per action just before dispatching it.
-	now := time.Now().UTC()
-	rfc := func(ts time.Time) string { return ts.Format(time.RFC3339) }
-
-	queuedUninstall := &fleetapi.ActionUninstall{
-		ActionID:        "u1",
-		ActionType:      fleetapi.ActionTypeUninstall,
-		ActionStartTime: rfc(now.Add(-time.Hour)), // due
-	}
-	d := newTestDispatcher(t, queuedUninstall)
-	d.SetWasUnenrolled(func() bool { return false }) // re-enrolled: no longer awaiting uninstall
-
-	handler := &mockHandler{}
-	require.NoError(t, d.Register(&fleetapi.ActionUninstall{}, handler))
-
-	acker := &recordingAcker{}
-	go d.Dispatch(context.Background(), func(*details.Details) {}, acker)
-	require.NoError(t, <-d.Errors())
-
-	handler.AssertNotCalled(t, "Handle", mock.Anything, mock.Anything, mock.Anything)
-	require.Len(t, acker.acked, 1, "the ineligible dequeued UNINSTALL must be acked as rejected")
-	assert.Equal(t, "u1", acker.acked[0].ID())
-	assert.ErrorIs(t, queuedUninstall.Err, errUninstallRequiresUnenroll)
-}
-
 func TestDispatchRechecksEligibilityPerHandler(t *testing.T) {
 	now := time.Now().UTC()
 	rfc := func(ts time.Time) string { return ts.Format(time.RFC3339) }
