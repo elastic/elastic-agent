@@ -60,7 +60,7 @@ func TestInjectControlProtocolConnections(t *testing.T) {
 	otherComp := component.Component{ID: "filestream-default", RuntimeManager: component.OtelRuntimeManager}
 
 	secret := func(components []component.Component) string {
-		unitServer.Update(components)
+		unitServer.Update(controlProtocolComponents(components))
 		conf := confmap.New()
 		require.NoError(t, m.injectControlProtocolConnections(conf, components))
 		receiverID, err := translate.GetControlProtocolReceiverID(&components[0])
@@ -166,6 +166,36 @@ func TestRegisterWithUnitServerStartError(t *testing.T) {
 	m.registerWithUnitServer(t.Context(), []component.Component{comp})
 	_, err = unitServer.ConnectionInfo(comp.ID)
 	assert.NoError(t, err, "the units should be kept even if the server isn't running")
+}
+
+// Only components with control protocol units are served by the unit server,
+// which only starts once there is one.
+func TestRegisterWithUnitServerOnlyControlProtocolComponents(t *testing.T) {
+	log, _ := loggertest.New("test")
+	unitServer, err := unitserver.New(log, "unix://"+filepath.Join(t.TempDir(), "units.sock"), &info.AgentInfo{}, 1024)
+	require.NoError(t, err)
+	m := &OTelManager{unitServer: unitServer, managerLogger: log}
+
+	other := component.Component{ID: "filestream-default", RuntimeManager: component.OtelRuntimeManager}
+	m.registerWithUnitServer(t.Context(), []component.Component{other})
+	assert.False(t, m.unitServerStarted, "the server shouldn't start without components that need it")
+	_, err = unitServer.ConnectionInfo(other.ID)
+	assert.Error(t, err, "other components shouldn't be registered")
+
+	comp := component.Component{
+		ID:             "synthetics/tcp-default",
+		RuntimeManager: component.OtelRuntimeManager,
+		InputSpec: &component.InputRuntimeSpec{
+			Spec: component.InputSpec{SingleReceiver: true, ControlProtocolUnits: true},
+		},
+	}
+	m.registerWithUnitServer(t.Context(), []component.Component{comp, other})
+	assert.True(t, m.unitServerStarted)
+	_, err = unitServer.ConnectionInfo(comp.ID)
+	assert.NoError(t, err)
+	_, err = unitServer.ConnectionInfo(other.ID)
+	assert.Error(t, err, "other components shouldn't be registered")
+	assert.Equal(t, []component.Component{comp}, controlProtocolComponents([]component.Component{other, comp}))
 }
 
 // When what the unit server applies to component states changes, the manager
