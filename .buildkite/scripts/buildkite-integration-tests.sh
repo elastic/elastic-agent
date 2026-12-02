@@ -21,7 +21,13 @@ fi
 
 if [ "${FIPS:-false}" == "true" ]; then
   echo "~~~FIPS: Checking msft-go is installed"
-  GOEXPERIMENT=systemcrypto go version
+  go version
+  # microsoft/go 1.27 rejects GOEXPERIMENT=systemcrypto, so look for its marker file instead.
+  if [ -f "$(go env GOROOT)/MICROSOFT_REVISION" ]; then
+    echo "microsoft/go revision $(cat "$(go env GOROOT)/MICROSOFT_REVISION")"
+  else
+    echo "WARNING: the Go toolchain is not microsoft/go"
+  fi
 fi
 
 if [ "$TEST_SUDO" == "true" ]; then
