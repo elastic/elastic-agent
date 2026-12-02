@@ -47,7 +47,7 @@ type ioStore interface {
 // updateLogLevelOverride updates the per-agent log level override
 // (agent.logging.level_override) and persists it to disk.
 func updateLogLevelOverride(ctx context.Context, level string) error {
-	ai, _, _, err := loadAgentInfoWithBackoff(ctx, false, defaultLogLevel, false)
+	ai, _, err := loadAgentInfoWithBackoff(ctx, false, defaultLogLevel, false)
 	if err != nil {
 		return err
 	}
@@ -76,20 +76,30 @@ func generateAgentID() (string, error) {
 	return uid.String(), nil
 }
 
-// getInfoFromStore uses the IO store to return the config from agent.* fields in the config,
-// as well as bools indicating if the agent is running in standalone mode and if it
-// runs its own Fleet Server.
-func getInfoFromStore(s ioStore, logLevel string) (*persistentAgentInfo, bool, bool, error) {
+// fleetModeInfo captures the agent's Fleet-related deployment facts derived from
+// the stored agent config, returned alongside persistentAgentInfo by the loaders.
+type fleetModeInfo struct {
+	// standalone reports whether the agent runs without Fleet (standalone mode).
+	// This emulates configuration.IsStandalone.
+	standalone bool
+	// runningFleetServer reports whether the agent hosts its own Fleet Server.
+	// This mirrors configuration.Configuration.Fleet.Server != nil.
+	runningFleetServer bool
+}
+
+// getInfoFromStore uses the IO store to return the config from agent.* fields in
+// the config, as well as the agent's Fleet deployment mode (see fleetModeInfo).
+func getInfoFromStore(s ioStore, logLevel string) (*persistentAgentInfo, fleetModeInfo, error) {
 	agentConfigFile := paths.AgentConfigFile()
 	reader, err := s.Load()
 	if err != nil {
-		return nil, false, false, fmt.Errorf("failed to load from ioStore: %w", err)
+		return nil, fleetModeInfo{}, fmt.Errorf("failed to load from ioStore: %w", err)
 	}
 
 	// reader is closed by this function
 	cfg, err := config.NewConfigFrom(reader)
 	if err != nil {
-		return nil, false, false, errors.New(err,
+		return nil, fleetModeInfo{}, errors.New(err,
 			fmt.Sprintf("fail to read configuration %s for the agent", agentConfigFile),
 			errors.TypeFilesystem,
 			errors.M(errors.MetaKeyPath, agentConfigFile))
@@ -97,25 +107,23 @@ func getInfoFromStore(s ioStore, logLevel string) (*persistentAgentInfo, bool, b
 
 	configMap, err := cfg.ToMapStr()
 	if err != nil {
-		return nil, false, false, errors.New(err,
+		return nil, fleetModeInfo{}, errors.New(err,
 			"failed to unpack stored config to map",
 			errors.TypeFilesystem)
 	}
 
-	// check fleet config. The isStandalone check emulates configuration.IsStandalone;
-	// runningFleetServer mirrors configuration.Configuration.Fleet.Server != nil (the
-	// agent hosts its own Fleet Server).
+	// Derive the Fleet deployment mode from the fleet config. standalone defaults
+	// to true (no fleet config means standalone).
 	fleetmode, fleetExists := configMap["fleet"]
-	isStandalone := true
-	runningFleetServer := false
+	fleetMode := fleetModeInfo{standalone: true}
 	if fleetExists {
 		fleetCfg, ok := fleetmode.(map[string]interface{})
 		if ok {
 			if fleetCfg["enabled"] == true {
-				isStandalone = false
+				fleetMode.standalone = false
 			}
 			if server, ok := fleetCfg["server"]; ok && server != nil {
-				runningFleetServer = true
+				fleetMode.runningFleetServer = true
 			}
 		}
 	}
@@ -125,12 +133,12 @@ func getInfoFromStore(s ioStore, logLevel string) (*persistentAgentInfo, bool, b
 		return &persistentAgentInfo{
 			LogLevel:       logLevel,
 			MonitoringHTTP: monitoringConfig.DefaultConfig().HTTP,
-		}, isStandalone, runningFleetServer, nil
+		}, fleetMode, nil
 	}
 
 	cc, err := config.NewConfigFrom(agentInfoSubMap)
 	if err != nil {
-		return nil, false, false, errors.New(err, "failed to create config from agent info submap")
+		return nil, fleetModeInfo{}, errors.New(err, "failed to create config from agent info submap")
 	}
 
 	pid := &persistentAgentInfo{
@@ -138,10 +146,10 @@ func getInfoFromStore(s ioStore, logLevel string) (*persistentAgentInfo, bool, b
 		MonitoringHTTP: monitoringConfig.DefaultConfig().HTTP,
 	}
 	if err := cc.UnpackTo(&pid); err != nil {
-		return nil, false, false, errors.New(err, "failed to unpack stored config to map")
+		return nil, fleetModeInfo{}, errors.New(err, "failed to unpack stored config to map")
 	}
 
-	return pid, isStandalone, runningFleetServer, nil
+	return pid, fleetMode, nil
 }
 
 func updateAgentInfo(s ioStore, agentInfo *persistentAgentInfo) error {
@@ -203,31 +211,30 @@ func yamlToReader(in interface{}) (io.Reader, error) {
 	return bytes.NewReader(data), nil
 }
 
-func loadAgentInfoWithBackoff(ctx context.Context, forceUpdate bool, logLevel string, createAgentID bool) (*persistentAgentInfo, bool, bool, error) {
+func loadAgentInfoWithBackoff(ctx context.Context, forceUpdate bool, logLevel string, createAgentID bool) (*persistentAgentInfo, fleetModeInfo, error) {
 	var err error
 	var ai *persistentAgentInfo
-	var isStandalone bool
-	var runningFleetServer bool
+	var fleetMode fleetModeInfo
 
 	signal := make(chan struct{})
 	backExp := backoff.NewExpBackoff(signal, 100*time.Millisecond, 3*time.Second)
 
 	for i := 0; i <= maxRetriesloadAgentInfo; i++ {
 		backExp.Wait()
-		ai, isStandalone, runningFleetServer, err = loadAgentInfo(ctx, forceUpdate, logLevel, createAgentID)
+		ai, fleetMode, err = loadAgentInfo(ctx, forceUpdate, logLevel, createAgentID)
 		if !errors.Is(err, filelock.ErrAppAlreadyRunning) {
 			break
 		}
 	}
 
 	close(signal)
-	return ai, isStandalone, runningFleetServer, err
+	return ai, fleetMode, err
 }
 
-func loadAgentInfo(ctx context.Context, forceUpdate bool, logLevel string, createAgentID bool) (*persistentAgentInfo, bool, bool, error) {
+func loadAgentInfo(ctx context.Context, forceUpdate bool, logLevel string, createAgentID bool) (*persistentAgentInfo, fleetModeInfo, error) {
 	idLock := paths.AgentConfigFileLock()
 	if err := idLock.TryLock(); err != nil {
-		return nil, false, false, err
+		return nil, fleetModeInfo{}, err
 	}
 	//nolint:errcheck // keeping the same behavior, and making linter happy
 	defer idLock.Unlock()
@@ -235,23 +242,23 @@ func loadAgentInfo(ctx context.Context, forceUpdate bool, logLevel string, creat
 	agentConfigFile := paths.AgentConfigFile()
 	diskStore, err := storage.NewEncryptedDiskStore(ctx, agentConfigFile)
 	if err != nil {
-		return nil, false, false, fmt.Errorf("error instantiating encrypted disk store: %w", err)
+		return nil, fleetModeInfo{}, fmt.Errorf("error instantiating encrypted disk store: %w", err)
 	}
 
-	agentInfo, isStandalone, runningFleetServer, err := getInfoFromStore(diskStore, logLevel)
+	agentInfo, fleetMode, err := getInfoFromStore(diskStore, logLevel)
 	if err != nil {
-		return nil, false, false, fmt.Errorf("could not get agent info from store: %w", err)
+		return nil, fleetModeInfo{}, fmt.Errorf("could not get agent info from store: %w", err)
 	}
 
 	if agentInfo != nil && !forceUpdate && (agentInfo.ID != "" || !createAgentID) {
-		return agentInfo, isStandalone, runningFleetServer, nil
+		return agentInfo, fleetMode, nil
 	}
 
 	if err := updateID(agentInfo, diskStore); err != nil {
-		return nil, false, false, fmt.Errorf("could not update agent ID on disk store: %w", err)
+		return nil, fleetModeInfo{}, fmt.Errorf("could not update agent ID on disk store: %w", err)
 	}
 
-	return agentInfo, isStandalone, runningFleetServer, nil
+	return agentInfo, fleetMode, nil
 }
 
 func updateID(agentInfo *persistentAgentInfo, s ioStore) error {

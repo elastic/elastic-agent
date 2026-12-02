@@ -89,7 +89,7 @@ var doLoadAgentInfoWithBackoff = loadAgentInfoWithBackoff
 // If agent config file does not exist it gets created.
 // Initiates log level to predefined value.
 func NewAgentInfoWithLog(ctx context.Context, level string, createAgentID bool) (*AgentInfo, error) {
-	agentInfo, isStandalone, runningFleetServer, err := doLoadAgentInfoWithBackoff(ctx, false, level, createAgentID)
+	agentInfo, fleetMode, err := doLoadAgentInfoWithBackoff(ctx, false, level, createAgentID)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +102,7 @@ func NewAgentInfoWithLog(ctx context.Context, level string, createAgentID bool) 
 	// default; in standalone mode keep the supplied default since there is no
 	// fleet to round-trip a value through.
 	policyLogLevel := level
-	if !isStandalone {
+	if !fleetMode.standalone {
 		policyLogLevel = agentInfo.LogLevel
 	}
 
@@ -113,8 +113,8 @@ func NewAgentInfoWithLog(ctx context.Context, level string, createAgentID bool) 
 		unprivileged:       !isRoot,
 		esHeaders:          agentInfo.Headers,
 		tags:               agentInfo.Tags,
-		isStandalone:       isStandalone,
-		runningFleetServer: runningFleetServer,
+		isStandalone:       fleetMode.standalone,
+		runningFleetServer: fleetMode.runningFleetServer,
 	}, nil
 }
 
