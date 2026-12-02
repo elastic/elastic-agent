@@ -183,6 +183,13 @@ func TestFleetUninstallActionCancelled(t *testing.T) {
 	// it executes. created_at is backdated 1h so the start_time stays inside the
 	// agent's [created_at+1h, created_at+24h] grace-period window.
 	//
+	// The start_time is placed well beyond the test's lifetime (1h ahead) so it can
+	// never become due while the test runs: a start_time only minutes ahead could,
+	// on a slow VM, already be in the past by the time the delivering checkin lands
+	// (executing the uninstall immediately) or come due during the multi-minute
+	// pending-state wait, racing the cancel. A far-future start_time still exercises
+	// cancelling a persisted queued action.
+	//
 	// Unlike TestFleetUninstallAction (which needs an already-due start_time so the
 	// action is dispatched on the delivering checkin), a future start_time is
 	// correct here: the fleet gateway only triggers a dispatch when a checkin
@@ -197,7 +204,7 @@ func TestFleetUninstallActionCancelled(t *testing.T) {
 		ActionID:  uninstallActionID,
 		Type:      fleetapi.ActionTypeUninstall,
 		CreatedAt: base.Add(-1 * time.Hour).UTC().Format(time.RFC3339),
-		StartTime: base.Add(1 * time.Minute).UTC().Format(time.RFC3339),
+		StartTime: base.Add(1 * time.Hour).UTC().Format(time.RFC3339),
 		Data:      `{}`,
 	})
 	require.NoError(t, err, "failed to create uninstall action")
