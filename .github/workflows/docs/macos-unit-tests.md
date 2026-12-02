@@ -1,6 +1,6 @@
 # Run macOS unit tests
 
-Runs the root and EDOT unit-test Mage targets on macOS for pull requests, release-branch pushes, and manual dispatches.
+Runs the root and EDOT unit-test Mage targets on macOS for pull requests, pushes to `main` and numbered release branches, and manual dispatches.
 
 ## At a glance
 
@@ -8,7 +8,7 @@ Runs the root and EDOT unit-test Mage targets on macOS for pull requests, releas
 | --- | --- |
 | Platform | GitHub Actions |
 | Source | [`macos-unit-tests.yml`](../macos-unit-tests.yml) |
-| Trigger | Pull request, push to a numbered release branch, or manual dispatch |
+| Trigger | Pull request, push to `main` or a numbered release branch, or manual dispatch |
 
 ## Purpose
 
@@ -16,13 +16,13 @@ This workflow runs both unit-test targets on macOS with race detection enabled. 
 
 ## When it runs
 
-It runs on pull requests, pushes to `8.19` and numbered `9.x` release branches, and manual dispatch. The concurrency group is keyed by workflow and ref. New runs cancel in-progress runs on the same non-`main` ref.
+It runs on pull requests, pushes to `main`, `8.19`, and numbered `9.x` release branches, and manual dispatch. The concurrency group is keyed by workflow and ref. New runs cancel in-progress runs on the same non-`main` ref.
 
 ## Execution flow
 
 | Job or step | Runs when | Depends on | What it does |
 | --- | --- | --- | --- |
-| `unit-tests` | Every matching event | None | Runs `test:unit` and `test:unitEdot` on `macos-15-intel` and `xcode-27`. Checks out submodules and full Git history and installs make and Mage. Pull requests use restore-only caching. Release-branch pushes can also save a new entry after the tests pass. |
+| `unit-tests` | Every matching event | None | Runs `test:unit` and `test:unitEdot` on `macos-15-intel` and `xcode-27`. Checks out submodules and full Git history and installs make and Mage. Pull requests use restore-only caching. Pushes to `main` and numbered release branches can also save a new entry after the tests pass. |
 
 ## Inputs, outputs, and access
 
