@@ -28,24 +28,8 @@ jobs:
   golangci:
     strategy:
       matrix:
-<<<<<<< HEAD
         os: [ ubuntu-latest, macos-latest, windows-latest ]
     name: lint
-=======
-        os: [ubuntu-latest, macos-latest, windows-latest]
-        # golangci-lint only checks files whose build constraints are
-        # satisfied by the active tags, so every custom //go:build tag needs
-        # its own run to actually get linted. pkg/testing/define also has a
-        # third, mutually exclusive "local" variant (define_local.go);
-        # deliberately left unlinted rather than pay for a third run over one
-        # trivial file.
-        tagset:
-          - name: default
-            tags: ''
-          - name: define
-            tags: 'integration,requirefips,kubernetes_inner,mage,define'
-    name: lint (${{ matrix.os }}, ${{ matrix.tagset.name }})
->>>>>>> de2347d (Save macos build and lint cache only on release branches (#18342))
     runs-on: ${{  matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -95,7 +79,7 @@ jobs:
           #
           # TODO: macOS gets 90m because the job times out on a cold Go cache, see
           # https://github.com/elastic/observability-robots/issues/5374. Drop the bump once that is fixed.
-          args: --timeout=${{ matrix.os == 'macos-latest' && '90m' || '60m' }} --whole-files --build-tags=${{ matrix.tagset.tags }}
+          args: --timeout=${{ matrix.os == 'macos-latest' && '90m' || '60m' }} --whole-files
 
           # Optional: show only new issues if it's a pull request. The default value is `false`.
           only-new-issues: true
