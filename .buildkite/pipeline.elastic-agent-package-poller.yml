@@ -1,13 +1,11 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/buildkite/pipeline-schema/main/schema.json
 # Scheduled poller pipeline for elastic-agent-package DRA builds.
 #
-# Runs hourly via schedules defined in catalog-info.yaml. Checks whether any
-# dependent product has published a newer DRA build since the last
-# elastic-agent-package build. If so, merges their manifests and triggers
-# a new elastic-agent-package build.
-
-env:
-  DRA_WORKFLOW: "${DRA_WORKFLOW:-snapshot}"
+# Runs hourly per branch via schedules in catalog-info.yaml. Polls snapshot
+# (and staging on release branches) in a single build. Triggers an
+# elastic-agent-package build when any dependency has a newer DRA artifact.
+#
+# Set DRA_WORKFLOW env to restrict to one workflow on manual runs.
 
 steps:
   - label: ":mag: Poll elastic-agent-package dependencies"
