@@ -1536,6 +1536,39 @@ func TestDispatchRechecksEligibilityPerHandler(t *testing.T) {
 	})
 }
 
+func TestDispatchCancelsQueuedUninstallOnReenroll(t *testing.T) {
+	now := time.Now().UTC()
+	rfc := func(ts time.Time) string { return ts.Format(time.RFC3339) }
+
+	// A scheduled UNINSTALL is waiting out its grace period (future start_time) in
+	// the queue when the agent is re-enrolled (no longer awaiting uninstall). It
+	// must be cancelled and fail-acked, not left to fire later or keep the agent
+	// reporting "Uninstall pending".
+	queuedUninstall := &fleetapi.ActionUninstall{
+		ActionID:        "u1",
+		ActionType:      fleetapi.ActionTypeUninstall,
+		ActionStartTime: rfc(now.Add(time.Hour)), // not yet due
+	}
+	d := newTestDispatcher(t, queuedUninstall)
+	d.SetWasUnenrolled(func() bool { return false }) // re-enrolled: no longer awaiting uninstall
+
+	var pending *fleetapi.ActionUninstall
+	observed := false
+	d.SetUninstallPendingObserver(func(p *fleetapi.ActionUninstall) { pending = p; observed = true })
+
+	acker := &recordingAcker{}
+	// No fresh actions and the uninstall is not due, so Dispatch returns without
+	// writing to the errors channel.
+	d.Dispatch(context.Background(), func(*details.Details) {}, acker)
+
+	require.Len(t, acker.acked, 1, "the cancelled uninstall must be fail-acked so Fleet learns it will not run")
+	assert.Equal(t, "u1", acker.acked[0].ID())
+	assert.ErrorIs(t, queuedUninstall.Err, errUninstallCancelledByReenroll)
+	assert.Empty(t, d.queue.Actions(), "the uninstall must be removed from the queue")
+	assert.True(t, observed, "the uninstall-pending observer must run")
+	assert.Nil(t, pending, "no uninstall should be reported pending after cancellation")
+}
+
 func TestReportUninstallPending(t *testing.T) {
 	t.Run("reports the queued uninstall", func(t *testing.T) {
 		pending := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall, ActionStartTime: time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}
