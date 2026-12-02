@@ -9386,11 +9386,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 --------------------------------------------------------------------------------
 Dependency : k8s.io/api
-Version: v0.37.1
+Version: v0.37.3
 Licence type (autodetected): Apache-2.0
 --------------------------------------------------------------------------------
 
-Contents of probable licence file $GOMODCACHE/k8s.io/api@v0.37.1/LICENSE:
+Contents of probable licence file $GOMODCACHE/k8s.io/api@v0.37.3/LICENSE:
 
 
                                  Apache License
@@ -9598,11 +9598,11 @@ Contents of probable licence file $GOMODCACHE/k8s.io/api@v0.37.1/LICENSE:
 
 --------------------------------------------------------------------------------
 Dependency : k8s.io/apimachinery
-Version: v0.37.1
+Version: v0.37.3
 Licence type (autodetected): Apache-2.0
 --------------------------------------------------------------------------------
 
-Contents of probable licence file $GOMODCACHE/k8s.io/apimachinery@v0.37.1/LICENSE:
+Contents of probable licence file $GOMODCACHE/k8s.io/apimachinery@v0.37.3/LICENSE:
 
 
                                  Apache License
@@ -9810,11 +9810,11 @@ Contents of probable licence file $GOMODCACHE/k8s.io/apimachinery@v0.37.1/LICENS
 
 --------------------------------------------------------------------------------
 Dependency : k8s.io/client-go
-Version: v0.37.1
+Version: v0.37.3
 Licence type (autodetected): Apache-2.0
 --------------------------------------------------------------------------------
 
-Contents of probable licence file $GOMODCACHE/k8s.io/client-go@v0.37.1/LICENSE:
+Contents of probable licence file $GOMODCACHE/k8s.io/client-go@v0.37.3/LICENSE:
 
 
                                  Apache License
@@ -129634,11 +129634,11 @@ Contents of probable licence file $GOMODCACHE/k8s.io/kubelet@v0.37.2/LICENSE:
 
 --------------------------------------------------------------------------------
 Dependency : sigs.k8s.io/controller-runtime
-Version: v0.25.2
+Version: v0.25.3
 Licence type (autodetected): Apache-2.0
 --------------------------------------------------------------------------------
 
-Contents of probable licence file $GOMODCACHE/sigs.k8s.io/controller-runtime@v0.25.2/LICENSE:
+Contents of probable licence file $GOMODCACHE/sigs.k8s.io/controller-runtime@v0.25.3/LICENSE:
 
                                  Apache License
                            Version 2.0, January 2004
