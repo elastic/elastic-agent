@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Downloads built elastic-agent-package artifacts from Buildkite artifact store
-# and stages them into artifacts/ for the dra-prep plugin.
+# Downloads built elastic-agent-package artifacts from Buildkite artifact store,
+# stages them into artifacts/ for the dra-prep plugin, and dynamically uploads
+# the dra-prep step so stack_version and dependencies are resolved at runtime.
 set -euo pipefail
 
-# When triggered manually via the input form, DRA_WORKFLOW and DRA_VERSION are
-# set as Buildkite meta-data rather than env vars. Fall back to meta-data so
-# manual builds work the same as poller-triggered ones.
+# DRA_WORKFLOW and DRA_VERSION may come from env (poller-triggered) or from
+# Buildkite meta-data (manual builds via the input form). Fall back to meta-data.
 if [[ -z "${DRA_WORKFLOW:-}" ]]; then
   DRA_WORKFLOW=$(buildkite-agent meta-data get DRA_WORKFLOW --default "")
 fi
@@ -14,6 +14,7 @@ if [[ -z "${DRA_VERSION:-}" ]]; then
 fi
 
 WORKFLOW="${DRA_WORKFLOW:?DRA_WORKFLOW is required (set via env or input form)}"
+STACK_VERSION="${DRA_VERSION:?DRA_VERSION is required (set via env or input form)}"
 
 echo "--- :compression: Downloading ${WORKFLOW} artifacts"
 mkdir -p build/distributions/
@@ -35,3 +36,55 @@ cp -r build/distributions/. artifacts/
 
 echo "Staged artifacts:"
 find artifacts/ -type f | sort
+
+# --- Dynamically upload dra-prep step ------------------------------------
+# The dra-prep plugin parameters (stack_version, workflow, dependencies) are
+# only fully known at runtime, so we generate the step here rather than
+# embedding it in the static pipeline YAML.
+#
+# dependencies: records which dep builds went into this package so the manifest
+# carries full provenance. Each entry is the dep's manifest_url from its latest
+# pointer. Requires dra-prep v0.1.8+.
+
+echo "--- :pipeline: Uploading dra-prep step for ${STACK_VERSION} / ${WORKFLOW}"
+
+# Build dependencies list from MANIFEST_URL if set (poller-triggered builds).
+# Each dep's manifest_url is embedded in the merged manifest under .projects.
+DEPS_YAML=""
+if [[ -n "${MANIFEST_URL:-}" ]]; then
+  MANIFEST_JSON=$(curl -sf --retry 3 "${MANIFEST_URL}" 2>/dev/null || true)
+  if [[ -n "${MANIFEST_JSON}" ]]; then
+    while IFS= read -r manifest_url; do
+      [[ -z "${manifest_url}" || "${manifest_url}" == "null" ]] && continue
+      DEPS_YAML+="          - \"${manifest_url}\""$'\n'
+    done < <(echo "${MANIFEST_JSON}" | jq -r '.projects | to_entries[] | .value.manifest_url // empty' | sort -u)
+  fi
+fi
+
+DEPS_BLOCK=""
+if [[ -n "${DEPS_YAML}" ]]; then
+  DEPS_BLOCK="        dependencies:"$'\n'"${DEPS_YAML}"
+fi
+
+buildkite-agent pipeline upload <<PIPELINE_EOF
+steps:
+  - label: ":elastic-stack: DRA Prep elastic-agent-package / ${STACK_VERSION} / ${WORKFLOW}"
+    key: dra-prep-upload
+    command: "echo 'dra-prep plugin runs in post-command hook'"
+    agents:
+      image: "docker.elastic.co/release-eng/wolfi-build-essential-release-eng:latest"
+      cpu: "2"
+      memory: "4Gi"
+      ephemeralStorage: "20Gi"
+    env:
+      DRA_PROJECT_ID: "elastic-agent-package"
+    plugins:
+      - elastic/oblt-google-auth#v1.3.5:
+          lifetime: 10800
+          project-id: "elastic-observability-ci"
+          project-number: "911195782929"
+      - elastic/dra-prep#v0.1.8:
+          product_id: "elastic-agent-package"
+          stack_version: "${STACK_VERSION}"
+          workflow: "${WORKFLOW}"
+${DEPS_BLOCK}PIPELINE_EOF
