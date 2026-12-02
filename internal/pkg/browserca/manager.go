@@ -382,9 +382,10 @@ func managedCertificates(out []byte) map[string]bool {
 // stores are never inspected, and the store is found again after the CAs are removed.
 const managedMarker = ".elastic-agent-managed"
 
-// managedStore reports whether Agent manages the store of the browser home.
+// managedStore reports whether Agent manages the store of the browser home: it left
+// the marker, or an earlier build imported certificates before there was a marker.
 func managedStore(home string) bool {
-	return (&manager{home: home}).managed()
+	return (&manager{home: home}).managed() || hasManagedNickname(home)
 }
 
 // managed only looks at the marker: it never follows a link or runs anything.
