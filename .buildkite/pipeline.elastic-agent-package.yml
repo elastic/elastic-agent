@@ -190,8 +190,6 @@ steps:
     if: build.env("BUILDKITE_TRIGGERED_FROM_BUILD_PIPELINE_SLUG") == null || build.env("BUILDKITE_TRIGGERED_FROM_BUILD_PIPELINE_SLUG") != "independent-agent-release-staging"
     key: dra-prep
     depends_on: package
-    # publish only from main and release branches, never from PRs or manually
-    # forced feature-branch builds
     command: ".buildkite/scripts/stage-agent-package-artifacts.sh"
     agents:
       image: "docker.elastic.co/release-eng/wolfi-build-essential-release-eng:latest"
@@ -202,14 +200,11 @@ steps:
       DRA_PROJECT_ID: "elastic-agent-package"
     plugins:
       - *google_oidc_plugin
-      - elastic/dra-prep#v0.1.7:
-          product_id: "elastic-agent-package"
-          stack_version: "${DRA_VERSION}"
-          workflow: "${DRA_WORKFLOW}"
 
   - label: ":pipeline: DRA processing for elastic-agent-package / ${DRA_VERSION} / ${DRA_WORKFLOW}"
     trigger: "unified-release-dra-processing"
     depends_on: "dra-prep"
+    # Only trigger from main and release branches, never from PRs or dry-run builds
     if: build.pull_request.id == null && (build.branch == "main" || build.branch =~ /^[0-9]+\.[0-9x]+\$/) && build.env("DRA_DRY_RUN") != "--dry-run"
     build:
       env:

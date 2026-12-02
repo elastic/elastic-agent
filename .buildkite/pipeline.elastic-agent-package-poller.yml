@@ -1,14 +1,10 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/buildkite/pipeline-schema/main/schema.json
 # Scheduled poller pipeline for elastic-agent-package DRA builds.
 #
-# Runs on a schedule (e.g. every 30 minutes). Checks whether any dependent
-# product (beats, apm-server, fleet-server, cloud-defend, cloudbeat,
-# elastic-agent-core) has published a newer DRA build since the last
+# Runs hourly via schedules defined in catalog-info.yaml. Checks whether any
+# dependent product has published a newer DRA build since the last
 # elastic-agent-package build. If so, merges their manifests and triggers
 # a new elastic-agent-package build.
-#
-# This pipeline must be configured in the Buildkite UI with a schedule
-# on each active release branch (main, 9.6, etc.).
 
 env:
   DRA_WORKFLOW: "${DRA_WORKFLOW:-snapshot}"

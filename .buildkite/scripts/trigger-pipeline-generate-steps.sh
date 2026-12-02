@@ -99,7 +99,8 @@ for PIPELINE in "${PIPELINES[@]}"; do
     build:
       branch: "$BRANCH"
       message: ":testexecute: Scheduled build for ${BRANCH}"
-${BUILD_ENV_YAML}EOF
+EOF
+      printf '%s' "${BUILD_ENV_YAML}" >> pipeline_steps.yaml
   done
 done
 

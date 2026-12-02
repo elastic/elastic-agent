@@ -302,9 +302,52 @@ spec:
       repository: elastic/elastic-agent
       pipeline_file: ".buildkite/pipeline.elastic-agent-package-poller.yml"
       maximum_timeout_in_minutes: 30
-      # No static per-branch schedules — the pipeline is triggered dynamically
-      # by the Elastic Agent Pipeline Scheduler below, which fans out per active
-      # branch by reading active-branches.txt at runtime.
+      # Schedules are defined per branch so the poller only runs on branches
+      # that have this pipeline file. Once backports are merged, these can be
+      # replaced by the dynamic dispatcher schedules in the scheduler pipeline.
+      schedules:
+        Snapshot polling main:
+          branch: main
+          cronline: "0 * * * *"
+          message: "Poll elastic-agent-package snapshot dependencies"
+          env:
+            DRA_WORKFLOW: "snapshot"
+        Snapshot polling 9.6:
+          branch: "9.6"
+          cronline: "0 * * * *"
+          message: "Poll elastic-agent-package snapshot dependencies"
+          env:
+            DRA_WORKFLOW: "snapshot"
+        Staging polling 9.6:
+          branch: "9.6"
+          cronline: "30 * * * *"
+          message: "Poll elastic-agent-package staging dependencies"
+          env:
+            DRA_WORKFLOW: "staging"
+        Snapshot polling 9.5:
+          branch: "9.5"
+          cronline: "0 * * * *"
+          message: "Poll elastic-agent-package snapshot dependencies"
+          env:
+            DRA_WORKFLOW: "snapshot"
+        Staging polling 9.5:
+          branch: "9.5"
+          cronline: "30 * * * *"
+          message: "Poll elastic-agent-package staging dependencies"
+          env:
+            DRA_WORKFLOW: "staging"
+        Snapshot polling 8.19:
+          branch: "8.19"
+          cronline: "0 * * * *"
+          message: "Poll elastic-agent-package snapshot dependencies"
+          env:
+            DRA_WORKFLOW: "snapshot"
+        Staging polling 8.19:
+          branch: "8.19"
+          cronline: "30 * * * *"
+          message: "Poll elastic-agent-package staging dependencies"
+          env:
+            DRA_WORKFLOW: "staging"
       skip_intermediate_builds: true
       provider_settings:
         trigger_mode: none
@@ -533,21 +576,22 @@ spec:
           message: Daily trigger of Extended pipeline for all the active branches
           env:
             PIPELINES_TO_TRIGGER: 'elastic-agent-extended-testing'
-        DRA package poller - snapshot:
-          branch: main
-          cronline: "0 * * * *"
-          message: "Hourly snapshot poll of elastic-agent-package dependencies (all active branches)"
-          env:
-            PIPELINES_TO_TRIGGER: 'elastic-agent-package-poller'
-            BUILD_ENV_VARS: "DRA_WORKFLOW=snapshot"
-        DRA package poller - staging:
-          branch: main
-          cronline: "0 * * * *"
-          message: "Hourly staging poll of elastic-agent-package dependencies (release branches)"
-          env:
-            PIPELINES_TO_TRIGGER: 'elastic-agent-package-poller'
-            BUILD_ENV_VARS: "DRA_WORKFLOW=staging"
-            EXCLUDE_BRANCHES: "main"
+        # TODO: once backports of the poller pipeline land on all active branches,
+        # replace the per-branch schedules above with these two dynamic dispatcher
+        # schedules and remove the static ones from elastic-agent-package-poller.
+        # DRA package poller - snapshot:
+        #   branch: main
+        #   cronline: "0 * * * *"
+        #   env:
+        #     PIPELINES_TO_TRIGGER: 'elastic-agent-package-poller'
+        #     BUILD_ENV_VARS: "DRA_WORKFLOW=snapshot"
+        # DRA package poller - staging:
+        #   branch: main
+        #   cronline: "30 * * * *"
+        #   env:
+        #     PIPELINES_TO_TRIGGER: 'elastic-agent-package-poller'
+        #     BUILD_ENV_VARS: "DRA_WORKFLOW=staging"
+        #     EXCLUDE_BRANCHES: "main"
       skip_intermediate_builds: true
       provider_settings:
         trigger_mode: none

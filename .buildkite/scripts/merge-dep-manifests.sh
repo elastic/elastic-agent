@@ -80,9 +80,15 @@ for dep in "${DEPS[@]}"; do
   # Merge all projects from the dep manifest into PROJECTS_JSON.
   # This inlines packages for every project the dep publishes (e.g. beats publishes
   # beats, filebeat, metricbeat, etc.) so the packaging code can find them by name.
-  # The dep's project entries already carry build_id, which the poller uses for
-  # change detection via .projects[$dep].build_id.
   dep_projects=$(echo "${dep_manifest}" | jq '.projects // {}')
+  # Fail on project key collision — two deps publishing the same project name
+  # would silently overwrite each other.
+  collisions=$(echo "${PROJECTS_JSON}" | jq -r --argjson dp "${dep_projects}" \
+    '($dp | keys[]) as $k | select(has($k)) | $k' 2>/dev/null || true)
+  if [[ -n "${collisions}" ]]; then
+    echo "ERROR: project key collision merging ${dep}: ${collisions}" >&2
+    exit 1
+  fi
   PROJECTS_JSON=$(echo "${PROJECTS_JSON}" | jq --argjson dp "${dep_projects}" '. * $dp')
 done
 
