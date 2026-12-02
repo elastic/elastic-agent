@@ -65,8 +65,26 @@ for WORKFLOW in "${WORKFLOWS[@]}"; do
 
   declare -A LAST_DEP_MANIFEST_URLS
 
+  # Fetch a URL, treating 404 as "not found" (empty string) but failing on
+  # any other error (5xx, network). Only 404 should mean cold start.
+  fetch_or_empty() {
+    local url="${1}"
+    local body http_code
+    body=$(curl -s --retry 3 --retry-delay 5 -w '\n%{http_code}' "${url}" 2>/dev/null)
+    http_code=$(printf '%s' "${body}" | tail -1)
+    body=$(printf '%s' "${body}" | head -n -1)
+    if [[ "${http_code}" == "404" || "${http_code}" == "000" ]]; then
+      echo ""
+    elif [[ "${http_code}" =~ ^2 ]]; then
+      echo "${body}"
+    else
+      echo "ERROR: HTTP ${http_code} fetching ${url}" >&2
+      exit 1
+    fi
+  }
+
   pkg_latest_url="${ARTIFACT_HOST}/elastic-agent-package/latest/${BRANCH}.json"
-  pkg_latest=$(curl -sf --retry 3 "${pkg_latest_url}" 2>/dev/null || true)
+  pkg_latest=$(fetch_or_empty "${pkg_latest_url}")
 
   if [[ -n "${pkg_latest}" ]]; then
     pkg_manifest_url=$(echo "${pkg_latest}" | jq -r '.manifest_url // empty')
@@ -74,9 +92,9 @@ for WORKFLOW in "${WORKFLOWS[@]}"; do
       echo "ERROR: no manifest_url in elastic-agent-package latest pointer" >&2
       exit 1
     fi
-    pkg_manifest=$(curl -sf --retry 3 "${pkg_manifest_url}" 2>/dev/null || true)
+    pkg_manifest=$(fetch_or_empty "${pkg_manifest_url}")
     if [[ -z "${pkg_manifest}" ]]; then
-      echo "ERROR: failed to fetch elastic-agent-package manifest from ${pkg_manifest_url}" >&2
+      echo "ERROR: elastic-agent-package manifest not found at ${pkg_manifest_url}" >&2
       exit 1
     fi
     echo "Last elastic-agent-package manifest: ${pkg_manifest_url}"
@@ -85,12 +103,12 @@ for WORKFLOW in "${WORKFLOWS[@]}"; do
     while IFS=$'\t' read -r prefix build_uri; do
       [[ -n "${prefix}" ]] && LAST_DEP_MANIFEST_URLS["${prefix}"]="${build_uri}"
     done < <(echo "${pkg_manifest}" | jq -r \
-      '.projects["elastic-agent-package"].dependencies[]? | [.prefix, .build_uri] | @tsv' 2>/dev/null || true)
+      '.projects["elastic-agent-package"].dependencies[]? | [.prefix, .build_uri] | @tsv')
     if [[ ${#LAST_DEP_MANIFEST_URLS[@]} -eq 0 ]]; then
-      echo "No dependencies recorded in last elastic-agent-package manifest — cold start."
+      echo "No dependencies in last elastic-agent-package manifest — cold start."
     fi
   else
-    echo "No elastic-agent-package ${WORKFLOW} manifest yet (${pkg_latest_url}) — cold start, will trigger unconditionally."
+    echo "No elastic-agent-package ${WORKFLOW} manifest at ${pkg_latest_url} — cold start, will trigger unconditionally."
   fi
 
   # --- Step 2: Check each dependency for newer versions ----------------------
