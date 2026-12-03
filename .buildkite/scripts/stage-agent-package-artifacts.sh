@@ -76,7 +76,7 @@ fi
 # Write the pipeline YAML to a temp file. The dra-prep step's command is
 # run-dra-prep.sh which downloads and stages artifacts on the same agent so
 # the dra-prep plugin finds artifacts/ populated when it runs.
-PIPELINE_FILE=$(mktemp --suffix=.yaml)
+PIPELINE_FILE=$(mktemp /tmp/dra-prep-pipeline-XXXXXX.yaml)
 trap 'rm -f "${PIPELINE_FILE}"' EXIT
 
 cat > "${PIPELINE_FILE}" <<PIPELINE_EOF
