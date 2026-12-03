@@ -5,37 +5,25 @@
 # This script runs as the command of the dynamically generated dra-prep-upload
 # step (see stage-agent-package-artifacts.sh). The dra-prep plugin runs as a
 # post-command hook on the same agent, so artifacts/ must be populated here.
+#
+# Buildkite strips the matched prefix when downloading: artifacts stored as
+# "build/distributions/<file>" and downloaded to "artifacts/" land at
+# "artifacts/<file>" — no intermediate staging directory needed.
 set -euo pipefail
 
 echo "--- :compression: Downloading artifacts"
-mkdir -p build/distributions/
-
-buildkite-agent artifact download "build/distributions/*" .
-buildkite-agent artifact download "build/distributions/reports/*.csv" . || true
-
-echo "--- :mag: Post-download layout"
-echo "build/distributions/ top-level:"
-ls -la build/distributions/ 2>/dev/null || echo "(empty or missing)"
-echo "Working dir top-level:"
-ls -la . | head -20
-
-echo "--- :package: Staging artifacts"
 mkdir -p artifacts/
 
-# Move everything from build/distributions/ into artifacts/.
-# Using find+mv rather than glob mv to handle empty dirs safely.
-find build/distributions/ -maxdepth 1 -type f -exec mv {} artifacts/ \;
-[ -d build/distributions/reports ] && mv build/distributions/reports artifacts/ || true
+# Download directly into artifacts/; Buildkite strips the "build/distributions/"
+# prefix so files land at artifacts/<file>.
+buildkite-agent artifact download "build/distributions/" artifacts/
 
-# Fail if nothing was staged.
+echo "--- :package: Staged artifacts"
+find artifacts/ -type f | sort
+
 if ! find artifacts/ -maxdepth 1 -type f | head -1 | grep -q .; then
-  echo "ERROR: no package files found in artifacts/ after staging" >&2
-  echo "build/ layout:"
-  find build/ -type f | sort
+  echo "ERROR: no package files found in artifacts/" >&2
   exit 1
 fi
 
 chmod -R a+r artifacts/
-
-echo "Staged artifacts:"
-find artifacts/ -type f | sort
