@@ -289,14 +289,9 @@ func TestFleetUpgradeToPRBuild(t *testing.T) {
 }
 
 func testFleetAirGappedUpgrade(t *testing.T, stack *define.Info, unprivileged bool) {
-<<<<<<< HEAD
-	ctx, _ := testcontext.WithDeadline(
-		t, context.Background(), time.Now().Add(10*time.Minute))
-=======
 	ctx, cancel := testcontext.WithDeadline(
 		t, t.Context(), time.Now().Add(30*time.Minute))
 	defer cancel()
->>>>>>> 3d7516b (Account for Fleet upgrade completion in Agent integration tests (#18374))
 
 	latest := define.Version()
 
