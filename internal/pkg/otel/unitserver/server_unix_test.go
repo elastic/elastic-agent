@@ -9,9 +9,7 @@ package unitserver
 import (
 	"context"
 	"errors"
-	"net"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -21,16 +19,6 @@ import (
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/info"
 	"github.com/elastic/elastic-agent/pkg/core/logger/loggertest"
 )
-
-// testAddress returns an address for a test server: a Unix socket.
-func testAddress(t *testing.T) string {
-	return "unix://" + filepath.Join(t.TempDir(), "units.sock")
-}
-
-// dial connects to the test server at address.
-func dial(ctx context.Context, address string) (net.Conn, error) {
-	return (&net.Dialer{}).DialContext(ctx, "unix", strings.TrimPrefix(address, "unix://"))
-}
 
 // The socket is removed once the server stops. Named pipes on Windows have no
 // file to remove.
