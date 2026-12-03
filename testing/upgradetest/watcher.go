@@ -37,8 +37,6 @@ func ConfigureFastWatcher(ctx context.Context, f *atesting.Fixture) error {
 	return f.Configure(ctx, []byte(FastWatcherCfg))
 }
 
-<<<<<<< HEAD
-=======
 // ConfigureFleetWatcher appends watcherCfg to the elastic-agent.yml of an
 // installed, Fleet-enrolled agent. It must be called after install, because
 // enrollment rewrites elastic-agent.yml.
@@ -153,7 +151,6 @@ func WaitForUpgradeInProgress(ctx context.Context, f *atesting.Fixture, timeout 
 	}
 }
 
->>>>>>> 3d7516b (Account for Fleet upgrade completion in Agent integration tests (#18374))
 // WaitForWatcher loops until a watcher is found running or times out.
 func WaitForWatcher(ctx context.Context, timeout time.Duration, interval time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
