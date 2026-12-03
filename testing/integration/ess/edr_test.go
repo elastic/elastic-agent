@@ -298,10 +298,35 @@ func logSecurityComponentProblems(t *testing.T, topDir string) {
 		maxLinesPerFile = 60
 		maxLineLength   = 900
 	)
-	pattern := filepath.Join(topDir, "data", "elastic-agent-*", "logs", "*.ndjson")
-	logFiles, err := filepath.Glob(pattern)
-	if err != nil || len(logFiles) == 0 {
-		t.Logf("No agent logs to inspect for %s (error: %v)", pattern, err)
+	// The logs of each build are in a directory of their own under data/logs, older layouts have them
+	// in the home directory of the build.
+	var logFiles []string
+	for _, pattern := range []string{
+		filepath.Join(topDir, "data", "logs", "*", "*.ndjson"),
+		filepath.Join(topDir, "data", "elastic-agent-*", "logs", "*.ndjson"),
+	} {
+		matches, err := filepath.Glob(pattern)
+		if err != nil {
+			t.Logf("Could not look for agent logs with %s: %v", pattern, err)
+			continue
+		}
+		logFiles = append(logFiles, matches...)
+	}
+	if len(logFiles) == 0 {
+		var found []string
+		for _, dir := range []string{filepath.Join(topDir, "data"), filepath.Join(topDir, "data", "logs")} {
+			entries, err := os.ReadDir(dir)
+			if err != nil {
+				found = append(found, fmt.Sprintf("%s: %v", dir, err))
+				continue
+			}
+			names := make([]string, 0, len(entries))
+			for _, entry := range entries {
+				names = append(names, entry.Name())
+			}
+			found = append(found, fmt.Sprintf("%s: %v", dir, names))
+		}
+		t.Logf("No agent logs to inspect in %s. What is there: %s", topDir, strings.Join(found, "; "))
 		return
 	}
 
