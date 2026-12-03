@@ -12,18 +12,21 @@
 set -euo pipefail
 
 echo "--- :compression: Downloading artifacts"
-mkdir -p artifacts/
+mkdir -p build/distributions/
 
-# Download directly into artifacts/; Buildkite strips the "build/distributions/"
-# prefix so files land at artifacts/<file>.
-buildkite-agent artifact download "build/distributions/" artifacts/
+# Download to build/distributions/ — the "build/distributions/" prefix pattern
+# is confirmed to work with a matching destination directory.
+buildkite-agent artifact download "build/distributions/" build/distributions/
 
 echo "--- :package: Staged artifacts"
-find artifacts/ -type f | sort
+find build/distributions/ -type f | sort
 
-if ! find artifacts/ -maxdepth 1 -type f | head -1 | grep -q .; then
-  echo "ERROR: no package files found in artifacts/" >&2
+if ! find build/distributions/ -maxdepth 1 -type f | head -1 | grep -q .; then
+  echo "ERROR: no package files found in build/distributions/" >&2
   exit 1
 fi
 
-chmod -R a+r artifacts/
+chmod -R a+r build/distributions/
+
+# The dra-prep plugin looks for artifacts/. Symlink it to avoid copying ~15 GB.
+ln -sfn "$(pwd)/build/distributions" artifacts
