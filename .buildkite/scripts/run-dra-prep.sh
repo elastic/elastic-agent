@@ -10,25 +10,32 @@ set -euo pipefail
 echo "--- :compression: Downloading artifacts"
 mkdir -p build/distributions/
 
-# Buildkite's ** on download requires at least one directory level, so
-# build/distributions/**/* only fetches files inside subdirectories.
-# Download top-level package files and report CSVs separately.
 buildkite-agent artifact download "build/distributions/*" .
 buildkite-agent artifact download "build/distributions/reports/*.csv" . || true
 
-# Fail if no package files are present (reports/ existing is not enough).
-if ! find build/distributions -maxdepth 1 -type f | head -1 | grep -q .; then
-  echo "ERROR: no package files found in build/distributions/" >&2
-  exit 1
-fi
-
-chmod -R a+r build/distributions/
+echo "--- :mag: Post-download layout"
+echo "build/distributions/ top-level:"
+ls -la build/distributions/ 2>/dev/null || echo "(empty or missing)"
+echo "Working dir top-level:"
+ls -la . | head -20
 
 echo "--- :package: Staging artifacts"
 mkdir -p artifacts/
-mv build/distributions/* artifacts/ 2>/dev/null || true
-# move reports/ subdirectory if present
+
+# Move everything from build/distributions/ into artifacts/.
+# Using find+mv rather than glob mv to handle empty dirs safely.
+find build/distributions/ -maxdepth 1 -type f -exec mv {} artifacts/ \;
 [ -d build/distributions/reports ] && mv build/distributions/reports artifacts/ || true
+
+# Fail if nothing was staged.
+if ! find artifacts/ -maxdepth 1 -type f | head -1 | grep -q .; then
+  echo "ERROR: no package files found in artifacts/ after staging" >&2
+  echo "build/ layout:"
+  find build/ -type f | sort
+  exit 1
+fi
+
+chmod -R a+r artifacts/
 
 echo "Staged artifacts:"
 find artifacts/ -type f | sort
