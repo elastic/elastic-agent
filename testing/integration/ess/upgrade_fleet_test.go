@@ -428,9 +428,6 @@ func testUpgradeFleetManagedElasticAgent(
 			Privileged: !unprivileged,
 		}
 		output, err := startFixture.Install(ctx, &installOpts)
-<<<<<<< HEAD
-		require.NoError(t, err, "failed to install start agent [output: %s]", string(output))
-=======
 		t.Logf("install start agent output:\n%s", string(output))
 		if err != nil {
 			return fmt.Errorf("failed to install start agent: %w", err)
@@ -445,7 +442,6 @@ func testUpgradeFleetManagedElasticAgent(
 	}
 	if err != nil {
 		return fmt.Errorf("failed to configure agent watcher: %w", err)
->>>>>>> 3d7516b (Account for Fleet upgrade completion in Agent integration tests (#18374))
 	}
 
 	t.Log("Waiting for Agent to be correct version and healthy...")
