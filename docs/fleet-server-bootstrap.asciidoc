@@ -19,9 +19,11 @@ enroll and communicate.
 `--fleet-server-es` accepts a comma separated list of Elasticsearch hosts, for example
 `--fleet-server-es=https://es1:9200,https://es2:9200`. All hosts must use the same
 scheme and path. The same applies to `FLEET_SERVER_ELASTICSEARCH_HOST` when running
-the `container` command. The list is only used by Fleet Server to bootstrap. Once Fleet
-Server has its policy it uses the Elasticsearch hosts defined in the Fleet output, and
-the bootstrap hosts remain on disk and cannot be edited from Fleet.
+the `container` command. Fleet Server connects to
+these hosts to bootstrap. Once it has its policy it uses the Elasticsearch hosts
+defined in the Fleet output, but it goes back to the bootstrap hosts whenever the
+connection check for that output fails. The bootstrap hosts remain on disk and cannot
+be edited from Fleet, so keep the list current for as long as the Fleet Server runs.
 
 [float]
 [[fleet-server-operating-modes]]
