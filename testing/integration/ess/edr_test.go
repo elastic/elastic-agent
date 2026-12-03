@@ -7,13 +7,19 @@
 package ess
 
 import (
+	"archive/tar"
+	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -121,6 +127,13 @@ func TestEDRFlavorInstallAndUpgrade(t *testing.T) {
 	// where the reason for the failure of these components is available. It runs before the uninstall.
 	t.Cleanup(func() {
 		if t.Failed() {
+			cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(t.Context()), 3*time.Minute)
+			defer cleanupCancel()
+			srcPackage, err := startFixture.SrcPackage(cleanupCtx)
+			if err != nil {
+				t.Logf("Could not get the package of the installation: %v", err)
+			}
+			logInstalledComponentFiles(cleanupCtx, t, startFixture.AgentDataDir(), srcPackage)
 			logSecurityComponentProblems(t, startFixture.AgentDataDir())
 		}
 	})
@@ -285,6 +298,179 @@ func verifyEDRAgent(ctx context.Context, t *testing.T, info *define.Info, fixtur
 	t.Run("osquery and auditd components run", func(t *testing.T) {
 		verifySecurityComponentsRun(ctx, t, fixture)
 	})
+}
+
+// logInstalledComponentFiles logs the state of the files in the components directory of each build
+// installed in topDir: the size and hash of every file, whether it is the same as in the package that
+// the agent was installed from, and on Windows the status of the signature of the executables. It is
+// for failures where a component can't start, such as Windows refusing to run an executable because its
+// signature is not valid, which means that the installed file is not the one that was signed. It is a
+// debugging aid for failed tests, nothing here can fail the test.
+func logInstalledComponentFiles(ctx context.Context, t *testing.T, topDir string, srcPackage string) {
+	t.Helper()
+
+	componentsDirs, err := filepath.Glob(filepath.Join(topDir, "data", "elastic-agent-*", "components"))
+	if err != nil || len(componentsDirs) == 0 {
+		t.Logf("No components directories to inspect in %s (error: %v)", topDir, err)
+		return
+	}
+
+	var packageHashes map[string]string
+	if srcPackage != "" {
+		packageHashes, err = hashPackageComponentFiles(srcPackage)
+		if err != nil {
+			t.Logf("Could not hash the components of the package %s: %v", srcPackage, err)
+		}
+	}
+
+	for _, componentsDir := range componentsDirs {
+		entries, err := os.ReadDir(componentsDir)
+		if err != nil {
+			t.Logf("Could not read %s: %v", componentsDir, err)
+			continue
+		}
+
+		var report []string
+		var executables []string
+		for _, entry := range entries {
+			if entry.IsDir() {
+				continue
+			}
+			name := entry.Name()
+			path := filepath.Join(componentsDir, name)
+			info, err := entry.Info()
+			if err != nil {
+				report = append(report, fmt.Sprintf("%s: %v", name, err))
+				continue
+			}
+			hash, err := hashFile(path)
+			if err != nil {
+				report = append(report, fmt.Sprintf("%s: size %d, could not hash: %v", name, info.Size(), err))
+				continue
+			}
+			comparison := "not in the package"
+			if want, ok := packageHashes[name]; ok {
+				comparison = "SAME as in the package"
+				if want != hash {
+					comparison = "DIFFERENT from the package (" + want[:16] + ")"
+				}
+			}
+			report = append(report, fmt.Sprintf("%s: size %d, sha256 %s, %s", name, info.Size(), hash[:16], comparison))
+			if strings.EqualFold(filepath.Ext(name), ".exe") {
+				executables = append(executables, path)
+			}
+		}
+		t.Logf("Files in %s:\n%s", componentsDir, strings.Join(report, "\n"))
+
+		if runtime.GOOS == "windows" {
+			for _, executable := range executables {
+				t.Logf("Signature of %s: %s", executable, authenticodeStatus(ctx, executable))
+			}
+		}
+	}
+}
+
+// authenticodeStatus returns the status of the Authenticode signature of a file on Windows.
+func authenticodeStatus(ctx context.Context, path string) string {
+	script := fmt.Sprintf(`$s = Get-AuthenticodeSignature -LiteralPath '%s'; "$($s.Status) | $($s.StatusMessage) | $($s.SignerCertificate.Subject)"`, path)
+	command := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
+	output, err := command.CombinedOutput()
+	if err != nil {
+		return fmt.Sprintf("could not get it: %v: %s", err, strings.TrimSpace(string(output)))
+	}
+	return strings.TrimSpace(string(output))
+}
+
+func hashFile(path string) (string, error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer file.Close()
+	return hashReader(file)
+}
+
+func hashReader(r io.Reader) (string, error) {
+	hash := sha256.New()
+	if _, err := io.Copy(hash, r); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(hash.Sum(nil)), nil
+}
+
+// hashPackageComponentFiles returns the hash of the files in the components directory of an Elastic
+// Agent package, a zip or a tar.gz archive, by the name of the file in the directory.
+func hashPackageComponentFiles(packagePath string) (map[string]string, error) {
+	const componentsDir = "/components/"
+	hashes := map[string]string{}
+
+	// add records a file of the archive if it is directly in a components directory.
+	add := func(name string, open func() (io.Reader, error)) error {
+		name = filepath.ToSlash(name)
+		index := strings.LastIndex(name, componentsDir)
+		if index < 0 {
+			return nil
+		}
+		fileName := name[index+len(componentsDir):]
+		if fileName == "" || strings.Contains(fileName, "/") {
+			return nil
+		}
+		reader, err := open()
+		if err != nil {
+			return err
+		}
+		hash, err := hashReader(reader)
+		if err != nil {
+			return err
+		}
+		hashes[fileName] = hash
+		return nil
+	}
+
+	if strings.HasSuffix(packagePath, ".zip") {
+		archive, err := zip.OpenReader(packagePath)
+		if err != nil {
+			return nil, err
+		}
+		defer archive.Close()
+		for _, file := range archive.File {
+			if file.FileInfo().IsDir() {
+				continue
+			}
+			if err := add(file.Name, func() (io.Reader, error) { return file.Open() }); err != nil {
+				return nil, err
+			}
+		}
+		return hashes, nil
+	}
+
+	file, err := os.Open(packagePath)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	gz, err := gzip.NewReader(file)
+	if err != nil {
+		return nil, err
+	}
+	defer gz.Close()
+	reader := tar.NewReader(gz)
+	for {
+		header, err := reader.Next()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return nil, err
+		}
+		if header.Typeflag != tar.TypeReg {
+			continue
+		}
+		if err := add(header.Name, func() (io.Reader, error) { return reader, nil }); err != nil {
+			return nil, err
+		}
+	}
+	return hashes, nil
 }
 
 // logSecurityComponentProblems logs the lines of the agent and collector logs of an installation that
