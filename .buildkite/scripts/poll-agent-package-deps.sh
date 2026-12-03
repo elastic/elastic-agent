@@ -175,7 +175,7 @@ for WORKFLOW in "${WORKFLOWS[@]}"; do
 
   echo "--- :compression: Merging ${WORKFLOW} dependency manifests"
 
-  MERGED_MANIFEST_FILE=$(mktemp --suffix=.json)
+  MERGED_MANIFEST_FILE=$(mktemp /tmp/merged-manifest-XXXXXX.json)
   # shellcheck disable=SC2064
   trap "rm -f '${MERGED_MANIFEST_FILE}'" EXIT
 
