@@ -26,7 +26,9 @@ chmod -R a+r build/distributions/
 
 echo "--- :package: Staging artifacts"
 mkdir -p artifacts/
-cp -r build/distributions/. artifacts/
+mv build/distributions/* artifacts/ 2>/dev/null || true
+# move reports/ subdirectory if present
+[ -d build/distributions/reports ] && mv build/distributions/reports artifacts/ || true
 
 echo "Staged artifacts:"
 find artifacts/ -type f | sort
