@@ -490,13 +490,6 @@ func testUpgradeFleetManagedElasticAgent(
 	err = upgradetest.WaitHealthyAndVersion(ctx, startFixture, endVersionInfo.Binary, 2*time.Minute, 10*time.Second, t)
 	require.NoError(t, err)
 
-<<<<<<< HEAD
-	t.Log("Waiting for enrolled Agent status to be online...")
-	require.Eventually(t, check.FleetAgentStatus(ctx, t, kibClient, agentID, "online"), 10*time.Minute, 15*time.Second, "Agent status is not online")
-
-	// wait for version
-	require.Eventually(t, func() bool {
-=======
 	t.Log("Waiting for upgraded Agent status to be online...")
 	_, err = backoff.Retry(ctx, func() (any, error) {
 		checkSuccessful := check.FleetAgentStatus(ctx, t, kibClient, agentID, "online")()
@@ -512,7 +505,6 @@ func testUpgradeFleetManagedElasticAgent(
 
 	// wait for version
 	_, err = backoff.Retry(ctx, func() (string, error) {
->>>>>>> 3d7516b (Account for Fleet upgrade completion in Agent integration tests (#18374))
 		t.Log("Getting Agent version...")
 		newVersion, err := fleettools.GetAgentVersion(ctx, kibClient, agentID)
 		if err != nil {
