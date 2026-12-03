@@ -139,7 +139,7 @@ service:
 
 ### Send tail-sampled data to Managed OTLP through a Gateway Collector [send-tail-sampled-data]
 
-Use this configuration to run tail-based sampling in your own environment and send the results to the [{{motlp}}](docs-content://reference/managed-inputs/managed-otlp-endpoint.md). Run it on a self-managed {{agent}} in [Gateway mode](../modes.md#edot-collector-as-gateway). OpenTelemetry SDKs and upstream Collectors send telemetry to the Gateway, which generates {{product.apm}} metrics, applies tail-based sampling, and exports the results to the {{motlp}}.
+Use this configuration to run tail-based sampling in your own environment and send the results to the [{{motlp}}](docs-content://reference/managed-inputs/managed-otlp-endpoint.md). Run it on a self-managed {{agent}} deployed as a [gateway](../modes.md#edot-collector-as-gateway). OpenTelemetry SDKs and upstream Collectors send telemetry to the Gateway, which generates {{product.apm}} metrics, applies tail-based sampling, and exports the results to the {{motlp}}.
 
 To use this configuration, you need your {{motlp}} URL and an API key. The {{motlp}} is available on {{serverless-full}} and {{ech}}, but not on self-managed, {{ece}}, or {{eck}} deployments. If you send data directly to {{es}}, use the [two-step trace pipeline](#create-a-two-step-trace-pipeline) instead.
 
