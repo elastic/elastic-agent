@@ -32,10 +32,20 @@ import (
 	"github.com/elastic/elastic-agent/internal/pkg/core/authority"
 	"github.com/elastic/elastic-agent/pkg/component"
 	"github.com/elastic/elastic-agent/pkg/component/runtime"
+	v2client "github.com/elastic/elastic-agent/pkg/control/v2/client"
 	"github.com/elastic/elastic-agent/pkg/core/logger"
 	"github.com/elastic/elastic-agent/pkg/core/logger/loggertest"
 	"github.com/elastic/elastic-agent/pkg/ipc"
+	"github.com/elastic/elastic-agent/pkg/utils"
 )
+
+// testAddress returns an address for a test server: a Unix socket in a
+// temporary directory, or a named pipe on Windows.
+func testAddress(t *testing.T) string {
+	dir := t.TempDir()
+	// a named pipe is named after the ID alone, so it must be unique
+	return utils.SocketURLWithFallback(dir, dir)
+}
 
 func controlProtocolComponent(id string, schedule string) component.Component {
 	return component.Component{
@@ -69,7 +79,7 @@ func TestServer(t *testing.T) {
 
 	// The server listens as soon as Start returns, so a receiver started after
 	// it never finds the socket missing.
-	conn, err := dial(t.Context(), address)
+	conn, err := v2client.Dialer(t.Context(), address)
 	require.NoError(t, err, "the server should be listening when Start returns")
 	require.NoError(t, conn.Close())
 
@@ -213,7 +223,7 @@ func TestApplyStatus(t *testing.T) {
 	started := status()
 	assert.Equal(t, client.UnitStateFailed, started.State, "the receiver still hasn't checked in")
 	assert.NotContains(t, started.Message, "failed to start serving")
-	conn, err := dial(t.Context(), address)
+	conn, err := v2client.Dialer(t.Context(), address)
 	require.NoError(t, err, "the server should be listening")
 	require.NoError(t, conn.Close())
 
@@ -855,7 +865,7 @@ func TestServerRestartsAfterServingFails(t *testing.T) {
 		return listeners.Load() >= 2 && s.serving
 	}, 10*time.Second, 10*time.Millisecond, "the server should start serving again")
 	require.Eventually(t, func() bool {
-		conn, err := dial(t.Context(), address)
+		conn, err := v2client.Dialer(t.Context(), address)
 		if err != nil {
 			return false
 		}
@@ -1038,7 +1048,7 @@ func TestConfigStateIdxNeverRepeats(t *testing.T) {
 func assertRejected(t *testing.T, address string, token string) {
 	conn, err := grpc.NewClient("passthrough:///unitserver",
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return dial(ctx, address) }))
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return v2client.Dialer(ctx, address) }))
 	require.NoError(t, err)
 	defer conn.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
