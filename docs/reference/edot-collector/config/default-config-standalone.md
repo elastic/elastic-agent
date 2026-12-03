@@ -327,15 +327,17 @@ The `elasticapm` processor replaces the deprecated `elastictrace` processor. If 
 
 The Gateway exports the data it receives to {{es}}.
 
-#### One exporter per destination API
+#### Export by signal
 ```{applies_to}
 edot_collector: ga 9.6+
 ```
 
-The Gateway uses one exporter per destination API:
+The Gateway uses a different exporter for metrics than for traces and logs:
 
-- Traces and logs go through the [`elasticsearch`] exporter, which writes to the {{es}} [bulk API](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-bulk).
-- Metrics, including the pre-aggregated APM metrics that the [`elasticapm` connector] produces, go through the [`OTLP/HTTP`](https://github.com/open-telemetry/opentelemetry-collector/tree/main/exporter/otlphttpexporter) exporter, which writes to the [{{es}} OTLP/HTTP endpoint](docs-content://manage-data/ingest/otlp-endpoint.md) on the `/_otlp` path.
+| Signal | Exporter | {{es}} API |
+|---|---|---|
+| Traces and logs | [`elasticsearch`] | [Bulk API](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-bulk) |
+| Metrics, including the pre-aggregated APM metrics that the [`elasticapm` connector] produces | [`OTLP/HTTP`](https://github.com/open-telemetry/opentelemetry-collector/tree/main/exporter/otlphttpexporter) | [OTLP/HTTP endpoint](docs-content://manage-data/ingest/otlp-endpoint.md) (`/_otlp`) |
 
 ```yaml
 exporters:
