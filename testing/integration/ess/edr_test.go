@@ -116,6 +116,15 @@ func TestEDRFlavorInstallAndUpgrade(t *testing.T) {
 		assert.NoError(t, fleettools.UnEnrollAgent(cleanupCtx, info.KibanaClient, agentID))
 	})
 
+	// When the test fails, log what the agent and the collector report about osquery and Elastic Defend.
+	// The diagnostics of an agent that is not healthy can't be collected, so this may be the only place
+	// where the reason for the failure of these components is available. It runs before the uninstall.
+	t.Cleanup(func() {
+		if t.Failed() {
+			logSecurityComponentProblems(t, startFixture.AgentDataDir())
+		}
+	})
+
 	t.Log("Installing the System integration with the policy Fleet generates from the package")
 	systemInputs, err := installGeneratedPackagePolicy(ctx, info.KibanaClient, "system", integration.PreinstalledPackages["system"], policyResp.ID)
 	require.NoError(t, err, "failed to install the System integration")
@@ -276,6 +285,59 @@ func verifyEDRAgent(ctx context.Context, t *testing.T, info *define.Info, fixtur
 	t.Run("osquery and auditd components run", func(t *testing.T) {
 		verifySecurityComponentsRun(ctx, t, fixture)
 	})
+}
+
+// logSecurityComponentProblems logs the lines of the agent and collector logs of an installation that
+// are about osquery or Elastic Defend and report an error or a warning, a failure or an exit status.
+// topDir is the top directory of the installation. It is a debugging aid for failed tests, nothing
+// here can fail the test.
+func logSecurityComponentProblems(t *testing.T, topDir string) {
+	t.Helper()
+
+	const (
+		maxLinesPerFile = 60
+		maxLineLength   = 900
+	)
+	pattern := filepath.Join(topDir, "data", "elastic-agent-*", "logs", "*.ndjson")
+	logFiles, err := filepath.Glob(pattern)
+	if err != nil || len(logFiles) == 0 {
+		t.Logf("No agent logs to inspect for %s (error: %v)", pattern, err)
+		return
+	}
+
+	for _, logFile := range logFiles {
+		content, err := os.ReadFile(logFile)
+		if err != nil {
+			t.Logf("Could not read %s: %v", logFile, err)
+			continue
+		}
+
+		var matches []string
+		for _, line := range strings.Split(string(content), "\n") {
+			lower := strings.ToLower(line)
+			if !strings.Contains(lower, "osquery") && !strings.Contains(lower, "endpoint") {
+				continue
+			}
+			problem := strings.Contains(lower, `"log.level":"error"`) || strings.Contains(lower, `"log.level":"warn"`) ||
+				strings.Contains(lower, "exit status") || strings.Contains(lower, "failed")
+			if !problem {
+				continue
+			}
+			if len(line) > maxLineLength {
+				line = line[:maxLineLength] + "..."
+			}
+			matches = append(matches, line)
+		}
+		if len(matches) == 0 {
+			continue
+		}
+		// The end of the log is what explains the state the test saw.
+		if len(matches) > maxLinesPerFile {
+			matches = matches[len(matches)-maxLinesPerFile:]
+		}
+		t.Logf("Osquery and endpoint problems in %s (last %d of the matching lines):\n%s",
+			filepath.Base(logFile), len(matches), strings.Join(matches, "\n"))
+	}
 }
 
 // edrSecurityPackages returns the integrations, besides System and Elastic Defend, that the EDR
