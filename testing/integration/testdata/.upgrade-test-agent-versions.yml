@@ -7,6 +7,6 @@
 testVersions:
   - 9.4.10
   - 9.3.8
+  - 8.19.27-SNAPSHOT
   - 8.19.26
-  - 8.19.26-SNAPSHOT
   - 7.17.29
