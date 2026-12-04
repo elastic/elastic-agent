@@ -31,7 +31,8 @@ type agentConfig struct {
 type LimitsConfig struct {
 	// GoMaxProcs limits the number of operating system threads that can execute user-level Go code simultaneously.
 	// Translates into the GOMAXPROCS runtime parameter for each Go process started by the agent and the agent itself.
-	// By default is set to `0` which means using all available CPUs.
+	// By default is set to `0`, which keeps the Go runtime default: the CPU count, or the cgroup CPU quota if
+	// there is one.
 	GoMaxProcs int `yaml:"go_max_procs" config:"go_max_procs" json:"go_max_procs"`
 }
 
@@ -44,8 +45,14 @@ type limits struct {
 	callbacks map[string]LimitsOnChangeCallback
 }
 
+// setRuntimeDefaultGOMAXPROCS restores the Go runtime default for GOMAXPROCS.
+// It is a variable so tests can observe that the reset path uses the runtime
+// default instead of the number of CPUs.
+var setRuntimeDefaultGOMAXPROCS = runtime.SetDefaultGOMAXPROCS
+
 // setGoMaxProcs sets the value of the GoMaxProcs limit.
-// if the value is 0, it's reset to default (count of available CPUs).
+// if the value is 0, it's reset to the Go runtime default, which follows the
+// cgroup CPU quota when there is one.
 func (f *limits) set(newLimits *LimitsConfig) {
 	if newLimits == nil {
 		return
@@ -60,7 +67,10 @@ func (f *limits) set(newLimits *LimitsConfig) {
 	// calling `runtime.GOMAXPROCS` is expensive, so we call it only when the value really changed
 	if newLimits.GoMaxProcs != oldLimits.GoMaxProcs {
 		if newLimits.GoMaxProcs == 0 {
-			_ = runtime.GOMAXPROCS(runtime.NumCPU())
+			// runtime.GOMAXPROCS(runtime.NumCPU()) would pin GOMAXPROCS to the
+			// CPUs the process may run on and stop the runtime from following
+			// the cgroup CPU quota for the rest of the process lifetime.
+			setRuntimeDefaultGOMAXPROCS()
 		} else {
 			_ = runtime.GOMAXPROCS(newLimits.GoMaxProcs)
 		}
