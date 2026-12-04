@@ -19,6 +19,7 @@ import (
 	koanfmaps "github.com/knadh/koanf/maps"
 
 	"github.com/elastic/elastic-agent-client/v7/pkg/client"
+	"github.com/elastic/elastic-agent-client/v7/pkg/proto"
 
 	"github.com/elastic/beats/v7/pkg/logp"
 
@@ -850,6 +851,7 @@ func unitToExporterConfig(unit component.Unit, outputName string, exporterType o
 
 // removeRedactionMarkers deletes the keys the coordinator adds next to secrets for diagnostics
 // redaction. Collector components reject unknown keys, so these must not reach their configs.
+// Beat receiver inputs keep them: the Beats ignore them and diagnostics need them to redact.
 func removeRedactionMarkers(v any) {
 	switch t := v.(type) {
 	case map[string]any:
@@ -911,7 +913,6 @@ func getInputsForUnit(unit component.Unit, defaultDataStreamType string, comp *c
 	inputTypePrefix, inputTypeSuffix, inputTypeHasSlash := strings.Cut(comp.InputType, "/")
 	result := make([]receiverInput, len(inputs))
 	for i, input := range inputs {
-		removeRedactionMarkers(input)
 		switch {
 		case inputTypeHasSlash && inputTypeSuffix == "metrics":
 			// metricbeat: "system/metrics" → "module: system" per https://www.elastic.co/docs/reference/beats/metricbeat/configuration-metricbeat
@@ -963,6 +964,10 @@ func getInputsForUnit(unit component.Unit, defaultDataStreamType string, comp *c
 		result = keepScheduledMonitors(result)
 	}
 
+	if comp.BeatName() == "heartbeat" {
+		result = useInputIDForMonitorsWithoutOrigin(result, unit.Config)
+	}
+
 	if comp.InputSpec != nil && comp.InputSpec.Spec.SingleReceiver && comp.InputType == "osquery" {
 		result = injectOsqueryConfig(result, unit)
 	}
@@ -988,6 +993,21 @@ func keepScheduledMonitors(inputs []receiverInput) []receiverInput {
 		return inputs
 	}
 	return scheduled
+}
+
+// useInputIDForMonitorsWithoutOrigin sets the input id as the monitor id for
+// monitors without an "origin" (created from the Fleet integration), as classic
+// heartbeat does in stdfields.UnnestStream.
+func useInputIDForMonitorsWithoutOrigin(inputs []receiverInput, cfg *proto.UnitExpectedConfig) []receiverInput {
+	inputID := cfg.GetId()
+	if inputID == "" || len(inputs) != 1 {
+		return inputs
+	}
+	if origin, _ := inputs[0].config["origin"].(string); origin != "" {
+		return inputs
+	}
+	inputs[0].config["id"] = inputID
+	return inputs
 }
 
 // stripDefaultProcessors removes per-input processor entries that exactly match
@@ -1116,7 +1136,6 @@ func injectOsqueryConfig(result []receiverInput, unit component.Unit) []receiver
 	// inputs[0] — osquerybeat wires its client to inputs[0] and live-query result rows must
 	// land in the result stream, not action.responses.
 	osqMap, _ := unit.Config.GetSource().AsMap()["osquery"].(map[string]any)
-	removeRedactionMarkers(osqMap)
 	for i, ri := range result {
 		// "osquery_manager.result" is the dataset of the stream that carries osquery
 		// scheduled query results and must receive the input-level osquery configuration.
