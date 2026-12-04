@@ -12,11 +12,9 @@
 set -euo pipefail
 
 echo "--- :compression: Downloading artifacts"
-mkdir -p build/distributions/
 
-# Download to build/distributions/ — the "build/distributions/" prefix pattern
-# is confirmed to work with a matching destination directory.
-buildkite-agent artifact download "build/distributions/" build/distributions/
+# Download preserving the full artifact path; files land at ./build/distributions/<file>.
+buildkite-agent artifact download "build/distributions/**/*" .
 
 echo "--- :package: Staged artifacts"
 find build/distributions/ -type f | sort
