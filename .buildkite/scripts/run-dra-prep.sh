@@ -13,8 +13,10 @@ set -euo pipefail
 
 echo "--- :compression: Downloading artifacts"
 
-# Download preserving the full artifact path; files land at ./build/distributions/<file>.
-buildkite-agent artifact download "build/distributions/**/*" .
+# Buildkite prefix-strips when pattern and destination share the same path:
+# "build/distributions/" -> build/distributions/ finds all files flat.
+# Using **/* only finds files in subdirectories; using artifacts/ as dest finds nothing.
+buildkite-agent artifact download "build/distributions/" build/distributions/
 
 echo "--- :package: Staged artifacts"
 find build/distributions/ -type f | sort
