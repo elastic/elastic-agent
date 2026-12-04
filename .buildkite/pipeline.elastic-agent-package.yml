@@ -193,9 +193,9 @@ steps:
     command: ".buildkite/scripts/run-dra-prep.sh"
     agents:
       image: "docker.elastic.co/release-eng/wolfi-build-essential-release-eng:latest"
-      cpu: "2"
-      memory: "4Gi"
-      ephemeralStorage: "20Gi"
+      cpu: "4"
+      memory: "8Gi"
+      ephemeralStorage: "40Gi"
     env:
       DRA_PROJECT_ID: "elastic-agent-package"
     plugins:
