@@ -8,9 +8,13 @@
 set -euo pipefail
 
 echo "--- :compression: Downloading artifacts"
-mkdir -p build/distributions/
+mkdir -p build/distributions/ build/distributions/reports/
 
-buildkite-agent artifact download "build/distributions/" build/distributions/
+# "build/distributions/*" with dest "." preserves the full artifact path so
+# files land at ./build/distributions/<file>. The trailing-slash form
+# ("build/distributions/") finds nothing in Buildkite's artifact store.
+buildkite-agent artifact download "build/distributions/*" .
+buildkite-agent artifact download "build/distributions/reports/*.csv" build/distributions/reports/ || true
 
 echo "--- :package: Staged artifacts"
 find build/distributions/ -type f | sort
