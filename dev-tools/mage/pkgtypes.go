@@ -696,28 +696,13 @@ func PackageTarGz(spec PackageSpec) error {
 	// 	spec.Files = newFiles
 	// }
 
-<<<<<<< HEAD
-	// Add files to tar (dirs before files so explicit entries take precedence).
-	for _, pkgFile := range dirsFirst(spec.Files) {
-		if pkgFile.Symlink {
-			continue
-		}
-		if err := addFileToTar(w, baseDir, pkgFile); err != nil {
-=======
-	// When building multiple package types simultaneously (e.g. PACKAGES=all),
-	// components that only support Docker may land in the shared drop path.
-	// Derive the exclusion list from the spec's component definitions so any
-	// future Docker-only component is also excluded without a code change.
-	excludedFromTar := componentFilesNotSupportingPackageType(spec.Components, pkgcommon.TarGz)
-
 	orderedFiles := dirsFirst(spec.Files)
 	entries := newArchiveEntries(baseDir, orderedFiles)
 	for _, pkgFile := range orderedFiles {
 		if pkgFile.Symlink {
 			continue
 		}
-		if err := addFileToTar(w, baseDir, pkgFile, excludedFromTar, entries); err != nil {
->>>>>>> 7471f3d (Write each tar.gz and zip package entry only once (#17916))
+		if err := addFileToTar(w, baseDir, pkgFile, entries); err != nil {
 			return fmt.Errorf("failed adding file=%+v to tar: %w", pkgFile, err)
 		}
 	}
@@ -989,28 +974,6 @@ func addFileToZip(ar *zip.Writer, baseDir string, pkgFile PackageFile, entries *
 	})
 }
 
-<<<<<<< HEAD
-// addFileToTar adds a file (or directory) to a tar archive.
-func addFileToTar(ar *tar.Writer, baseDir string, pkgFile PackageFile) error {
-	excludedFiles := []string{
-		"cloud-defend",
-		"cloud-defend.spec.yml",
-	}
-
-=======
-// componentFilesNotSupportingPackageType returns the binary names and spec
-// filenames of components whose packageTypes field does not include pkgType.
-// These files should be excluded when assembling an archive of that type.
-func componentFilesNotSupportingPackageType(components []packaging.BinarySpec, pkgType pkgcommon.PackageType) []string {
-	var excluded []string
-	for _, comp := range components {
-		if !comp.SupportsPackageType(pkgType) {
-			excluded = append(excluded, comp.BinaryName, comp.BinaryName+".spec.yml")
-		}
-	}
-	return excluded
-}
-
 // archiveEntryName returns the archive entry name for the file found at
 // relPath (relative to the mapping source) of the given mapping.
 func archiveEntryName(baseDir string, pkgFile PackageFile, relPath string) string {
@@ -1066,10 +1029,13 @@ func (e *archiveEntries) skip(name, relPath string) bool {
 }
 
 // addFileToTar adds a file (or directory) to a tar archive.
-// excludedFiles is a list of base filenames (not paths) to skip during the walk.
 // entries drops files already written or provided by an explicit mapping.
-func addFileToTar(ar *tar.Writer, baseDir string, pkgFile PackageFile, excludedFiles []string, entries *archiveEntries) error {
->>>>>>> 7471f3d (Write each tar.gz and zip package entry only once (#17916))
+func addFileToTar(ar *tar.Writer, baseDir string, pkgFile PackageFile, entries *archiveEntries) error {
+	excludedFiles := []string{
+		"cloud-defend",
+		"cloud-defend.spec.yml",
+	}
+
 	return filepath.WalkDir(pkgFile.Source, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			if pkgFile.SkipOnMissing && os.IsNotExist(err) {
