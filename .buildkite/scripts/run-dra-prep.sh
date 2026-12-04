@@ -2,19 +2,18 @@
 # Downloads built elastic-agent-package artifacts from Buildkite artifact store
 # and stages them into artifacts/ for the dra-prep plugin to upload.
 #
-# Buildkite prefix-strips when pattern and destination share the same path:
-# "build/distributions/" -> build/distributions/ finds all files flat in the dir.
-# Using **/* only finds files in subdirectories; using a different dest finds nothing.
-set -euo pipefail
-
-echo "--- :compression: Downloading artifacts"
-mkdir -p build/distributions/ build/distributions/reports/
-
 # "build/distributions/*" with dest "." preserves the full artifact path so
 # files land at ./build/distributions/<file>. The trailing-slash form
 # ("build/distributions/") finds nothing in Buildkite's artifact store.
+# Reports CSVs live one level deeper; download them separately with dest "."
+# so they land at ./build/distributions/reports/<file> (no double-prefix).
+set -euo pipefail
+
+echo "--- :compression: Downloading artifacts"
+mkdir -p build/distributions/
+
 buildkite-agent artifact download "build/distributions/*" .
-buildkite-agent artifact download "build/distributions/reports/*.csv" build/distributions/reports/ || true
+buildkite-agent artifact download "build/distributions/reports/*.csv" . || true
 
 echo "--- :package: Staged artifacts"
 find build/distributions/ -type f | sort
@@ -26,5 +25,7 @@ fi
 
 chmod -R a+r build/distributions/
 
-# The dra-prep plugin looks for artifacts/. Symlink to avoid copying ~15 GB.
-ln -sfn "$(pwd)/build/distributions" artifacts
+# Hard-link build/distributions/ into artifacts/ for the dra-prep plugin.
+# Hard links use zero extra disk space (same inode) and avoid symlink issues.
+mkdir -p artifacts/
+cp -rl build/distributions/. artifacts/
