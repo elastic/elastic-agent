@@ -429,9 +429,7 @@ func testUpgradeFleetManagedElasticAgent(
 		}
 		output, err := startFixture.Install(ctx, &installOpts)
 		t.Logf("install start agent output:\n%s", string(output))
-		if err != nil {
-			return fmt.Errorf("failed to install start agent: %w", err)
-		}
+		require.NoError(t, err, "failed to install start agent")
 	}
 
 	if upgradeOpts.CustomWatcherCfg != "" {
@@ -440,9 +438,7 @@ func testUpgradeFleetManagedElasticAgent(
 	} else {
 		err = upgradetest.ConfigureFastFleetWatcher(ctx, startFixture)
 	}
-	if err != nil {
-		return fmt.Errorf("failed to configure agent watcher: %w", err)
-	}
+	require.NoError(t, err, "failed to configure agent watcher")
 
 	t.Log("Waiting for Agent to be correct version and healthy...")
 	err = upgradetest.WaitHealthyAndVersion(ctx, startFixture, startVersionInfo.Binary, 2*time.Minute, 10*time.Second, t)
@@ -487,20 +483,11 @@ func testUpgradeFleetManagedElasticAgent(
 	require.NoError(t, err)
 
 	t.Log("Waiting for upgraded Agent status to be online...")
-	_, err = backoff.Retry(ctx, func() (any, error) {
-		checkSuccessful := check.FleetAgentStatus(ctx, t, kibClient, agentID, "online")()
-		if !checkSuccessful {
-			return checkSuccessful, fmt.Errorf("agent status is not online")
-		}
-		return checkSuccessful, nil
-	}, backoff.WithMaxElapsedTime(fleetUpgradeOnlineTimeout), backoff.WithBackOff(backoff.NewConstantBackOff(15*time.Second)))
-
-	if err != nil {
-		return fmt.Errorf("waiting for upgraded agent to be online: %w", err)
-	}
+	require.Eventually(t, check.FleetAgentStatus(ctx, t, kibClient, agentID, "online"),
+		fleetUpgradeOnlineTimeout, 15*time.Second, "agent status is not online")
 
 	// wait for version
-	_, err = backoff.Retry(ctx, func() (string, error) {
+	require.Eventually(t, func() bool {
 		t.Log("Getting Agent version...")
 		newVersion, err := fleettools.GetAgentVersion(ctx, kibClient, agentID)
 		if err != nil {
@@ -508,7 +495,7 @@ func testUpgradeFleetManagedElasticAgent(
 			return false
 		}
 		return endVersionInfo.Binary.Version == newVersion
-	}, 5*time.Minute, time.Second)
+	}, 5*time.Minute, time.Second, "agent version did not update")
 
 	t.Logf("Waiting for upgrade watcher to finish...")
 	err = upgradetest.WaitForNoWatcher(ctx, 2*time.Minute, 10*time.Second, 1*time.Minute+15*time.Second)
