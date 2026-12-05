@@ -71,7 +71,18 @@ The Gateway collectors pipelines differ between the two different deployment use
 
 ### Direct ingestion into {{es}} [direct-ingestion-into-elasticsearch]
 
-In self-managed {{stack}}, {{ece}}, and {{eck}} deployment use cases, the main purpose of the Gateway Collector is the central enrichment of data before the OpenTelemetry data is being ingested directly into {{es}} using the [`elasticsearch`] exporter.
+Use this setup if you run a self-managed {{stack}}, {{ece}}, or {{eck}} deployment, or if you need to write directly to {{es}} on {{ech}}. All telemetry from your cluster passes through the Gateway Collector, which enriches traces and generates pre-aggregated {{product.apm}} metrics before the data reaches {{es}}.
+
+{applies_to}`edot_collector: ga 9.6+` The Gateway Collector uses a different exporter for metrics than for traces and logs:
+
+| Signal | Exporter | {{es}} API |
+|---|---|---|
+| Traces and logs | [`elasticsearch`] | [Bulk API](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-bulk) |
+| Metrics, including the pre-aggregated {{product.apm}} metrics | [`OTLP/HTTP`](https://github.com/open-telemetry/opentelemetry-collector/tree/main/exporter/otlphttpexporter) | [OTLP/HTTP endpoint](docs-content://manage-data/ingest/otlp-endpoint.md) (`/_otlp`) |
+
+{applies_to}`edot_collector: ga 9.0-9.5` The Gateway Collector sends all signals through the [`elasticsearch`] exporter.
+
+For the exporter configuration and the API key privileges, refer to [Data export](/reference/edot-collector/config/default-config-standalone.md#data-export) in the standalone configuration.
 
 The Gateway Collector configuration comprises the pipelines for data enrichment of [application telemetry](/reference/edot-collector/config/default-config-standalone.md#application-and-traces-collection-pipeline) and [host metrics](/reference/edot-collector/config/default-config-standalone.md#host-metrics-collection-pipeline). For more details, refer to the linked descriptions of the corresponding standalone use cases.
 
