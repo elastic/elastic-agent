@@ -997,9 +997,12 @@ func setupManagerShutdownChannels(timeout time.Duration) (chan error, chan error
 	otelWatcher := make(chan error)
 	upgradeMarkerWatcher := make(chan error)
 
+	cpuLimitDone := make(chan struct{})
+	close(cpuLimitDone)
+
 	handlerChan := make(chan error)
 	go func() {
-		handlerErr := collectManagerErrors(timeout, varWatcher, runtime, config, otelWatcher, upgradeMarkerWatcher)
+		handlerErr := collectManagerErrors(timeout, varWatcher, runtime, config, otelWatcher, upgradeMarkerWatcher, cpuLimitDone)
 		handlerChan <- handlerErr
 	}()
 
@@ -1736,7 +1739,7 @@ func createCoordinator(t testing.TB, ctx context.Context, opts ...CoordinatorOpt
 	if acker == nil {
 		acker = &fakeActionAcker{}
 	}
-	coord := New(l, cfg, logp.DebugLevel, ai, specs, &fakeReExecManager{}, upgradeManager, rm, cfgMgr, varsMgr, caps, monitoringMgr, o.managed, otelMgr, acker, nil, nil)
+	coord := New(l, cfg, logp.DebugLevel, ai, specs, &fakeReExecManager{}, upgradeManager, rm, cfgMgr, varsMgr, caps, monitoringMgr, o.managed, otelMgr, acker, nil, nil, nil)
 	return coord, cfgMgr, varsMgr
 }
 

@@ -22,9 +22,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths/pathstest"
@@ -45,6 +47,7 @@ import (
 
 	"github.com/elastic/beats/v7/pkg/logp"
 	"github.com/elastic/elastic-agent-client/v7/pkg/client"
+	"github.com/elastic/elastic-agent/internal/pkg/agent/application/cpulimit"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/info"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/monitoring/reload"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
@@ -54,6 +57,7 @@ import (
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/upgrade/artifact"
 	upgradeErrors "github.com/elastic/elastic-agent/internal/pkg/agent/application/upgrade/artifact/download/errors"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/configuration"
+	agenterrors "github.com/elastic/elastic-agent/internal/pkg/agent/errors"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/storage"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/transpiler"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/vault"
@@ -69,6 +73,7 @@ import (
 	"github.com/elastic/elastic-agent/pkg/core/logger/loggertest"
 	"github.com/elastic/elastic-agent/pkg/features"
 	"github.com/elastic/elastic-agent/pkg/fleetapi"
+	"github.com/elastic/elastic-agent/pkg/limits"
 	"github.com/elastic/elastic-agent/pkg/upgrade/details"
 	"github.com/elastic/elastic-agent/pkg/utils/broadcaster"
 )
@@ -3598,4 +3603,911 @@ func TestUninstallSleepHelper(t *testing.T) {
 		return
 	}
 	time.Sleep(30 * time.Second)
+}
+
+type fakeCPULimitController struct {
+	set     []limits.CPULimit
+	updates chan cpulimit.Snapshot
+	// run is the body of Run. When it is nil, Run waits for ctx.
+	run func(ctx context.Context)
+	// initialized is the startup readiness signal.
+	initialized       chan struct{}
+	initializedClosed bool
+	// keepInitializedOpen makes Set leave initialized open also when the cap is off.
+	keepInitializedOpen bool
+}
+
+func (f *fakeCPULimitController) Initialized() <-chan struct{} {
+	return f.initialized
+}
+
+func (f *fakeCPULimitController) closeInitialized() {
+	if f.initialized != nil && !f.initializedClosed {
+		f.initializedClosed = true
+		close(f.initialized)
+	}
+}
+
+func (f *fakeCPULimitController) Run(ctx context.Context) {
+	if f.run != nil {
+		f.run(ctx)
+		return
+	}
+	<-ctx.Done()
+}
+
+func (f *fakeCPULimitController) Set(l limits.CPULimit) {
+	f.set = append(f.set, l)
+	if !l.Enabled() && !f.keepInitializedOpen {
+		f.closeInitialized()
+	}
+}
+
+// Snapshot is the disabled state.
+func (f *fakeCPULimitController) Snapshot() cpulimit.Snapshot {
+	return cpulimit.Snapshot{State: cpulimit.StateDisabled}
+}
+
+func (f *fakeCPULimitController) Updates() <-chan cpulimit.Snapshot {
+	return f.updates
+}
+
+func cpuLimitPercent(t *testing.T, percent int) limits.CPULimit {
+	var l limits.CPULimit
+	require.NoError(t, l.Unpack(int64(percent)))
+	return l
+}
+
+type failingReloader struct{}
+
+func (failingReloader) Reload(*config.Config) error {
+	return errors.New("reload failed")
+}
+
+// runController runs controller until the test ends.
+func runController(t *testing.T, controller CPULimitController) {
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		controller.Run(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+}
+
+// TestCoordinatorSetsCPULimitForAcceptedConfig checks that each accepted policy sets its CPU limit and a vars update does not.
+func TestCoordinatorSetsCPULimitForAcceptedConfig(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cpuLimit := &fakeCPULimitController{}
+		g := newCPULimitHarness(t, cpuLimit)
+		ctx := t.Context()
+
+		require.NoError(t, g.coord.processConfig(ctx, config.MustNewConfigFrom("agent.limits.cpu: 50")))
+		require.NoError(t, g.coord.processConfig(ctx, config.MustNewConfigFrom("agent.limits.cpu: 50")))
+		g.coord.processVars(ctx, emptyVars(t))
+		require.NoError(t, g.coord.processConfig(ctx, config.MustNewConfigFrom("")))
+		assert.Equal(t, []limits.CPULimit{cpuLimitPercent(t, 50), cpuLimitPercent(t, 50), {}}, cpuLimit.set)
+	})
+}
+
+// TestCoordinatorSetsCPULimitBeforeObservingVars checks that a policy cancelled while its variables are observed has
+// already requested its CPU limit.
+func TestCoordinatorSetsCPULimitBeforeObservingVars(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		cpuLimit := &fakeCPULimitController{}
+		g := newCPULimitHarness(t, cpuLimit)
+		g.coord.varsMgr = cancelledVarsManager{fakeVarsManager: &fakeVarsManager{}}
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+
+		require.ErrorIs(t, g.coord.processConfig(ctx, config.MustNewConfigFrom("agent.limits.cpu: 50")), context.Canceled)
+		assert.Equal(t, []limits.CPULimit{cpuLimitPercent(t, 50)}, cpuLimit.set)
+	})
+}
+
+// cancelledVarsManager is a vars manager whose Observe returns the context error.
+type cancelledVarsManager struct {
+	*fakeVarsManager
+}
+
+func (cancelledVarsManager) Observe(ctx context.Context, _ []string) ([]*transpiler.Vars, error) {
+	return nil, ctx.Err()
+}
+
+// TestCoordinatorDoesNotSetCPULimitForConfigRejectedBeforeAST checks that a policy rejected before its AST is set does not set its CPU limit.
+func TestCoordinatorDoesNotSetCPULimitForConfigRejectedBeforeAST(t *testing.T) {
+	tt := []struct {
+		name     string
+		cfg      string
+		reloader configReloader
+	}{
+		{name: "invalid CPU limit", cfg: "agent.limits.cpu: 101"},
+		{name: "failed reload after the limits are parsed", cfg: "agent.limits.cpu: 50", reloader: failingReloader{}},
+	}
+
+	for _, tc := range tt {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				cpuLimit := &fakeCPULimitController{}
+				g := newCPULimitHarness(t, cpuLimit)
+				g.coord.monitoringServerReloader = tc.reloader
+
+				require.Error(t, g.coord.processConfig(t.Context(), config.MustNewConfigFrom(tc.cfg)))
+				assert.Error(t, g.coord.configErr)
+				assert.Empty(t, cpuLimit.set)
+			})
+		})
+	}
+}
+
+// TestCoordinatorReportsCPULimitState checks that the state holds the controller snapshot from the start and after each update.
+func TestCoordinatorReportsCPULimitState(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := newCPULimitHarness(t, nil)
+		assert.Nil(t, g.coord.State().CPULimit)
+
+		cpuLimit := &fakeCPULimitController{updates: make(chan cpulimit.Snapshot, 1)}
+		g = newCPULimitHarness(t, cpuLimit)
+		require.NotNil(t, g.coord.State().CPULimit)
+		assert.Equal(t, cpulimit.Snapshot{State: cpulimit.StateDisabled}, *g.coord.State().CPULimit)
+
+		unsupported := cpulimit.Snapshot{State: cpulimit.StateUnsupported, Configured: cpuLimitPercent(t, 50), Reason: "not supported"}
+		cpuLimit.updates <- unsupported
+		g.coord.runLoopIteration(t.Context())
+		synctest.Wait()
+		require.NotNil(t, g.coord.State().CPULimit)
+		assert.Equal(t, unsupported, *g.coord.State().CPULimit)
+	})
+}
+
+// newCoordinatorWithCPULimit returns a coordinator with only a CPU limit controller.
+func newCoordinatorWithCPULimit(t *testing.T, cpuLimit CPULimitController) *Coordinator {
+	log, _ := loggertest.New("")
+	coord := New(log, configuration.DefaultConfiguration(), logp.InfoLevel, &info.AgentInfo{}, pkgcomponent.RuntimeSpecs{},
+		nil, nil, nil, nil, nil, nil, nil, false, nil, nil, nil, nil, cpuLimit)
+	t.Cleanup(coord.componentPIDTicker.Stop)
+	return coord
+}
+
+// TestCoordinatorRunsCPULimitController checks that Run runs the controller and waits for it to stop.
+func TestCoordinatorRunsCPULimitController(t *testing.T) {
+	tt := []struct {
+		name string
+		// early is true when the controller's Run returns before the coordinator stops.
+		early bool
+	}{
+		{name: "runs until the coordinator stops"},
+		{name: "returns early", early: true},
+	}
+
+	for _, tc := range tt {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				started := make(chan context.Context, 1)
+				release := make(chan struct{})
+				cpuLimit := &fakeCPULimitController{run: func(ctx context.Context) {
+					started <- ctx
+					if !tc.early {
+						<-ctx.Done()
+						<-release
+					}
+				}}
+				coord := newCoordinatorWithCPULimit(t, cpuLimit)
+
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				done := make(chan error, 1)
+				go func() { done <- coord.Run(ctx) }()
+
+				var runCtx context.Context
+				select {
+				case runCtx = <-started:
+				case <-time.After(time.Minute):
+					t.Fatal("the controller was not started")
+				}
+				require.NoError(t, runCtx.Err())
+				synctest.Wait()
+				require.True(t, coord.IsActive(time.Second), "the coordinator must keep running")
+
+				cancel()
+				synctest.Wait()
+				if !tc.early {
+					select {
+					case err := <-done:
+						t.Fatalf("the coordinator stopped before the controller: %v", err)
+					default:
+					}
+					close(release)
+				}
+				select {
+				case err := <-done:
+					require.ErrorIs(t, err, context.Canceled)
+				case <-time.After(time.Minute):
+					t.Fatal("the coordinator did not stop")
+				}
+			})
+		})
+	}
+}
+
+// TestCoordinatorStopsWhenCPULimitControllerHangs checks that Run waits for a stuck controller only up to the manager shutdown timeout.
+func TestCoordinatorStopsWhenCPULimitControllerHangs(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		started := make(chan struct{})
+		release := make(chan struct{})
+		defer close(release)
+		cpuLimit := &fakeCPULimitController{run: func(context.Context) {
+			close(started)
+			<-release
+		}}
+		coord := newCoordinatorWithCPULimit(t, cpuLimit)
+
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() { done <- coord.Run(ctx) }()
+		<-started
+		synctest.Wait()
+
+		cancel()
+		stoppedAt := time.Now()
+		select {
+		case err := <-done:
+			require.ErrorContains(t, err, "CPU limit controller")
+			assert.Equal(t, minManagerShutdownTimeout, time.Since(stoppedAt))
+		case <-time.After(time.Hour):
+			t.Fatal("the coordinator waited for the controller without a limit")
+		}
+	})
+}
+
+// TestCoordinatorShutdownHasOneDeadline checks that a slow controller cleanup does not add to the manager shutdown timeout.
+func TestCoordinatorShutdownHasOneDeadline(t *testing.T) {
+	tt := []struct {
+		name           string
+		model          []pkgcomponent.Component
+		managerTimeout time.Duration
+	}{
+		{name: "components with a long stop timeout", model: []pkgcomponent.Component{slowStopComponent()}, managerTimeout: runtime.ProcessStopTimeout},
+		{name: "no components", managerTimeout: minManagerShutdownTimeout},
+	}
+	for _, tc := range tt {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				cpuLimit := &fakeCPULimitController{run: func(ctx context.Context) {
+					<-ctx.Done()
+					time.Sleep(5 * time.Second)
+				}}
+				coord := newCoordinatorWithCPULimit(t, cpuLimit)
+				coord.componentModel = tc.model
+				configMgr := &unresponsiveConfigManager{fakeConfigManager: newFakeConfigManager(), release: make(chan struct{})}
+				defer close(configMgr.release)
+				coord.configMgr = configMgr
+
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				done := make(chan error, 1)
+				go func() { done <- coord.Run(ctx) }()
+				synctest.Wait()
+
+				cancel()
+				stoppedAt := time.Now()
+				select {
+				case err := <-done:
+					require.ErrorContains(t, err, "config manager")
+					assert.Equal(t, tc.managerTimeout, time.Since(stoppedAt))
+				case <-time.After(time.Hour):
+					t.Fatal("the coordinator did not stop")
+				}
+			})
+		})
+	}
+}
+
+// unresponsiveConfigManager is a config manager whose Run returns only when release is closed.
+type unresponsiveConfigManager struct {
+	*fakeConfigManager
+	release chan struct{}
+}
+
+func (m *unresponsiveConfigManager) Run(context.Context) error {
+	<-m.release
+	return nil
+}
+
+// slowStopComponent returns a command component whose stop timeout gives the longest manager shutdown timeout.
+func slowStopComponent() pkgcomponent.Component {
+	return pkgcomponent.Component{InputSpec: &pkgcomponent.InputRuntimeSpec{Spec: pkgcomponent.InputSpec{
+		Command: &pkgcomponent.CommandSpec{Timeouts: pkgcomponent.CommandTimeoutSpec{Stop: runtime.ProcessStopTimeout}},
+	}}}
+}
+
+// cpuQuotaBackend is a cpulimit.Backend that keeps the quota in memory. Only Remove can fail, with removeErr.
+type cpuQuotaBackend struct {
+	mu        sync.Mutex
+	quota     cpulimit.Quota
+	removeErr error
+}
+
+func (b *cpuQuotaBackend) setRemoveErr(err error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.removeErr = err
+}
+
+func (b *cpuQuotaBackend) LogicalCPUs(context.Context) (int, error) {
+	return 4, nil
+}
+
+func (b *cpuQuotaBackend) Inspect(context.Context) (cpulimit.Inspection, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return cpulimit.Inspection{Active: b.quota, Effective: b.quota}, nil
+}
+
+func (b *cpuQuotaBackend) Apply(_ context.Context, cpus float64) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.quota = cpulimit.Quota{Kind: cpulimit.QuotaSet, CPUs: cpus}
+	return nil
+}
+
+func (b *cpuQuotaBackend) Remove(context.Context) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.removeErr != nil {
+		return b.removeErr
+	}
+	b.quota = cpulimit.Quota{Kind: cpulimit.QuotaNone}
+	return nil
+}
+
+// cpuLimitHarness is a Coordinator with a CPU limit controller and specs for a command input (filestream in filebeat),
+// Fleet Server and a service input (endpoint). All specs support the elasticsearch output.
+type cpuLimitHarness struct {
+	coord *Coordinator
+	// cpuLimit is the controller when it is a fake, and nil otherwise.
+	cpuLimit *fakeCPULimitController
+	// models holds the sorted component IDs of each model the runtime manager received.
+	models [][]string
+	// signed holds the signed policy metadata of each model the runtime manager received.
+	signed []*pkgcomponent.Signed
+	// otelUpdates holds each update the OTel manager received.
+	otelUpdates []gateOTelUpdate
+}
+
+type gateOTelUpdate struct {
+	cfg *confmap.Conf
+	// componentIDs are the sorted IDs of the components in the update.
+	componentIDs []string
+}
+
+// gateRuntimeManager is a runtime manager that passes each model to update.
+type gateRuntimeManager struct {
+	*fakeRuntimeManager
+	update func(pkgcomponent.Model)
+}
+
+func (m *gateRuntimeManager) Update(model pkgcomponent.Model) {
+	m.update(model)
+}
+
+const (
+	gateLogsID     = "filestream-default"
+	gateLogsOther  = "filestream-other"
+	gateFleetID    = "fleet-server-default"
+	gateEndpointID = "endpoint"
+)
+
+// newCPULimitHarness must be called inside a synctest bubble. cpuLimit may be nil.
+func newCPULimitHarness(t *testing.T, cpuLimit CPULimitController) *cpuLimitHarness {
+	pathstest.SetTop(t, t.TempDir())
+	platforms := []string{"linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64", "windows/amd64", "windows/arm64",
+		"container/amd64", "container/arm64"}
+	outputs := []string{"elasticsearch"}
+	command := func(inputType, binaryName string) pkgcomponent.InputRuntimeSpec {
+		return pkgcomponent.InputRuntimeSpec{InputType: inputType, BinaryName: binaryName, Spec: pkgcomponent.InputSpec{
+			Name: inputType, Platforms: platforms, Outputs: outputs, Command: &pkgcomponent.CommandSpec{},
+		}}
+	}
+	endpoint := pkgcomponent.InputRuntimeSpec{InputType: "endpoint", BinaryName: "endpoint-security", Spec: pkgcomponent.InputSpec{
+		Name: "endpoint", Platforms: platforms, Outputs: outputs, Service: &pkgcomponent.ServiceSpec{},
+	}}
+	platform, err := pkgcomponent.LoadPlatformDetail()
+	require.NoError(t, err)
+	specs, err := pkgcomponent.NewRuntimeSpecs(platform, []pkgcomponent.InputRuntimeSpec{
+		command("filestream", "filebeat"), command("fleet-server", "fleet-server"), endpoint,
+	})
+	require.NoError(t, err)
+
+	g := &cpuLimitHarness{}
+	g.cpuLimit, _ = cpuLimit.(*fakeCPULimitController)
+	runtimeMgr := &gateRuntimeManager{fakeRuntimeManager: &fakeRuntimeManager{}, update: func(model pkgcomponent.Model) {
+		ids := []string{}
+		for _, comp := range model.Components {
+			assert.NoError(t, comp.Err, "the runtime manager received an invalid component %s", comp.ID)
+			ids = append(ids, comp.ID)
+		}
+		slices.Sort(ids)
+		g.models = append(g.models, ids)
+		g.signed = append(g.signed, model.Signed)
+	}}
+	otelMgr := &fakeOTelManager{
+		updateCollectorCallback: func(cfg *confmap.Conf) error {
+			g.otelUpdates = append(g.otelUpdates, gateOTelUpdate{cfg: cfg, componentIDs: []string{}})
+			return nil
+		},
+		// Component IDs for the same OTel update.
+		updateComponentCallback: func(comps []pkgcomponent.Component) error {
+			last := &g.otelUpdates[len(g.otelUpdates)-1]
+			for _, comp := range comps {
+				assert.NoError(t, comp.Err, "the OTel manager received an invalid component %s", comp.ID)
+				last.componentIDs = append(last.componentIDs, comp.ID)
+			}
+			slices.Sort(last.componentIDs)
+			return nil
+		},
+	}
+	log, _ := loggertest.New("")
+	g.coord = New(log, configuration.DefaultConfiguration(), logp.InfoLevel, &info.AgentInfo{}, specs,
+		nil, nil, runtimeMgr, nil, nil, nil, nil, false, otelMgr, nil, nil, nil, cpuLimit)
+	// The tests sleep for minutes of fake time, and a PID tick must not take the place of the event under test.
+	g.coord.componentPIDTicker.Reset(24 * time.Hour)
+	g.coord.state.CoordinatorState = agentclient.Healthy
+	g.coord.state.CoordinatorMessage = "Running"
+	g.coord.vars = emptyVars(t)
+	g.coord.secretMarkerFunc = testSecretMarkerFunc
+	t.Cleanup(func() {
+		g.coord.componentPIDTicker.Stop()
+		close(g.coord.stateBroadcaster.InputChan)
+	})
+	return g
+}
+
+// gateSigned is the signed metadata of gatePolicy.
+var gateSigned = &pkgcomponent.Signed{Data: "eyJpZCI6ImdhdGUifQ==", Signature: "c2lnbmF0dXJl"}
+
+// gatePolicy returns a signed policy with the given CPU limit and the given output for the filestream input, which runs
+// in the process runtime. An empty cpu leaves out the agent.limits section.
+func gatePolicy(cpu string, logsOutput string) string {
+	cpuLine := ""
+	if cpu != "" {
+		cpuLine = "agent.limits.cpu: " + cpu
+	}
+	return fmt.Sprintf(`
+%s
+signed:
+  data: %s
+  signature: %s
+outputs:
+  default:
+    type: elasticsearch
+    hosts: [localhost:9200]
+  other:
+    type: elasticsearch
+    hosts: [localhost:9200]
+inputs:
+  - id: logs
+    type: filestream
+    use_output: %s
+    _runtime_experimental: process
+  - id: fleet
+    type: fleet-server
+    use_output: default
+  - id: defend
+    type: endpoint
+    use_output: default
+`, cpuLine, gateSigned.Data, gateSigned.Signature, logsOutput)
+}
+
+// apply processes gatePolicy(cpu, logsOutput).
+func (g *cpuLimitHarness) apply(t *testing.T, cpu string, logsOutput string) {
+	require.NoError(t, g.coord.processConfig(t.Context(), config.MustNewConfigFrom(gatePolicy(cpu, logsOutput))))
+}
+
+func (g *cpuLimitHarness) lastModel(t *testing.T) []string {
+	require.NotEmpty(t, g.models, "the runtime manager received no model")
+	return g.models[len(g.models)-1]
+}
+
+func (g *cpuLimitHarness) health() (agentclient.State, string) {
+	s := g.coord.generateReportableState()
+	return s.State, s.Message
+}
+
+var (
+	gateExempt = []string{gateEndpointID, gateFleetID}
+	gateFull   = []string{gateEndpointID, gateLogsID, gateFleetID}
+)
+
+const gateWaitingMessage = "Waiting for the CPU limit to be enforced before starting components"
+
+// TestCPULimitGateHoldsComponentsUntilInitialized checks that only exempt components start until Initialized closes, also without a cap.
+func TestCPULimitGateHoldsComponentsUntilInitialized(t *testing.T) {
+	for name, cpu := range map[string]string{"cap": "50", "no cap": ""} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				g := newCPULimitHarness(t, &fakeCPULimitController{initialized: make(chan struct{}), keepInitializedOpen: true})
+
+				g.apply(t, cpu, "default")
+				assert.Equal(t, [][]string{gateExempt}, g.models)
+				assert.Equal(t, []*pkgcomponent.Signed{gateSigned}, g.signed, "the held model keeps the signed metadata")
+				state, msg := g.health()
+				assert.Equal(t, agentclient.Starting, state)
+				assert.Equal(t, gateWaitingMessage, msg)
+
+				g.cpuLimit.closeInitialized()
+				g.coord.runLoopIteration(t.Context())
+				assert.Equal(t, [][]string{gateExempt, gateFull}, g.models)
+				assert.Equal(t, []*pkgcomponent.Signed{gateSigned, gateSigned}, g.signed,
+					"the released model keeps the signed metadata")
+				state, _ = g.health()
+				assert.Equal(t, agentclient.Healthy, state)
+
+				g.apply(t, "50", "other")
+				assert.Equal(t, [][]string{gateExempt, gateFull, {gateEndpointID, gateLogsOther, gateFleetID}}, g.models,
+					"a policy change after the release is not held")
+			})
+		})
+	}
+}
+
+// TestCPULimitGateReleasesWhenCapTurnedOff checks that a policy without a cap releases held components at once.
+func TestCPULimitGateReleasesWhenCapTurnedOff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := newCPULimitHarness(t, &fakeCPULimitController{initialized: make(chan struct{})})
+
+		g.apply(t, "50", "default")
+		require.Equal(t, gateExempt, g.lastModel(t))
+
+		g.apply(t, "", "default")
+		assert.Equal(t, gateFull, g.lastModel(t))
+		state, _ := g.health()
+		assert.Equal(t, agentclient.Healthy, state)
+	})
+}
+
+// TestCPULimitGateDoesNotHold checks that nothing is held when Initialized closes before the first model, or there is
+// no controller.
+func TestCPULimitGateDoesNotHold(t *testing.T) {
+	tt := []struct {
+		name     string
+		cpuLimit func() CPULimitController
+		cpu      string
+	}{
+		{name: "no cap in the policy", cpu: "", cpuLimit: func() CPULimitController {
+			return &fakeCPULimitController{initialized: make(chan struct{})}
+		}},
+		{name: "no controller", cpu: "50", cpuLimit: func() CPULimitController { return nil }},
+		{name: "initialized before the first policy", cpu: "50", cpuLimit: func() CPULimitController {
+			f := &fakeCPULimitController{initialized: make(chan struct{})}
+			f.closeInitialized()
+			return f
+		}},
+	}
+	for _, tc := range tt {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				g := newCPULimitHarness(t, tc.cpuLimit())
+
+				g.apply(t, tc.cpu, "default")
+				assert.Equal(t, [][]string{gateFull}, g.models)
+				assert.Nil(t, g.coord.startGate.timerC())
+				state, _ := g.health()
+				assert.Equal(t, agentclient.Healthy, state)
+			})
+		})
+	}
+}
+
+// TestCPULimitGatePolicyFailingAfterAST checks that a policy that fails after its AST is set still sets its CPU limit.
+func TestCPULimitGatePolicyFailingAfterAST(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := newCPULimitHarness(t, &fakeCPULimitController{initialized: make(chan struct{})})
+
+		failing := config.MustNewConfigFrom(gatePolicy("", "default") + "agent.protection.signing_key: \"not base64\"\n")
+		require.Error(t, g.coord.processConfig(t.Context(), failing))
+		assert.Equal(t, []limits.CPULimit{{}}, g.cpuLimit.set)
+
+		g.coord.processVars(t.Context(), emptyVars(t))
+		assert.Equal(t, [][]string{gateFull}, g.models)
+
+		g.apply(t, "50", "default")
+		assert.Equal(t, gateFull, g.lastModel(t), "a cap requested after the components started does not hold them")
+		state, _ := g.health()
+		assert.Equal(t, agentclient.Healthy, state)
+	})
+}
+
+// TestCPULimitGateUnsupportedHost checks that the real controller with the unsupported backend releases components.
+func TestCPULimitGateUnsupportedHost(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		log, _ := loggertest.New("")
+		controller := cpulimit.NewController(log, cpulimit.NewUnsupportedBackend())
+		g := newCPULimitHarness(t, controller)
+
+		g.apply(t, "50", "default")
+		assert.Equal(t, [][]string{gateExempt}, g.models)
+		runController(t, controller)
+
+		// One iteration reads the new state, the other the release.
+		synctest.Wait()
+		g.coord.runLoopIteration(t.Context())
+		g.coord.runLoopIteration(t.Context())
+		assert.Equal(t, gateFull, g.lastModel(t))
+		reported := g.coord.generateReportableState()
+		require.NotNil(t, reported.CPULimit)
+		assert.Equal(t, cpulimit.StateUnsupported, reported.CPULimit.State)
+		assert.Equal(t, agentclient.Healthy, reported.State)
+	})
+}
+
+// TestCPULimitGateFailedRemoval checks that a failed removal of the agent quota degrades the agent but never holds components.
+func TestCPULimitGateFailedRemoval(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		log, _ := loggertest.New("")
+		backend := &cpuQuotaBackend{quota: cpulimit.Quota{Kind: cpulimit.QuotaNone}}
+		controller := cpulimit.NewController(log, backend)
+		g := newCPULimitHarness(t, controller)
+		runController(t, controller)
+
+		g.apply(t, "50", "default")
+		// One iteration reads the new state, the other the release.
+		synctest.Wait()
+		g.coord.runLoopIteration(t.Context())
+		g.coord.runLoopIteration(t.Context())
+		require.Equal(t, gateFull, g.lastModel(t))
+		modelsBefore := len(g.models)
+
+		backend.setRemoveErr(errors.New("remove failed"))
+		g.apply(t, "", "default")
+		synctest.Wait()
+		g.coord.runLoopIteration(t.Context())
+
+		require.Greater(t, len(g.models), modelsBefore)
+		for _, model := range g.models[modelsBefore:] {
+			assert.Equal(t, gateFull, model, "the removal never holds components")
+		}
+		assert.Nil(t, g.coord.startGate.timerC())
+		reported := g.coord.generateReportableState()
+		require.NotNil(t, reported.CPULimit)
+		assert.Equal(t, cpulimit.StateDegraded, reported.CPULimit.State)
+		assert.Equal(t, agentclient.Degraded, reported.State)
+		assert.Equal(t, removalFailedMessage, reported.Message)
+	})
+}
+
+// TestCPULimitGateTimeout checks that components held for too long make the agent FAILED until they are released.
+func TestCPULimitGateTimeout(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := newCPULimitHarness(t, &fakeCPULimitController{initialized: make(chan struct{})})
+		g.apply(t, "50", "default")
+		heldAt := time.Now()
+
+		time.Sleep(cpuLimitStartTimeout - time.Second)
+		g.apply(t, "50", "other")
+		g.coord.refreshState()
+
+		g.coord.runLoopIteration(t.Context())
+		synctest.Wait()
+		assert.Equal(t, cpuLimitStartTimeout, time.Since(heldAt), "the timeout counts from the first hold")
+		state := g.coord.State()
+		assert.Equal(t, agentclient.Failed, state.State)
+		assert.Equal(t, startTimedOutMessage, state.Message)
+		assert.Equal(t, [][]string{gateExempt, gateExempt}, g.models)
+
+		g.cpuLimit.closeInitialized()
+		g.coord.runLoopIteration(t.Context())
+		assert.Equal(t, []string{gateEndpointID, gateLogsOther, gateFleetID}, g.lastModel(t))
+		healthState, _ := g.health()
+		assert.Equal(t, agentclient.Healthy, healthState)
+	})
+}
+
+// TestCPULimitGateTimeoutWhileStarting checks that the timeout makes the agent FAILED while the coordinator is
+// STARTING.
+func TestCPULimitGateTimeoutWhileStarting(t *testing.T) {
+	tt := []struct {
+		name       string
+		actionsErr error
+	}{
+		{name: "no other error"},
+		{name: "recoverable actions error", actionsErr: agenterrors.NewRecoverable(errors.New("ping failed"))},
+	}
+	for _, tc := range tt {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				g := newCPULimitHarness(t, &fakeCPULimitController{initialized: make(chan struct{})})
+				g.coord.setCoordinatorState(agentclient.Starting, "Waiting for initial configuration and composable variables")
+				g.coord.setConfigManagerActionsError(tc.actionsErr)
+				g.apply(t, "50", "default")
+
+				time.Sleep(cpuLimitStartTimeout)
+				g.coord.runLoopIteration(t.Context())
+				require.Equal(t, agentclient.Starting, g.coord.state.CoordinatorState)
+				state, msg := g.health()
+				assert.Equal(t, agentclient.Failed, state)
+				assert.Equal(t, startTimedOutMessage, msg)
+			})
+		})
+	}
+}
+
+// TestCPULimitGateTimeoutWithoutHeldComponents checks that a capped policy with no component to hold still times out.
+func TestCPULimitGateTimeoutWithoutHeldComponents(t *testing.T) {
+	const outputs = `
+agent.limits.cpu: 50
+outputs:
+  default:
+    type: elasticsearch
+    hosts: [localhost:9200]
+`
+	tt := []struct {
+		name   string
+		policy string
+		model  []string
+	}{
+		{name: "no components", policy: outputs, model: []string{}},
+		{name: "only exempt components", model: gateExempt, policy: outputs + `
+inputs:
+  - id: fleet
+    type: fleet-server
+    use_output: default
+  - id: defend
+    type: endpoint
+    use_output: default
+`},
+	}
+	for _, tc := range tt {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				g := newCPULimitHarness(t, &fakeCPULimitController{initialized: make(chan struct{})})
+				require.NoError(t, g.coord.processConfig(t.Context(), config.MustNewConfigFrom(tc.policy)))
+				assert.Equal(t, tc.model, g.lastModel(t))
+
+				time.Sleep(cpuLimitStartTimeout)
+				g.coord.runLoopIteration(t.Context())
+				state, msg := g.health()
+				assert.Equal(t, agentclient.Failed, state)
+				assert.Equal(t, startTimedOutMessage, msg)
+			})
+		})
+	}
+}
+
+// TestCPULimitGateRunLoopWhileHeld checks that the run loop processes configuration and variables updates while
+// components are held.
+func TestCPULimitGateRunLoopWhileHeld(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := newCPULimitHarness(t, &fakeCPULimitController{initialized: make(chan struct{})})
+		configCh := make(chan ConfigChange, 1)
+		varsCh := make(chan []*transpiler.Vars, 1)
+		g.coord.managerChans.configManagerUpdate = configCh
+		g.coord.managerChans.varsManagerUpdate = varsCh
+		g.apply(t, "50", "default")
+		heldAt := time.Now()
+		require.Equal(t, [][]string{gateExempt}, g.models)
+
+		vars, err := transpiler.NewVars("", map[string]interface{}{"host": map[string]interface{}{"name": "gate"}}, nil, "")
+		require.NoError(t, err)
+		varsCh <- []*transpiler.Vars{vars}
+		g.coord.runLoopIteration(t.Context())
+		require.Equal(t, []*transpiler.Vars{vars}, g.coord.vars, "the vars update is processed while held")
+		assert.Equal(t, gateExempt, g.lastModel(t))
+
+		change := &configChange{cfg: config.MustNewConfigFrom(gatePolicy("", "other"))}
+		configCh <- change
+		g.coord.runLoopIteration(t.Context())
+		assert.True(t, change.acked)
+		assert.Equal(t, []string{gateEndpointID, gateLogsOther, gateFleetID}, g.lastModel(t))
+		assert.Zero(t, time.Since(heldAt), "the updates are processed before the timeout")
+	})
+}
+
+// TestCPULimitGateHoldsOTelConfig checks that the otel config and otel components wait for the release.
+func TestCPULimitGateHoldsOTelConfig(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := newCPULimitHarness(t, &fakeCPULimitController{initialized: make(chan struct{})})
+		policy := func(logsOutput string) *config.Config {
+			return config.MustNewConfigFrom(fmt.Sprintf(`
+agent.limits.cpu: 50
+outputs:
+  default:
+    type: elasticsearch
+    hosts: [localhost:9200]
+  other:
+    type: elasticsearch
+    hosts: [localhost:9200]
+inputs:
+  - id: logs
+    type: filestream
+    use_output: %s
+    _runtime_experimental: otel
+  - id: fleet
+    type: fleet-server
+    use_output: default
+receivers:
+  nop:
+exporters:
+  nop:
+service:
+  pipelines:
+    logs:
+      receivers: [nop]
+      exporters: [nop]
+`, logsOutput))
+		}
+		hasPipeline := func(u gateOTelUpdate) bool {
+			return u.cfg != nil && slices.Contains(u.cfg.AllKeys(), "service::pipelines::logs::receivers")
+		}
+
+		require.NoError(t, g.coord.processConfig(t.Context(), policy("default")))
+		require.NoError(t, g.coord.processConfig(t.Context(), policy("other")))
+		require.NotEmpty(t, g.otelUpdates)
+		for _, u := range g.otelUpdates {
+			assert.Nil(t, u.cfg)
+			assert.Empty(t, u.componentIDs)
+		}
+		heldEnd := len(g.otelUpdates)
+
+		g.cpuLimit.closeInitialized()
+		g.coord.runLoopIteration(t.Context())
+		require.Greater(t, len(g.otelUpdates), heldEnd)
+		for _, u := range g.otelUpdates[heldEnd:] {
+			assert.True(t, hasPipeline(u))
+			assert.Equal(t, []string{gateLogsOther}, u.componentIDs)
+		}
+		releasedEnd := len(g.otelUpdates)
+
+		require.NoError(t, g.coord.processConfig(t.Context(), policy("default")))
+		require.Greater(t, len(g.otelUpdates), releasedEnd)
+		for _, u := range g.otelUpdates[releasedEnd:] {
+			assert.True(t, hasPipeline(u), "a policy change after the release keeps the otel config")
+			assert.Equal(t, []string{gateLogsID}, u.componentIDs)
+		}
+	})
+}
+
+// TestCPULimitGateInitializedAndTimeoutAtOnce checks that a timeout releases the components when Initialized is closed too.
+func TestCPULimitGateInitializedAndTimeoutAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := newCPULimitHarness(t, &fakeCPULimitController{initialized: make(chan struct{})})
+		g.apply(t, "50", "default")
+
+		time.Sleep(cpuLimitStartTimeout)
+		g.cpuLimit.closeInitialized()
+		g.coord.handleStartTimeout(t.Context())
+		assert.Equal(t, gateFull, g.lastModel(t))
+		state, _ := g.health()
+		assert.Equal(t, agentclient.Healthy, state)
+	})
+}
+
+// TestCPULimitExempt checks which components may start before the CPU cap is in place.
+func TestCPULimitExempt(t *testing.T) {
+	command := &pkgcomponent.CommandSpec{}
+	service := &pkgcomponent.ServiceSpec{}
+	tt := []struct {
+		name   string
+		comp   pkgcomponent.Component
+		exempt bool
+	}{
+		{name: "fleet server", exempt: true, comp: pkgcomponent.Component{InputType: fleetServer,
+			InputSpec: &pkgcomponent.InputRuntimeSpec{Spec: pkgcomponent.InputSpec{Command: command}}}},
+		{name: "service", exempt: true, comp: pkgcomponent.Component{InputType: "endpoint",
+			InputSpec: &pkgcomponent.InputRuntimeSpec{Spec: pkgcomponent.InputSpec{Service: service}}}},
+		{name: "command and service", exempt: false, comp: pkgcomponent.Component{InputType: "endpoint",
+			InputSpec: &pkgcomponent.InputRuntimeSpec{Spec: pkgcomponent.InputSpec{Command: command, Service: service}}}},
+		{name: "command", exempt: false, comp: pkgcomponent.Component{InputType: "filestream",
+			InputSpec: &pkgcomponent.InputRuntimeSpec{Spec: pkgcomponent.InputSpec{Command: command}}}},
+		{name: "no input spec", exempt: false, comp: pkgcomponent.Component{InputType: "filestream"}},
+	}
+	for _, tc := range tt {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.exempt, cpuLimitExempt(tc.comp))
+		})
+	}
 }

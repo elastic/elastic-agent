@@ -15,6 +15,7 @@ import (
 	"github.com/elastic/beats/v7/pkg/logp"
 	"github.com/elastic/elastic-agent-client/v7/pkg/client"
 
+	"github.com/elastic/elastic-agent/internal/pkg/agent/application/cpulimit"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/errors"
 	pkgcomponent "github.com/elastic/elastic-agent/pkg/component"
 	"github.com/elastic/elastic-agent/pkg/component/runtime"
@@ -275,4 +276,158 @@ func TestRecoverableActionsError(t *testing.T) {
 			}
 		})
 	}
+}
+
+const (
+	capNotEnforcedMessage = "CPU limit is not enforced as requested"
+	removalFailedMessage  = "The CPU quota of the Agent could not be removed"
+	startTimedOutMessage  = "CPU limit not enforced within 5m0s"
+)
+
+// TestCPULimitHealth checks where the CPU limit state and the start gate rank among the other health rules.
+func TestCPULimitHealth(t *testing.T) {
+	capOn := cpuLimitPercent(t, 50)
+	degraded := &cpulimit.Snapshot{State: cpulimit.StateDegraded, Configured: capOn, Err: errors.New("quota mismatch")}
+	// removalFailed is a failed removal of the agent quota after the cap was turned off.
+	removalFailed := &cpulimit.Snapshot{State: cpulimit.StateDegraded, Err: errors.New("remove failed")}
+	failedComponents := []runtime.ComponentComponentState{{
+		Component: pkgcomponent.Component{ID: "comp-1"},
+		State:     runtime.ComponentState{State: client.UnitStateFailed},
+	}}
+	upgrading := &coordinatorOverrideState{state: agentclient.Upgrading, message: "Upgrading"}
+	badPolicy := errors.New("bad policy")
+	recoverable := errors.NewRecoverable(errors.New("ping failed"))
+	starting, stopped, failed := agentclient.Starting, agentclient.Stopped, agentclient.Failed
+
+	tt := []struct {
+		id       string
+		cpuLimit *cpulimit.Snapshot
+		// coordState is the coordinator state. It is Healthy when nil.
+		coordState *agentclient.State
+		override   *coordinatorOverrideState
+		configErr  error
+		actionsErr error
+		varsErr    error
+		components []runtime.ComponentComponentState
+		// held and timedOut tell whether components wait for the CPU cap and whether the wait timed out.
+		held     bool
+		timedOut bool
+		expected agentclient.State
+		// message is the exact health message. messagePart is a part of a message from another health rule.
+		message     string
+		messagePart string
+	}{
+		{id: "no controller", expected: agentclient.Healthy},
+		{id: "disabled", cpuLimit: &cpulimit.Snapshot{State: cpulimit.StateDisabled}, expected: agentclient.Healthy},
+		{id: "unsupported", cpuLimit: &cpulimit.Snapshot{State: cpulimit.StateUnsupported, Reason: "not supported"}, expected: agentclient.Healthy},
+		{id: "pending with error", cpuLimit: &cpulimit.Snapshot{State: cpulimit.StatePending, Err: errors.New("quota mismatch")}, expected: agentclient.Healthy},
+		{
+			id: "applied with lower effective quota",
+			cpuLimit: &cpulimit.Snapshot{
+				State:          cpulimit.StateApplied,
+				Configured:     capOn,
+				TargetQuota:    cpulimit.Quota{Kind: cpulimit.QuotaSet, CPUs: 2},
+				ActiveQuota:    cpulimit.Quota{Kind: cpulimit.QuotaSet, CPUs: 2},
+				EffectiveQuota: cpulimit.Quota{Kind: cpulimit.QuotaSet, CPUs: 1},
+			},
+			expected: agentclient.Healthy,
+		},
+		{id: "removal failed", cpuLimit: removalFailed, expected: agentclient.Degraded, message: removalFailedMessage},
+		{id: "degraded", cpuLimit: degraded, expected: agentclient.Degraded, message: capNotEnforcedMessage},
+		{id: "degraded with invalid policy", cpuLimit: degraded, configErr: badPolicy, expected: agentclient.Failed, messagePart: "Invalid policy"},
+		{id: "degraded with failed component", cpuLimit: degraded, components: failedComponents, expected: agentclient.Degraded, messagePart: "components/units"},
+		{id: "degraded with override state", cpuLimit: degraded, override: upgrading, expected: agentclient.Upgrading},
+		{id: "degraded with starting coordinator", cpuLimit: degraded, coordState: &starting, expected: agentclient.Starting},
+		{id: "degraded with stopped coordinator", cpuLimit: degraded, coordState: &stopped, expected: agentclient.Stopped},
+		{id: "degraded with failed coordinator", cpuLimit: degraded, coordState: &failed, expected: agentclient.Failed},
+		{id: "held", held: true, expected: agentclient.Starting, message: gateWaitingMessage},
+		{id: "held with invalid policy", held: true, configErr: badPolicy, expected: agentclient.Failed, messagePart: "Invalid policy"},
+		{id: "held with failed component", held: true, components: failedComponents, expected: agentclient.Degraded, messagePart: "components/units"},
+		{id: "held with degraded CPU limit", held: true, cpuLimit: degraded, expected: agentclient.Degraded, message: capNotEnforcedMessage},
+		{id: "held with override state", held: true, override: upgrading, expected: agentclient.Upgrading},
+		{id: "held with stopped coordinator", held: true, coordState: &stopped, expected: agentclient.Stopped},
+		{id: "held with recoverable actions error", held: true, actionsErr: recoverable, expected: agentclient.Degraded, messagePart: "Actions degraded"},
+		{id: "held after the timeout", held: true, timedOut: true, expected: agentclient.Failed, message: startTimedOutMessage},
+		{id: "held after the timeout with failed component", held: true, timedOut: true, components: failedComponents, expected: agentclient.Failed, message: startTimedOutMessage},
+		{id: "held after the timeout with invalid policy", held: true, timedOut: true, configErr: badPolicy, expected: agentclient.Failed, messagePart: "Invalid policy"},
+		{id: "held after the timeout with recoverable actions error", held: true, timedOut: true, actionsErr: recoverable, expected: agentclient.Failed, message: startTimedOutMessage},
+		{id: "held after the timeout with vars manager error", held: true, timedOut: true, varsErr: errors.New("observe failed"), expected: agentclient.Failed, messagePart: "Vars manager"},
+		{id: "held after the timeout with actions error", held: true, timedOut: true, actionsErr: errors.New("ack failed"), expected: agentclient.Failed, messagePart: "Actions failed"},
+		{id: "held after the timeout with stopped coordinator", held: true, timedOut: true, coordState: &stopped, expected: agentclient.Stopped},
+		{id: "held with starting coordinator", held: true, coordState: &starting, expected: agentclient.Starting},
+		{id: "held after the timeout with starting coordinator", held: true, timedOut: true, coordState: &starting, expected: agentclient.Failed, message: startTimedOutMessage},
+		{id: "held after the timeout with starting coordinator and recoverable actions error", held: true, timedOut: true, coordState: &starting, actionsErr: recoverable, expected: agentclient.Failed, message: startTimedOutMessage},
+		{id: "held after the timeout with starting coordinator and override state", held: true, timedOut: true, coordState: &starting, override: upgrading, expected: agentclient.Upgrading},
+	}
+
+	for _, tc := range tt {
+		t.Run(tc.id, func(t *testing.T) {
+			coordState := agentclient.Healthy
+			if tc.coordState != nil {
+				coordState = *tc.coordState
+			}
+			coord := &Coordinator{
+				state: State{
+					CoordinatorState: coordState,
+					Components:       tc.components,
+					CPULimit:         tc.cpuLimit,
+				},
+				overrideState: tc.override,
+				configErr:     tc.configErr,
+				actionsErr:    tc.actionsErr,
+				varsMgrErr:    tc.varsErr,
+				startGate:     startGate{held: tc.held, timedOut: tc.timedOut},
+			}
+
+			state := coord.generateReportableState()
+			assert.Equal(t, tc.expected, state.State)
+			if tc.message != "" {
+				assert.Equal(t, tc.message, state.Message)
+			}
+			assert.Contains(t, state.Message, tc.messagePart)
+		})
+	}
+}
+
+// TestSetCPULimitStateRefresh checks that a new CPU limit state is stored and asks for a refresh only when it changed.
+func TestSetCPULimitStateRefresh(t *testing.T) {
+	applied := cpulimit.Snapshot{State: cpulimit.StateApplied, Configured: cpuLimitPercent(t, 50), Err: fmt.Errorf("old")}
+	sameApplied := cpulimit.Snapshot{State: cpulimit.StateApplied, Configured: cpuLimitPercent(t, 50), Err: fmt.Errorf("old")}
+	degraded := cpulimit.Snapshot{State: cpulimit.StateDegraded, Configured: cpuLimitPercent(t, 50), Err: fmt.Errorf("new")}
+	lowerEffective := applied
+	lowerEffective.EffectiveQuota = cpulimit.Quota{Kind: cpulimit.QuotaSet, CPUs: 1}
+
+	tt := []struct {
+		id      string
+		old     *cpulimit.Snapshot
+		next    cpulimit.Snapshot
+		refresh bool
+	}{
+		{id: "nothing changed", old: &applied, next: sameApplied, refresh: false},
+		{id: "state changed", old: &applied, next: degraded, refresh: true},
+		{id: "only the effective quota changed", old: &applied, next: lowerEffective, refresh: true},
+		{id: "first state", old: nil, next: degraded, refresh: true},
+	}
+
+	for _, tc := range tt {
+		t.Run(tc.id, func(t *testing.T) {
+			coord := &Coordinator{state: State{CPULimit: tc.old}}
+
+			coord.setCPULimitState(tc.next)
+			assert.Equal(t, tc.refresh, coord.stateNeedsRefresh)
+			require.NotNil(t, coord.state.CPULimit)
+			assert.Equal(t, tc.next, *coord.state.CPULimit)
+		})
+	}
+}
+
+// TestReportedCPULimitStateIsACopy checks that a change to the reported CPU limit state does not reach the coordinator.
+func TestReportedCPULimitStateIsACopy(t *testing.T) {
+	coord := &Coordinator{}
+	coord.setCPULimitState(cpulimit.Snapshot{State: cpulimit.StateApplied})
+
+	reported := coord.generateReportableState()
+	require.NotNil(t, reported.CPULimit)
+	reported.CPULimit.State = cpulimit.StateDegraded
+	assert.Equal(t, cpulimit.StateApplied, coord.state.CPULimit.State)
 }
