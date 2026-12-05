@@ -42,19 +42,24 @@ jobs:
           go-version-file: .go-version
           cache: false
 
-      - name: Cache Go build outputs on release branches
-        if: github.event_name == 'push'
-        uses: actions/cache@v5
-        with: &go-build-cache
-          path: ${{ steps.go.outputs.GOCACHE }}
+      - name: Restore Go build cache
+        uses: actions/cache/restore@v6
+        with:
+          path: &go-build-cache-path ${{ steps.go.outputs.GOCACHE }}
           # macOS lint restores the root module cache using the test:unit key.
-          key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ matrix.mage_target }}-${{ hashFiles('go.sum', 'internal/edot/go.sum') }}
+          # main/9.4/9.5/9.6 share go.sum closely enough (~85-90% overlap) that this
+          # also picks up the shared cache from go-cache-merge.yml via the prefix match.
+          key: &go-build-cache-key go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ matrix.mage_target }}-${{ hashFiles('go.sum', 'internal/edot/go.sum') }}
           restore-keys: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ matrix.mage_target }}-
 
-      - name: Restore Go build cache on pull requests
-        if: github.event_name == 'pull_request'
-        uses: actions/cache/restore@v5
-        with: *go-build-cache
+      - name: Cache Go build outputs on 8.19
+        # 8.19's dependency graph has little overlap with main/9.x, so it keeps its
+        # own branch-scoped cache instead of relying on the shared merged cache.
+        if: github.event_name == 'push' && github.ref_name == '8.19'
+        uses: actions/cache/save@v6
+        with:
+          path: *go-build-cache-path
+          key: *go-build-cache-key
 
       - name: Install make
         run: |

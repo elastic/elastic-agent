@@ -1,0 +1,96 @@
+name: go-cache-merge
+
+# Builds a single Go build cache shared across main/9.6/9.5/9.4 instead of each
+# branch keeping its own multi-GB copy. Those branches' go.sum content overlaps
+# ~85-90%, so one shared cache, refreshed daily, covers nearly all of them and
+# avoids the per-branch cache eviction churn tracked in
+# https://github.com/elastic/observability-robots/issues/5374.
+#
+# 8.19 is intentionally excluded: its dependency graph has little overlap with
+# main/9.x, so merging it in would mostly add dead weight to this cache instead
+# of reducing it. It keeps its own branch-scoped cache in macos-unit-tests.yml.
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  # needed to prune yesterday's merged-cache entries after a successful save
+  actions: write
+
+jobs:
+  merge:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, xcode-27]
+    name: go-cache-merge (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          submodules: true
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v7
+        id: go
+        with:
+          go-version-file: .go-version
+          cache: false
+
+      - name: Compute cache date
+        id: date
+        run: echo "date=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore previous merged cache
+        # Seed from the last merged cache (either bucket works as a starting
+        # point, they're built from the same branches) instead of starting cold.
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ steps.go.outputs.GOCACHE }}
+          key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-test:unit-merged-${{ steps.date.outputs.date }}
+          restore-keys: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-test:unit-merged-
+
+      - name: Build each branch into the shared cache
+        run: |
+          set -eo pipefail
+          for b in main 9.6 9.5 9.4; do
+            echo "::group::build $b"
+            git fetch --depth=1 origin "$b"
+            git checkout -f FETCH_HEAD
+            git submodule update --init --recursive
+            go build ./... || echo "build failed for $b, continuing"
+            go -C internal/edot build ./... || echo "edot build failed for $b, continuing"
+            echo "::endgroup::"
+          done
+
+      - name: Save merged cache for test:unit consumers
+        if: always()
+        uses: actions/cache/save@v6
+        continue-on-error: true
+        with:
+          path: ${{ steps.go.outputs.GOCACHE }}
+          key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-test:unit-merged-${{ steps.date.outputs.date }}
+
+      - name: Save merged cache for test:unitEdot consumers
+        if: always()
+        uses: actions/cache/save@v6
+        continue-on-error: true
+        with:
+          path: ${{ steps.go.outputs.GOCACHE }}
+          key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-test:unitEdot-merged-${{ steps.date.outputs.date }}
+
+      - name: Prune older merged-cache entries
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TODAY: ${{ steps.date.outputs.date }}
+        run: |
+          set -eo pipefail
+          gh cache list --repo "${{ github.repository }}" --key "go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-" --limit 100 --json id,key \
+            | jq -r --arg today "$TODAY" '.[] | select(.key | (endswith($today) | not)) | select(.key | contains("-merged-")) | .id' \
+            | xargs -r -n1 gh cache delete --repo "${{ github.repository }}"

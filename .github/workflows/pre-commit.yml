@@ -15,4 +15,45 @@ jobs:
   pre-commit:
     runs-on: ubuntu-latest
     steps:
-      - uses: elastic/oblt-actions/pre-commit@v1
+      - uses: actions/checkout@v7
+        with:
+          clean: true
+          # Fetch all the history so pre-commit can compare changes between the target and the git commit.
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+
+      - run: python -m pip install pre-commit
+
+      # elastic/oblt-actions/pre-commit@v1 (and the pre-commit/action it wraps) save
+      # a cache on every run, PR or push, with no restore-keys fallback. With dozens
+      # of PRs open at once that means dozens of near-identical ~4MB caches instead
+      # of one shared one, so this reimplements the same steps with a push-gated
+      # save instead, until the upstream bug is fixed. See
+      # https://github.com/elastic/observability-robots/issues/5374 and
+      # https://github.com/elastic/oblt-actions/issues/1222.
+      - name: Restore pre-commit cache
+        uses: actions/cache/restore@v6
+        with:
+          path: &pre-commit-cache-path ~/.cache/pre-commit
+          key: &pre-commit-cache-key pre-commit-3|${{ env.pythonLocation }}|${{ hashFiles('.pre-commit-config.yaml') }}
+
+      - name: Run pre-commit on PRs
+        if: ${{ github.event.pull_request }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: pre-commit run --show-diff-on-failure --color=always --from-ref "$BASE_SHA" --to-ref "$HEAD_SHA"
+
+      - name: Run pre-commit on branches
+        if: ${{ !github.event.pull_request }}
+        run: pre-commit run --show-diff-on-failure --color=always --all-files
+
+      - name: Save pre-commit cache
+        if: github.event_name == 'push'
+        uses: actions/cache/save@v6
+        with:
+          path: *pre-commit-cache-path
+          key: *pre-commit-cache-key
