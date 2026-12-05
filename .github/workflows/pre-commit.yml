@@ -33,14 +33,17 @@ jobs:
       # of one shared one, so this reimplements the same steps with a push-gated
       # save instead. See https://github.com/elastic/observability-robots/issues/5374.
       - name: Restore pre-commit cache
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: &pre-commit-cache-path ~/.cache/pre-commit
           key: &pre-commit-cache-key pre-commit-3|${{ env.pythonLocation }}|${{ hashFiles('.pre-commit-config.yaml') }}
 
       - name: Run pre-commit on PRs
         if: ${{ github.event.pull_request }}
-        run: pre-commit run --show-diff-on-failure --color=always --from-ref ${{ github.event.pull_request.base.sha }} --to-ref ${{ github.event.pull_request.head.sha }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: pre-commit run --show-diff-on-failure --color=always --from-ref "$BASE_SHA" --to-ref "$HEAD_SHA"
 
       - name: Run pre-commit on branches
         if: ${{ !github.event.pull_request }}
@@ -48,7 +51,7 @@ jobs:
 
       - name: Save pre-commit cache
         if: github.event_name == 'push'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: *pre-commit-cache-path
           key: *pre-commit-cache-key
