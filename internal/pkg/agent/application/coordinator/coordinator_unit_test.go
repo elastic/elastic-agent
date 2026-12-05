@@ -32,6 +32,7 @@ import (
 	"github.com/elastic/elastic-agent-client/v7/pkg/proto"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/upgrade/ttl"
 	"github.com/elastic/elastic-agent/internal/pkg/fleetapi/acker"
+	"github.com/elastic/elastic-agent/internal/pkg/hostinfo"
 	"github.com/elastic/elastic-agent/internal/pkg/testutils"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/status"
@@ -61,6 +62,7 @@ import (
 	"github.com/elastic/elastic-agent/internal/pkg/composable/providers/localdynamic"
 	"github.com/elastic/elastic-agent/internal/pkg/config"
 	monitoringCfg "github.com/elastic/elastic-agent/internal/pkg/core/monitoring/config"
+	otelmanager "github.com/elastic/elastic-agent/internal/pkg/otel/manager"
 	"github.com/elastic/elastic-agent/pkg/backoff"
 	pkgcomponent "github.com/elastic/elastic-agent/pkg/component"
 	"github.com/elastic/elastic-agent/pkg/component/runtime"
@@ -926,9 +928,9 @@ func TestCoordinatorPolicyChangeUpdatesRuntimeAndOTelManager(t *testing.T) {
 	var otelUpdated bool         // Set by otel manager callback
 	var otelConfig *confmap.Conf // Set by otel manager callback
 	otelManager := &fakeOTelManager{
-		updateCollectorCallback: func(cfg *confmap.Conf) error {
+		updateCollectorCallback: func(update otelmanager.ConfigUpdate) error {
 			otelUpdated = true
-			otelConfig = cfg
+			otelConfig = update.CollectorConfig
 			return nil
 		},
 	}
@@ -1156,6 +1158,132 @@ inputs:
 	})
 }
 
+// TestCoordinatorHostnameChangeUpdatesOTelManager verifies that the Coordinator updates the OTel manager when the
+// hostname in the host information changes, so the collector configuration uses the new hostname immediately.
+func TestCoordinatorHostnameChangeUpdatesOTelManager(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	var mx sync.Mutex
+	host := hostinfo.Info{Hostname: "host"}
+	setHost := func(h hostinfo.Info) {
+		mx.Lock()
+		defer mx.Unlock()
+		host = h
+	}
+	watcher := hostinfo.NewWatcherWithFetcher(logp.NewLogger("testing"), time.Hour, func(context.Context) (hostinfo.Info, error) {
+		mx.Lock()
+		defer mx.Unlock()
+		return host, nil
+	})
+	// The watcher fetches the host information again whenever the feature flags are applied.
+	refetch := func() {
+		require.NoError(t, features.Apply(config.MustNewConfigFrom(map[string]any{})))
+	}
+
+	var hostnames []string
+	configChan := make(chan ConfigChange, 1)
+	coord := &Coordinator{
+		logger:           logp.NewLogger("testing"),
+		agentInfo:        &info.AgentInfo{},
+		stateBroadcaster: broadcaster.New(State{}, 0, 0),
+		managerChans: managerChans{
+			configManagerUpdate: configChan,
+		},
+		runtimeMgr: &fakeRuntimeManager{},
+		otelMgr: &fakeOTelManager{
+			updateCollectorCallback: func(update otelmanager.ConfigUpdate) error {
+				hostnames = append(hostnames, update.Hostname)
+				return nil
+			},
+		},
+		vars:               emptyVars(t),
+		componentPIDTicker: time.NewTicker(time.Second * 30),
+		secretMarkerFunc:   testSecretMarkerFunc,
+		hostInfo:           watcher,
+	}
+	// Like Coordinator.runner, which also runs the watcher.
+	coord.hostInfoChanged = watcher.Changed()
+	watchCtx, stopWatching := context.WithCancel(ctx)
+	defer stopWatching()
+	go func() { _ = watcher.Run(watchCtx) }()
+	coord.initHostname(ctx, 5*time.Second)
+	require.Equal(t, "host", coord.hostname)
+	select {
+	case <-coord.hostInfoChanged:
+		require.Fail(t, "the first fetch of the host information must not be a change")
+	default:
+	}
+
+	cfgChange := &configChange{cfg: config.MustNewConfigFrom(`
+outputs:
+  default:
+    type: elasticsearch
+inputs:
+  - id: test-input
+    type: filestream
+    use_output: default
+`)}
+	configChan <- cfgChange
+	coord.runLoopIteration(ctx)
+	require.NoError(t, cfgChange.err)
+	require.True(t, cfgChange.acked, "policy change was not acked")
+	require.Equal(t, []string{"host"}, hostnames)
+
+	// The steps run in sequence on one coordinator. Each step depends on the previous one.
+	t.Run("hostname change updates the OTel manager", func(t *testing.T) {
+		hostnames = nil
+		setHost(hostinfo.Info{Hostname: "host.example.com"})
+		refetch()
+		coord.runLoopIteration(ctx)
+		assert.Equal(t, "host.example.com", coord.hostname)
+		assert.Equal(t, []string{"host.example.com"}, hostnames)
+	})
+
+	t.Run("other host information changes don't update the OTel manager", func(t *testing.T) {
+		hostnames = nil
+		setHost(hostinfo.Info{Hostname: "host.example.com", IPs: []string{"10.0.0.1"}})
+		refetch()
+		coord.runLoopIteration(ctx)
+		assert.Empty(t, hostnames)
+	})
+}
+
+// TestCoordinatorSlowInitialHostInfo verifies that the OS hostname is used until the watcher supplies a new one.
+func TestCoordinatorSlowInitialHostInfo(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	osHostname, err := os.Hostname()
+	require.NoError(t, err)
+	resolvedHostname := osHostname + ".example.test"
+	fetched := make(chan struct{})
+	watcher := hostinfo.NewWatcherWithFetcher(logp.NewLogger("testing"), time.Hour, func(ctx context.Context) (hostinfo.Info, error) {
+		select {
+		case <-fetched:
+			return hostinfo.Info{Hostname: resolvedHostname}, nil
+		case <-ctx.Done():
+			return hostinfo.Info{}, ctx.Err()
+		}
+	})
+	coord := &Coordinator{
+		logger:             logp.NewLogger("testing"),
+		componentPIDTicker: time.NewTicker(time.Second * 30),
+		hostInfo:           watcher,
+		hostInfoChanged:    watcher.Changed(),
+	}
+	watchCtx, stopWatching := context.WithCancel(ctx)
+	defer stopWatching()
+	go func() { _ = watcher.Run(watchCtx) }()
+
+	coord.initHostname(ctx, 10*time.Millisecond)
+	require.Equal(t, osHostname, coord.hostname)
+
+	close(fetched)
+	coord.runLoopIteration(ctx)
+	assert.Equal(t, resolvedHostname, coord.hostname)
+}
+
 func TestCoordinatorPolicyChangeUpdatesRuntimeAndOTelManagerWithOtelComponents(t *testing.T) {
 	// Send a test policy to the Coordinator as a Config Manager update,
 	// verify it generates the right component model and sends components
@@ -1182,9 +1310,9 @@ func TestCoordinatorPolicyChangeUpdatesRuntimeAndOTelManagerWithOtelComponents(t
 	var otelUpdated bool         // Set by otel manager callback
 	var otelConfig *confmap.Conf // Set by otel manager callback
 	otelManager := &fakeOTelManager{
-		updateCollectorCallback: func(cfg *confmap.Conf) error {
+		updateCollectorCallback: func(update otelmanager.ConfigUpdate) error {
 			otelUpdated = true
-			otelConfig = cfg
+			otelConfig = update.CollectorConfig
 			return nil
 		},
 	}
@@ -1737,7 +1865,7 @@ func TestCoordinatorReportsOTelManagerUpdateFailure(t *testing.T) {
 	const errorStr = "update failed for testing reasons"
 	runtimeManager := &fakeRuntimeManager{}
 	otelManager := &fakeOTelManager{
-		updateCollectorCallback: func(retrieved *confmap.Conf) error {
+		updateCollectorCallback: func(update otelmanager.ConfigUpdate) error {
 			return errors.New(errorStr)
 		},
 		errChan: updateErrChan,
