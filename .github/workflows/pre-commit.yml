@@ -31,7 +31,9 @@ jobs:
       # a cache on every run, PR or push, with no restore-keys fallback. With dozens
       # of PRs open at once that means dozens of near-identical ~4MB caches instead
       # of one shared one, so this reimplements the same steps with a push-gated
-      # save instead. See https://github.com/elastic/observability-robots/issues/5374.
+      # save instead, until the upstream bug is fixed. See
+      # https://github.com/elastic/observability-robots/issues/5374 and
+      # https://github.com/elastic/oblt-actions/issues/1222.
       - name: Restore pre-commit cache
         uses: actions/cache/restore@v6
         with:
