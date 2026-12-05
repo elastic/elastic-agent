@@ -198,6 +198,8 @@ steps:
       ephemeralStorage: "40Gi"
     env:
       DRA_PROJECT_ID: "elastic-agent-package"
+      # Disable upload on dry-run builds so the manifest is generated but not pushed.
+      BUILDKITE_PLUGIN_DRA_PREP_UPLOAD: "${DRA_DRY_RUN:+false}"
     plugins:
       - *google_oidc_plugin
       - elastic/dra-prep#v0.1.8:

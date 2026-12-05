@@ -67,9 +67,8 @@ for dep in "${DEPS[@]}"; do
   fi
 
   version=$(echo "${latest_json}" | jq -r '.version')
-  build_id=$(echo "${latest_json}" | jq -r '.build_id')
 
-  echo "  ${dep}: version=${version} build_id=${build_id}"
+  echo "  ${dep}: version=${version} manifest=${manifest_url}"
   [[ -z "${STACK_VERSION}" ]] && STACK_VERSION="${version}"
 
   # Record the dep entry in dractl's {prefix, build_uri} format.
