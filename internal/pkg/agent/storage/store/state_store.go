@@ -55,6 +55,25 @@ type state struct {
 	PendingAck actionSerializer `json:"pending_ack,omitempty"`
 	AckToken   string           `json:"ack_token,omitempty"`
 	Queue      actionQueue      `json:"action_queue,omitempty"`
+	// UninstallContext holds the security context captured when the agent is
+	// unenrolled as the first step of a remote uninstall. The unenroll applies an
+	// empty policy that resets the live protection config and feature flags, so
+	// the follow-up UNINSTALL could no longer be signature-verified or gated
+	// against the remote-uninstall feature flag without this. Persisting it lets
+	// those checks survive a restart while the agent awaits the UNINSTALL.
+	UninstallContext *uninstallContext `json:"uninstall_context,omitempty"`
+}
+
+// uninstallContext is the security context captured at unenroll time so the
+// follow-up UNINSTALL action can still be validated. See state.UninstallContext.
+type uninstallContext struct {
+	// SignatureValidationKey is the agent protection signature validation key in
+	// effect at unenroll time, used to verify the UNINSTALL action's signature.
+	// Empty means no key was configured (unsigned actions are accepted).
+	SignatureValidationKey []byte `json:"signature_validation_key,omitempty"`
+	// RemoteUninstall is the value of the remote-uninstall feature flag in effect
+	// at unenroll time, used to gate the follow-up UNINSTALL action.
+	RemoteUninstall bool `json:"remote_uninstall"`
 }
 
 // actionSerializer is JSON Marshaler/Unmarshaler for fleetapi.Action.
@@ -252,6 +271,36 @@ func (s *StateStore) ClearPendingAckAction() {
 	}
 	s.dirty = true
 	s.state.PendingAck.Action = nil
+}
+
+// SetUninstallContext stores the security context captured when the agent is
+// unenrolled as the first step of a remote uninstall, so the follow-up UNINSTALL
+// action can still be signature-verified and gated against the remote-uninstall
+// feature flag after the empty unenroll policy has reset the live values,
+// including across a restart. See state.UninstallContext.
+func (s *StateStore) SetUninstallContext(signatureValidationKey []byte, remoteUninstall bool) {
+	s.mx.Lock()
+	defer s.mx.Unlock()
+
+	s.dirty = true
+	s.state.UninstallContext = &uninstallContext{
+		SignatureValidationKey: signatureValidationKey,
+		RemoteUninstall:        remoteUninstall,
+	}
+}
+
+// UninstallContext returns the security context captured at unenroll time. ok is
+// false when no context has been stored. See SetUninstallContext.
+func (s *StateStore) UninstallContext() (signatureValidationKey []byte, remoteUninstall bool, ok bool) {
+	s.mx.RLock()
+	defer s.mx.RUnlock()
+
+	if s.state.UninstallContext == nil {
+		return nil, false, false
+	}
+	return s.state.UninstallContext.SignatureValidationKey,
+		s.state.UninstallContext.RemoteUninstall,
+		true
 }
 
 // SetAckToken set ack token to the agent state

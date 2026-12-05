@@ -211,16 +211,16 @@ func TestManagedConfigManager_Run(t *testing.T) {
 	m.coord = nil
 	require.ErrorContains(t, m.Run(t.Context()), "coord must be set", "Run should require a coordinator")
 
-	ss := newTestStateStore(t)
-	ss.SetAction(&fleetapi.ActionUnenroll{ActionID: "unenroll", ActionType: fleetapi.ActionTypeUnenroll})
-	m, setter, _ := newTestManagedConfigManager(t, info.NewMockAgent(t), ss)
-	require.NoError(t, m.Run(t.Context()), "Run should return without error when previously unenrolled")
-	assert.Empty(t, setter.clientCh, "Run should not set the client when previously unenrolled")
+	// Note: a previously-unenrolled agent no longer returns early from Run; it
+	// keeps Fleet communication open so it can still receive a follow-up UNINSTALL
+	// (see TestManagedConfigManager_wasUnenrolled and the uninstall integration
+	// test). The old "returns early when previously unenrolled" case is therefore
+	// obsolete and removed here.
 
 	reloadErr := errors.New("reload failed")
 	agentInfo := info.NewMockAgent(t)
 	agentInfo.EXPECT().ReloadID(mock.Anything).Return(reloadErr)
-	m, setter, _ = newTestManagedConfigManager(t, agentInfo, newTestStateStore(t))
+	m, setter, _ := newTestManagedConfigManager(t, agentInfo, newTestStateStore(t))
 	require.ErrorIs(t, m.Run(t.Context()), reloadErr, "Run should return the error from reloading the agent ID")
 	assert.Empty(t, setter.clientCh, "Run should not set the client when reloading the agent ID fails")
 
@@ -302,6 +302,85 @@ func TestManagedConfigManager_restartActionExpired(t *testing.T) {
 	assert.True(t, m.restartActionExpired(
 		&fleetapi.ActionRestart{ActionID: "a", ActionType: fleetapi.ActionTypeRestart, ActionExpiration: "not-a-timestamp"}, now),
 		"malformed expiration should be treated as expired so it is discarded")
+}
+
+func TestManagedConfigManager_wasUnenrolled(t *testing.T) {
+	log, _ := loggertest.New("managed")
+
+	t.Run("no persisted action", func(t *testing.T) {
+		m := &managedConfigManager{log: log, stateStore: newTestStateStore(t)}
+		assert.False(t, m.wasUnenrolled())
+	})
+
+	t.Run("persisted UNENROLL marks the agent as awaiting uninstall", func(t *testing.T) {
+		ss := newTestStateStore(t)
+		ss.SetAction(&fleetapi.ActionUnenroll{ActionID: "u1", ActionType: fleetapi.ActionTypeUnenroll})
+		require.NoError(t, ss.Save())
+		m := &managedConfigManager{log: log, stateStore: ss}
+		// A persisted UNENROLL means the agent was unenrolled as the first step of
+		// a remote uninstall; Run keeps Fleet communication open (rather than
+		// returning early) so a follow-up UNINSTALL/CANCEL can still be received,
+		// while this same condition prevents the old policy from being restored.
+		assert.True(t, m.wasUnenrolled())
+	})
+
+	t.Run("persisted non-unenroll action", func(t *testing.T) {
+		ss := newTestStateStore(t)
+		ss.SetAction(&fleetapi.ActionUpgrade{ActionID: "p1", ActionType: fleetapi.ActionTypeUpgrade})
+		require.NoError(t, ss.Save())
+		m := &managedConfigManager{log: log, stateStore: ss}
+		assert.False(t, m.wasUnenrolled())
+	})
+}
+
+func TestManagedConfigManager_uninstallContextHelpers(t *testing.T) {
+	log, _ := loggertest.New("managed")
+
+	// While the agent is awaiting a remote uninstall, both helpers must use the
+	// values captured at unenroll time rather than the live ones, because the empty
+	// unenroll policy has reset the live protection key and feature flags.
+	t.Run("uses the retained context while awaiting uninstall", func(t *testing.T) {
+		ss := newTestStateStore(t)
+		ss.SetAction(&fleetapi.ActionUnenroll{ActionID: "u1", ActionType: fleetapi.ActionTypeUnenroll})
+		ss.SetUninstallContext([]byte("captured-key"), false)
+		require.NoError(t, ss.Save())
+
+		m := &managedConfigManager{log: log, stateStore: ss}
+
+		assert.Equal(t, []byte("captured-key"), m.uninstallSignatureValidationKey(),
+			"must verify with the signing key captured at unenroll time")
+		assert.False(t, m.remoteUninstallEnabled(),
+			"must gate on the remote-uninstall flag captured at unenroll time")
+	})
+}
+
+func TestManagedConfigManager_Run_unenrolledFleetServerHostStaysIdle(t *testing.T) {
+	// An agent that runs its own Fleet Server and was unenrolled must return early
+	// (stay idle) instead of keeping Fleet communication open. Such a host is
+	// excluded from remote uninstall, so there is no follow-up UNINSTALL to await;
+	// returning early also avoids re-initializing (resurrecting) the Fleet Server
+	// component that the unenroll removed on every restart.
+	log, _ := loggertest.New("managed")
+
+	ss := newTestStateStore(t)
+	ss.SetAction(&fleetapi.ActionUnenroll{ActionID: "u1", ActionType: fleetapi.ActionTypeUnenroll})
+	require.NoError(t, ss.Save())
+
+	m := &managedConfigManager{
+		log:        log,
+		coord:      &coordinator.Coordinator{},
+		stateStore: ss,
+		cfg: &configuration.Configuration{
+			Fleet: &configuration.FleetAgentConfig{
+				Server: &configuration.FleetServerConfig{},
+			},
+		},
+	}
+
+	// Run must return promptly without error (the early return fires before any
+	// dispatcher/gateway/Fleet-Server setup).
+	require.NoError(t, m.Run(t.Context()),
+		"Run must return early for an unenrolled Fleet Server host")
 }
 
 func TestManagedConfigManager_ackPendingRestart(t *testing.T) {
