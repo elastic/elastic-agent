@@ -11,3 +11,5 @@ import (
 )
 
 func initContainer(_ *cli.IOStreams) {}
+
+func raiseProcessCapabilities(_ *cli.IOStreams) {}
