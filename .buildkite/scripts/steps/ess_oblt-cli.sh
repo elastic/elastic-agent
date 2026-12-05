@@ -24,7 +24,7 @@ function ess_up() {
     --output-file="${PWD}/cluster-info.json"
     --wait 20
     --parameter "StackVersion=$STACK_VERSION"
-    --parameter "ExpireInHours=4"
+    --parameter "ExpireInHours=${ESS_EXPIRE_HOURS:-4}"
   )
 
   if [[ "${FIPS:-false}" == "true" ]]; then
