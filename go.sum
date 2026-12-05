@@ -509,8 +509,8 @@ github.com/elastic/azure-sdk-for-go/sdk/resourcemanager/consumption/armconsumpti
 github.com/elastic/azure-sdk-for-go/sdk/resourcemanager/consumption/armconsumption v1.1.0-elastic/go.mod h1:0vCBR1wgGwZeGmloJ+eCWIZF2S47grTXRzj2mftg2Nk=
 github.com/elastic/bayeux v1.0.5 h1:UceFq01ipmT3S8DzFK+uVAkbCdiPR0Bqei8qIGmUeY0=
 github.com/elastic/bayeux v1.0.5/go.mod h1:CSI4iP7qeo5MMlkznGvYKftp8M7qqP/3nzmVZoXHY68=
-github.com/elastic/beats/v7 v7.0.0-alpha2.0.20261202113520-8fe38793d79a h1:CbBoTkSYYw+/1Xbt1eLntWHmqg84xxvA+1A5hy0usc8=
-github.com/elastic/beats/v7 v7.0.0-alpha2.0.20261202113520-8fe38793d79a/go.mod h1:A05X10AHQuofo4IZgcoJ3LnFSfjRjwxnqRCqglcj23M=
+github.com/elastic/beats/v7 v7.0.0-alpha2.0.20261203191044-4c3f6bf6e056 h1:NkzhUHiI5dvfjn+ejgECGotkxhAV55AiQ7fzMKR2Sdc=
+github.com/elastic/beats/v7 v7.0.0-alpha2.0.20261203191044-4c3f6bf6e056/go.mod h1:A05X10AHQuofo4IZgcoJ3LnFSfjRjwxnqRCqglcj23M=
 github.com/elastic/cloud-on-k8s/v3 v3.4.1 h1:phOuio2iExpzRK/5VgERH6nByxpURmJGQ7/mOcMStUY=
 github.com/elastic/cloud-on-k8s/v3 v3.4.1/go.mod h1:C0y4c22pL3Lh/Dn/D+l+2OGpUDjRUBs6QuiJ9AWQ15s=
 github.com/elastic/elastic-agent-client/v7 v7.20.0 h1:3aMCdZx+3ZqFT4YghogqWxTxtyGafxWjWQnJQJ10Rg8=
