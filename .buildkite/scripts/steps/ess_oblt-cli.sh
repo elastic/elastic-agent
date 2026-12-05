@@ -27,11 +27,34 @@ function ess_up() {
     --parameter "ExpireInHours=4"
   )
 
+<<<<<<< HEAD
   # Snapshot stacks need explicit image tags. Released stacks can be created
   # from StackVersion alone until the next snapshot build is available.
   if [ -n "${STACK_BUILD_ID}" ]; then
     oblt_cmd+=(--parameter "ElasticsearchDockerImage=docker.elastic.co/cloud-release/elasticsearch-cloud-ess:${STACK_BUILD_ID}")
     oblt_cmd+=(--parameter "KibanaDockerImage=docker.elastic.co/cloud-release/kibana-cloud:${STACK_BUILD_ID}")
+=======
+  if [[ "${FIPS:-false}" == "true" ]]; then
+    # FIPS runs on FedRAMP Staging (frs). Only the generic `ess` template is
+    # supported there, and FRS only offers plain stack versions, so the
+    # StackBuildId pinning of ess-ea-it-build-id isn't available. Creating a
+    # cluster on FRS takes about 20 minutes, hence the longer --wait.
+    # See https://github.com/elastic/observability-test-environments/blob/main/docs/kb/create-ech-cluster-on-frs.md
+    oblt_cmd=(
+      oblt-cli cluster create custom
+      --template ess
+      --cluster-name-prefix frs
+      --output-file="${PWD}/cluster-info.json"
+      --wait 40
+      --parameter "Target=frs"
+      --parameter "StackVersion=$STACK_VERSION"
+      --parameter "ExpireInHours=4"
+    )
+  elif [ -n "${STACK_BUILD_ID}" ]; then
+    # Snapshot stacks need explicit image tags. Released stacks can be created
+    # from StackVersion alone until the next snapshot build is available.
+    oblt_cmd+=(--parameter "StackBuildId=${STACK_BUILD_ID}")
+>>>>>>> a7522fa (ci: run FIPS integration tests with oblt-cli on FRS (#18125))
   fi
 
   if [ -n "${INTEGRATION_SERVER_DOCKER_IMAGE:-}" ]; then
