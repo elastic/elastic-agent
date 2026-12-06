@@ -27,6 +27,34 @@ type AgentECSMeta struct {
 	Complete      bool   `json:"complete"`
 	Unprivileged  bool   `json:"unprivileged"`
 	FIPS          bool   `json:"fips"`
+	// Limits is the state of the agent resource limits. It is nil when the agent does not manage limits.
+	Limits *LimitsECSMeta `json:"limits,omitempty" yaml:",omitempty"`
+}
+
+// LimitsECSMeta is the state of the agent resource limits.
+type LimitsECSMeta struct {
+	CPU CPULimitECSMeta `json:"cpu"`
+}
+
+// CPULimitECSMeta is the state of the agent CPU limit. All keys are always present.
+type CPULimitECSMeta struct {
+	// State is "disabled", "pending", "applied", "unsupported" or "degraded".
+	State string `json:"state"`
+	// ConfiguredPercent is the configured limit in percent, from 1 to 100, or 0 when no cap is configured.
+	ConfiguredPercent int `json:"configured_percent"`
+	// TargetCPUs is the number of CPUs the cap asks for. It is 0 unless the target quota is set.
+	TargetCPUs float64 `json:"target_cpus"`
+	// ActiveQuota tells what is known about the quota set on the agent: "unknown", "none" or "set".
+	ActiveQuota string `json:"active_quota"`
+	// ActiveQuotaCPUs is the active quota in CPUs. It is 0 unless ActiveQuota is "set".
+	ActiveQuotaCPUs float64 `json:"active_quota_cpus"`
+	// EffectiveQuota tells what is known about the lowest CPU quota that applies to the agent, including quotas on
+	// its parent groups: "unknown", "none" or "set".
+	EffectiveQuota string `json:"effective_quota"`
+	// EffectiveQuotaCPUs is the effective quota in CPUs. It is 0 unless EffectiveQuota is "set".
+	EffectiveQuotaCPUs float64 `json:"effective_quota_cpus"`
+	// Reason explains the "unsupported" state. It is empty in every other state.
+	Reason string `json:"reason"`
 }
 
 // SystemECSMeta is a collection of operating system metadata in ECS compliant object form.
