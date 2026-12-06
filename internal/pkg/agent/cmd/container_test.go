@@ -1178,6 +1178,50 @@ agent:
 	}
 }
 
+func TestBuildFleetServerConnStr(t *testing.T) {
+	for name, tc := range map[string]struct {
+		host     string
+		expected string
+	}{
+		"single host": {
+			host:     "http://localhost:9200",
+			expected: "http://localhost:9200",
+		},
+		"single host with path": {
+			host:     "https://es.example.com:9243//prefix",
+			expected: "https://es.example.com:9243/prefix",
+		},
+		"query is dropped": {
+			host:     "https://es.example.com:9243?x=1",
+			expected: "https://es.example.com:9243",
+		},
+		"multiple hosts": {
+			host:     "https://es1:9200, https://es2:9200",
+			expected: "https://es1:9200,https://es2:9200",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := buildFleetServerConnStr(fleetServerConfig{Elasticsearch: elasticsearchConfig{Host: tc.host}})
+			require.NoError(t, err)
+			require.Equal(t, tc.expected, got)
+		})
+	}
+}
+
+func TestBuildEnrollArgsMultipleHosts(t *testing.T) {
+	args, err := buildEnrollArgs(setupConfig{
+		FleetServer: fleetServerConfig{
+			Enable: true,
+			Elasticsearch: elasticsearchConfig{
+				Host:         "https://es1:9200,https://es2:9200",
+				ServiceToken: "token-val",
+			},
+		},
+	}, "", "")
+	require.NoError(t, err)
+	require.Contains(t, args, "https://es1:9200,https://es2:9200")
+}
+
 func TestGetBootstrapFleetServerURL(t *testing.T) {
 	for name, tc := range map[string]struct {
 		cfg      fleetServerConfig
