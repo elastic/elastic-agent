@@ -270,6 +270,7 @@ func New(
 		agentInfo,
 		hostInfo,
 		cfg.Settings.Collector,
+		cfg.Settings.GRPC,
 		otelmanager.CollectorStopTimeout,
 		nil,
 		cfg.Settings.Internal.Runtime.OtelPartialConfigReload,
