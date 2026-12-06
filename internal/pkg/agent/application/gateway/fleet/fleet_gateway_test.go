@@ -740,6 +740,41 @@ func newStateStore(t *testing.T, log *logger.Logger) *store.StateStore {
 	return stateStore
 }
 
+func TestEffectiveUninstallable(t *testing.T) {
+	log, _ := loggertest.New("effective_uninstallable")
+
+	t.Run("unchanged when not awaiting uninstall", func(t *testing.T) {
+		st := newStateStore(t, log)
+		st.SetAction(&fleetapi.ActionPolicyChange{ActionID: "p1", ActionType: fleetapi.ActionTypePolicyChange})
+		st.SetUninstallContext(nil, false) // stale context, must be ignored while not awaiting
+		assert.True(t, effectiveUninstallable(true, st))
+		assert.False(t, effectiveUninstallable(false, st))
+	})
+
+	t.Run("unchanged when awaiting uninstall but no context stored", func(t *testing.T) {
+		st := newStateStore(t, log)
+		st.SetAction(&fleetapi.ActionUnenroll{ActionID: "u1", ActionType: fleetapi.ActionTypeUnenroll})
+		assert.True(t, effectiveUninstallable(true, st))
+	})
+
+	t.Run("forced false while awaiting uninstall when the retained flag is disabled", func(t *testing.T) {
+		st := newStateStore(t, log)
+		st.SetAction(&fleetapi.ActionUnenroll{ActionID: "u1", ActionType: fleetapi.ActionTypeUnenroll})
+		st.SetUninstallContext(nil, false)
+		assert.False(t, effectiveUninstallable(true, st),
+			"an agent that opted out of remote uninstall must keep advertising uninstallable=false after unenroll")
+	})
+
+	t.Run("preserved while awaiting uninstall when the retained flag is enabled", func(t *testing.T) {
+		st := newStateStore(t, log)
+		st.SetAction(&fleetapi.ActionUnenroll{ActionID: "u1", ActionType: fleetapi.ActionTypeUnenroll})
+		st.SetUninstallContext(nil, true)
+		assert.True(t, effectiveUninstallable(true, st))
+		// Never advertises a capability the base preconditions already denied.
+		assert.False(t, effectiveUninstallable(false, st))
+	})
+}
+
 func TestAgentStateToString(t *testing.T) {
 	testcases := []struct {
 		agentState         agentclient.State

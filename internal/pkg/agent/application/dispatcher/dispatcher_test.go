@@ -28,6 +28,151 @@ import (
 	"github.com/elastic/elastic-agent/pkg/upgrade/details"
 )
 
+// recordingAcker records acked actions and commit calls for assertions.
+type recordingAcker struct {
+	acked     []fleetapi.Action
+	committed int
+}
+
+func (a *recordingAcker) Ack(_ context.Context, action fleetapi.Action) error {
+	a.acked = append(a.acked, action)
+	return nil
+}
+
+func (a *recordingAcker) Commit(_ context.Context) error {
+	a.committed++
+	return nil
+}
+
+func TestGateUninstallActions(t *testing.T) {
+	log, _ := loggertest.New("TestGateUninstallActions")
+	ctx := context.Background()
+
+	ids := func(actions []fleetapi.Action) []string {
+		out := make([]string, len(actions))
+		for i, a := range actions {
+			out[i] = a.ID()
+		}
+		return out
+	}
+
+	t.Run("rejects UNINSTALL when the agent has not been unenrolled", func(t *testing.T) {
+		d := &ActionDispatcher{log: log}
+		d.SetWasUnenrolled(func() bool { return false })
+
+		uninstall := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall}
+		upgrade := &fleetapi.ActionUpgrade{ActionID: "up1", ActionType: fleetapi.ActionTypeUpgrade}
+		acker := &recordingAcker{}
+
+		kept := d.gateUninstallActions(ctx, []fleetapi.Action{uninstall, upgrade}, acker)
+
+		assert.Equal(t, []string{"up1"}, ids(kept), "non-uninstall actions pass through when not unenrolled")
+		assert.Equal(t, []string{"u1"}, ids(acker.acked), "the rejected UNINSTALL is acked")
+		assert.ErrorIs(t, uninstall.Err, errUninstallRequiresUnenroll, "the rejection reason is recorded on the action")
+		assert.Equal(t, 1, acker.committed, "rejection acks are flushed")
+	})
+
+	t.Run("while awaiting uninstall only UNINSTALL/CANCEL/REQUEST_DIAGNOSTICS are allowed", func(t *testing.T) {
+		d := &ActionDispatcher{log: log}
+		d.SetWasUnenrolled(func() bool { return true })
+
+		upgrade := &fleetapi.ActionUpgrade{ActionID: "up1", ActionType: fleetapi.ActionTypeUpgrade}
+		uninstall := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall}
+		cancel := &fleetapi.ActionCancel{ActionID: "c1", ActionType: fleetapi.ActionTypeCancel}
+		diag := &fleetapi.ActionDiagnostics{ActionID: "d1", ActionType: fleetapi.ActionTypeDiagnostics}
+		// POLICY_CHANGE is rejected while awaiting uninstall: a bare policy change
+		// is not a reliable re-enroll signal and must not silently take the agent
+		// out of the awaiting-uninstall state.
+		policy := &fleetapi.ActionPolicyChange{ActionID: "p1", ActionType: fleetapi.ActionTypePolicyChange}
+		acker := &recordingAcker{}
+
+		kept := d.gateUninstallActions(ctx, []fleetapi.Action{upgrade, uninstall, cancel, diag, policy}, acker)
+
+		assert.Equal(t, []string{"u1", "c1", "d1"}, ids(kept), "allowed actions pass through")
+		assert.Equal(t, []string{"up1", "p1"}, ids(acker.acked), "the disallowed actions are rejected and acked")
+		assert.ErrorIs(t, upgrade.Err, errActionWhileAwaitingUninstall)
+		assert.Equal(t, 1, acker.committed)
+	})
+
+	t.Run("a rejected input action records the error so it is not acked as a success", func(t *testing.T) {
+		d := &ActionDispatcher{log: log}
+		d.SetWasUnenrolled(func() bool { return true })
+
+		// Input actions (e.g. osquery, response actions) carry their error as a
+		// string rather than an error field; the rejection must still be recorded
+		// so the ack reports a failure instead of a silent success.
+		app := &fleetapi.ActionApp{ActionID: "a1", ActionType: fleetapi.ActionTypeInputAction, InputType: "osquery"}
+		acker := &recordingAcker{}
+
+		kept := d.gateUninstallActions(ctx, []fleetapi.Action{app}, acker)
+
+		assert.Empty(t, ids(kept), "the input action is rejected while awaiting uninstall")
+		assert.Equal(t, []string{"a1"}, ids(acker.acked), "the rejected input action is acked")
+		assert.Equal(t, errActionWhileAwaitingUninstall.Error(), app.Error,
+			"the rejection error must be recorded so the ack is a failure, not a silent success")
+	})
+
+	t.Run("no rejection when nothing is disallowed", func(t *testing.T) {
+		d := &ActionDispatcher{log: log}
+		d.SetWasUnenrolled(func() bool { return false })
+
+		upgrade := &fleetapi.ActionUpgrade{ActionID: "up1", ActionType: fleetapi.ActionTypeUpgrade}
+		cancel := &fleetapi.ActionCancel{ActionID: "c1", ActionType: fleetapi.ActionTypeCancel}
+		acker := &recordingAcker{}
+
+		kept := d.gateUninstallActions(ctx, []fleetapi.Action{upgrade, cancel}, acker)
+
+		assert.Equal(t, []string{"up1", "c1"}, ids(kept))
+		assert.Empty(t, acker.acked, "nothing is rejected")
+		assert.Equal(t, 0, acker.committed, "no commit when there were no rejections")
+	})
+
+	t.Run("no gate when wasUnenrolled is unset", func(t *testing.T) {
+		d := &ActionDispatcher{log: log}
+
+		uninstall := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall}
+		acker := &recordingAcker{}
+
+		kept := d.gateUninstallActions(ctx, []fleetapi.Action{uninstall}, acker)
+
+		assert.Equal(t, []string{"u1"}, ids(kept), "without the predicate the dispatcher does not gate")
+		assert.Empty(t, acker.acked)
+	})
+
+	t.Run("rejects UNINSTALL when the remote uninstall capability is disabled", func(t *testing.T) {
+		d := &ActionDispatcher{log: log}
+		// Even an unenrolled agent awaiting uninstall must reject the UNINSTALL when
+		// the capability is disabled for it.
+		d.SetWasUnenrolled(func() bool { return true })
+		d.SetRemoteUninstallEnabled(func() bool { return false })
+
+		uninstall := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall}
+		diag := &fleetapi.ActionDiagnostics{ActionID: "d1", ActionType: fleetapi.ActionTypeDiagnostics}
+		acker := &recordingAcker{}
+
+		kept := d.gateUninstallActions(ctx, []fleetapi.Action{uninstall, diag}, acker)
+
+		assert.Equal(t, []string{"d1"}, ids(kept), "non-uninstall actions still pass through")
+		assert.Equal(t, []string{"u1"}, ids(acker.acked), "the UNINSTALL is rejected and acked")
+		assert.ErrorIs(t, uninstall.Err, errUninstallDisabled, "the rejection reason is recorded on the action")
+		assert.Equal(t, 1, acker.committed, "rejection acks are flushed")
+	})
+
+	t.Run("allows UNINSTALL when the remote uninstall capability is enabled", func(t *testing.T) {
+		d := &ActionDispatcher{log: log}
+		d.SetWasUnenrolled(func() bool { return true })
+		d.SetRemoteUninstallEnabled(func() bool { return true })
+
+		uninstall := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall}
+		acker := &recordingAcker{}
+
+		kept := d.gateUninstallActions(ctx, []fleetapi.Action{uninstall}, acker)
+
+		assert.Equal(t, []string{"u1"}, ids(kept), "the UNINSTALL passes through when the capability is enabled")
+		assert.Empty(t, acker.acked, "nothing is rejected")
+	})
+}
+
 type mockHandler struct {
 	mock.Mock
 }
@@ -1045,4 +1190,319 @@ func TestGetQueuedUpgradeDetails(t *testing.T) {
 			}
 		})
 	}
+}
+
+func newTestDispatcher(t *testing.T, queued ...fleetapi.ScheduledAction) *ActionDispatcher {
+	t.Helper()
+	saver := &mockSaver{}
+	saver.On("SetQueue", mock.Anything).Maybe()
+	saver.On("Save").Return(nil).Maybe()
+	q, err := queue.NewActionQueue(queued, saver)
+	require.NoError(t, err)
+	d, err := New(nil, t.TempDir(), &mockHandler{}, q)
+	require.NoError(t, err)
+	return d
+}
+
+func TestScheduleUninstallActions(t *testing.T) {
+	now := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
+	rfc := func(ts time.Time) string { return ts.UTC().Format(time.RFC3339) }
+	// A start time inside the [created+1h, created+24h] grace window.
+	validStart := rfc(now.Add(2 * time.Hour))
+
+	t.Run("start time within the grace window is preserved", func(t *testing.T) {
+		d := newTestDispatcher(t)
+		a := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall, ActionCreatedAt: rfc(now), ActionStartTime: validStart}
+		d.scheduleUninstallActions(now, []fleetapi.Action{a})
+		assert.Equal(t, validStart, a.ActionStartTime, "a valid start time must be preserved for queueScheduledActions")
+		assert.NoError(t, a.Err)
+	})
+
+	t.Run("start time sooner than the minimum grace period is rejected", func(t *testing.T) {
+		d := newTestDispatcher(t)
+		a := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall, ActionCreatedAt: rfc(now), ActionStartTime: rfc(now.Add(30 * time.Minute))}
+		d.scheduleUninstallActions(now, []fleetapi.Action{a})
+		assert.Empty(t, a.ActionStartTime)
+		require.ErrorContains(t, a.Err, "too soon")
+	})
+
+	t.Run("start time just under the minimum, within the lower-bound tolerance, is preserved", func(t *testing.T) {
+		d := newTestDispatcher(t)
+		// start_time is just under created_at + minUninstallGracePeriod but within
+		// the lower-bound tolerance, mirroring Kibana computing start_time = now +
+		// 1h before created_at (the @timestamp) is stamped a moment later.
+		start := rfc(now.Add(minUninstallGracePeriod - 30*time.Second))
+		a := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall, ActionCreatedAt: rfc(now), ActionStartTime: start}
+		d.scheduleUninstallActions(now, []fleetapi.Action{a})
+		assert.Equal(t, start, a.ActionStartTime, "a start_time within the lower-bound tolerance must be preserved")
+		assert.NoError(t, a.Err)
+	})
+
+	t.Run("start time below the minimum beyond the lower-bound tolerance is rejected", func(t *testing.T) {
+		d := newTestDispatcher(t)
+		// Outside the lower-bound tolerance below created_at + minUninstallGracePeriod.
+		start := rfc(now.Add(minUninstallGracePeriod - uninstallGracePeriodLowerTolerance - time.Minute))
+		a := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall, ActionCreatedAt: rfc(now), ActionStartTime: start}
+		d.scheduleUninstallActions(now, []fleetapi.Action{a})
+		assert.Empty(t, a.ActionStartTime)
+		require.ErrorContains(t, a.Err, "too soon")
+	})
+
+	t.Run("start time later than the maximum grace period is rejected", func(t *testing.T) {
+		d := newTestDispatcher(t)
+		a := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall, ActionCreatedAt: rfc(now), ActionStartTime: rfc(now.Add(25 * time.Hour))}
+		d.scheduleUninstallActions(now, []fleetapi.Action{a})
+		assert.Empty(t, a.ActionStartTime)
+		require.ErrorContains(t, a.Err, "too far")
+	})
+
+	t.Run("missing start time is rejected", func(t *testing.T) {
+		d := newTestDispatcher(t)
+		a := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall, ActionCreatedAt: rfc(now)}
+		d.scheduleUninstallActions(now, []fleetapi.Action{a})
+		assert.Empty(t, a.ActionStartTime)
+		require.Error(t, a.Err, "an uninstall with no start time must be rejected")
+	})
+
+	t.Run("window is anchored on created_at, not receipt time", func(t *testing.T) {
+		d := newTestDispatcher(t)
+		// Created at `now` with a 2h window, but received 90m later. Anchored on
+		// created_at the window is valid (2h); anchored on receipt time it would be
+		// <1h and wrongly rejected.
+		a := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall, ActionCreatedAt: rfc(now), ActionStartTime: validStart}
+		d.scheduleUninstallActions(now.Add(90*time.Minute), []fleetapi.Action{a})
+		assert.Equal(t, validStart, a.ActionStartTime, "the window must be validated against created_at, not receipt time")
+		assert.NoError(t, a.Err)
+	})
+
+	t.Run("falls back to receipt time when created_at is absent", func(t *testing.T) {
+		d := newTestDispatcher(t)
+		valid := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall, ActionStartTime: validStart}
+		d.scheduleUninstallActions(now, []fleetapi.Action{valid})
+		assert.Equal(t, validStart, valid.ActionStartTime)
+		assert.NoError(t, valid.Err)
+
+		tooSoon := &fleetapi.ActionUninstall{ActionID: "u2", ActionType: fleetapi.ActionTypeUninstall, ActionStartTime: rfc(now.Add(30 * time.Minute))}
+		d.scheduleUninstallActions(now, []fleetapi.Action{tooSoon})
+		assert.Empty(t, tooSoon.ActionStartTime)
+		require.Error(t, tooSoon.Err)
+	})
+
+	t.Run("valid-window action with a past start time is kept (executes promptly)", func(t *testing.T) {
+		d := newTestDispatcher(t)
+		// created_at is backdated so a start_time in the past still forms a valid
+		// 1h window. Such an action must be kept (queued) and run promptly, not
+		// rejected as "too soon".
+		created := now.Add(-2 * time.Hour)
+		start := rfc(created.Add(time.Hour)) // now-1h, valid window, already due
+		a := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall, ActionCreatedAt: rfc(created), ActionStartTime: start}
+		d.scheduleUninstallActions(now, []fleetapi.Action{a})
+		assert.Equal(t, start, a.ActionStartTime, "a valid-window action with a past start time must still be scheduled")
+		assert.NoError(t, a.Err)
+	})
+
+	t.Run("already expired action with a valid window is rejected, not silently dropped", func(t *testing.T) {
+		d := newTestDispatcher(t)
+		// Backdated created_at makes the 1h window valid, but the action already
+		// expired before receipt. It must be fail-acked (rejected) rather than
+		// queued and silently dropped once dequeued as expired.
+		created := now.Add(-2 * time.Hour)
+		a := &fleetapi.ActionUninstall{
+			ActionID:         "u1",
+			ActionType:       fleetapi.ActionTypeUninstall,
+			ActionCreatedAt:  rfc(created),
+			ActionStartTime:  rfc(created.Add(time.Hour)),     // now-1h, valid window
+			ActionExpiration: rfc(now.Add(-30 * time.Minute)), // already expired
+		}
+		d.scheduleUninstallActions(now, []fleetapi.Action{a})
+		assert.Empty(t, a.ActionStartTime, "already-expired action must not be queued")
+		require.ErrorContains(t, a.Err, "expired")
+	})
+
+	t.Run("start time at or after expiration is rejected", func(t *testing.T) {
+		d := newTestDispatcher(t)
+		// Valid grace window, but the action would expire before its start time.
+		a := &fleetapi.ActionUninstall{
+			ActionID:         "u1",
+			ActionType:       fleetapi.ActionTypeUninstall,
+			ActionCreatedAt:  rfc(now),
+			ActionStartTime:  validStart,
+			ActionExpiration: rfc(now.Add(90 * time.Minute)),
+		}
+		d.scheduleUninstallActions(now, []fleetapi.Action{a})
+		assert.Empty(t, a.ActionStartTime, "action whose start time is at/after expiration must not be scheduled")
+		require.ErrorContains(t, a.Err, "expiration")
+	})
+
+	t.Run("malformed expiration is rejected on receipt, not silently dropped", func(t *testing.T) {
+		d := newTestDispatcher(t)
+		a := &fleetapi.ActionUninstall{
+			ActionID:         "u1",
+			ActionType:       fleetapi.ActionTypeUninstall,
+			ActionCreatedAt:  rfc(now),
+			ActionStartTime:  validStart,
+			ActionExpiration: "not-a-time",
+		}
+		out := d.scheduleUninstallActions(now, []fleetapi.Action{a})
+		// A valid start_time would otherwise queue the action, and
+		// mergeWithQueuedActions would later drop it on the expiration parse error
+		// without acking. Reject it here so the handler fail-acks it.
+		assert.Equal(t, []fleetapi.Action{a}, out)
+		assert.Empty(t, a.ActionStartTime, "a malformed expiration must not be queued")
+		require.ErrorContains(t, a.Err, "invalid expiration")
+	})
+
+	t.Run("invalid signature is rejected on receipt and not scheduled", func(t *testing.T) {
+		d := newTestDispatcher(t)
+		d.SetUninstallSignatureVerifier(func(*fleetapi.ActionUninstall) error { return errors.New("bad signature") })
+		a := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall, ActionCreatedAt: rfc(now), ActionStartTime: validStart}
+		d.scheduleUninstallActions(now, []fleetapi.Action{a})
+		assert.Empty(t, a.ActionStartTime, "action failing signature verification must not be queued (rejected on receipt)")
+	})
+
+	t.Run("valid signature keeps the start time", func(t *testing.T) {
+		d := newTestDispatcher(t)
+		d.SetUninstallSignatureVerifier(func(*fleetapi.ActionUninstall) error { return nil })
+		a := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall, ActionCreatedAt: rfc(now), ActionStartTime: validStart}
+		d.scheduleUninstallActions(now, []fleetapi.Action{a})
+		assert.Equal(t, validStart, a.ActionStartTime)
+	})
+
+	t.Run("expiration applied by the signature verifier drives the expiration check", func(t *testing.T) {
+		d := newTestDispatcher(t)
+		// The real verifier overwrites the outer expiration with the verified
+		// signed one (see managed_mode.go). Simulate it setting an expired signed
+		// expiration; the dispatcher's expiration check must use it and reject the
+		// action, even though the outer expiration is far in the future.
+		d.SetUninstallSignatureVerifier(func(a *fleetapi.ActionUninstall) error {
+			a.ActionExpiration = rfc(now.Add(-time.Hour))
+			return nil
+		})
+		a := &fleetapi.ActionUninstall{
+			ActionID:         "u1",
+			ActionType:       fleetapi.ActionTypeUninstall,
+			ActionCreatedAt:  rfc(now),
+			ActionStartTime:  validStart,
+			ActionExpiration: rfc(now.Add(24 * time.Hour)),
+		}
+		d.scheduleUninstallActions(now, []fleetapi.Action{a})
+		assert.Empty(t, a.ActionStartTime, "the verifier-applied (signed) expiration must drive rejection")
+		require.ErrorContains(t, a.Err, "expired")
+	})
+
+	t.Run("duplicate of an already-queued uninstall is dropped", func(t *testing.T) {
+		queued := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall, ActionStartTime: validStart}
+		d := newTestDispatcher(t, queued)
+		dup := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall, ActionCreatedAt: rfc(now), ActionStartTime: validStart}
+
+		out := d.scheduleUninstallActions(now, []fleetapi.Action{dup})
+		assert.Empty(t, out, "a redelivered uninstall already pending in the queue must be dropped")
+	})
+
+	t.Run("returns non-uninstall and uninstall actions for further processing", func(t *testing.T) {
+		d := newTestDispatcher(t)
+		other := &mockAction{}
+		ua := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall, ActionCreatedAt: rfc(now), ActionStartTime: validStart}
+
+		out := d.scheduleUninstallActions(now, []fleetapi.Action{other, ua})
+		assert.Equal(t, []fleetapi.Action{other, ua}, out, "non-duplicate actions must be returned for further processing")
+		assert.Equal(t, validStart, ua.ActionStartTime)
+	})
+}
+
+func TestMergeWithQueuedActionsExpiredUninstall(t *testing.T) {
+	now := time.Now().UTC()
+	rfc := func(ts time.Time) string { return ts.Format(time.RFC3339) }
+
+	// An UNINSTALL that was valid when queued but has since expired (e.g. the host
+	// was stopped during the grace period) must be routed to its handler with an
+	// error so the handler fail-acks it, not silently dropped like other expired
+	// queued actions: the uninstall is terminal and Fleet needs the result.
+	expiredUninstall := &fleetapi.ActionUninstall{
+		ActionID:         "u1",
+		ActionType:       fleetapi.ActionTypeUninstall,
+		ActionStartTime:  rfc(now.Add(-time.Hour)),   // due
+		ActionExpiration: rfc(now.Add(-time.Minute)), // expired
+	}
+	d := newTestDispatcher(t, expiredUninstall)
+
+	needUpdate := false
+	out := d.mergeWithQueuedActions(now, nil, &needUpdate)
+
+	require.Len(t, out, 1, "the expired uninstall must be returned for the handler, not dropped")
+	assert.Equal(t, "u1", out[0].ID())
+	require.ErrorContains(t, expiredUninstall.Err, "expired")
+	assert.False(t, needUpdate, "an expired uninstall must not trigger an upgrade-details update")
+}
+
+func TestDispatchRechecksEligibilityPerHandler(t *testing.T) {
+	now := time.Now().UTC()
+	rfc := func(ts time.Time) string { return ts.Format(time.RFC3339) }
+
+	t.Run("upgrade queued before an unenroll is rejected after the unenroll runs", func(t *testing.T) {
+		// A scheduled UPGRADE is already queued and becomes due in the same batch as
+		// a freshly received UNENROLL. The UNENROLL runs first and puts the agent
+		// into the awaiting-uninstall state; the upgrade must then be rejected rather
+		// than run on an unenrolled agent. The up-front gate cannot catch this
+		// because it runs before the UNENROLL handler.
+		queuedUpgrade := &fleetapi.ActionUpgrade{
+			ActionID:        "up1",
+			ActionType:      fleetapi.ActionTypeUpgrade,
+			ActionStartTime: rfc(now.Add(-time.Hour)), // due
+		}
+		d := newTestDispatcher(t, queuedUpgrade)
+
+		awaiting := false
+		d.SetWasUnenrolled(func() bool { return awaiting })
+
+		unenrollHandler := &mockHandler{}
+		unenrollHandler.On("Handle", mock.Anything, mock.Anything, mock.Anything).
+			Run(func(mock.Arguments) { awaiting = true }).Return(nil).Once()
+		require.NoError(t, d.Register(&fleetapi.ActionUnenroll{}, unenrollHandler))
+
+		upgradeHandler := &mockHandler{}
+		require.NoError(t, d.Register(&fleetapi.ActionUpgrade{}, upgradeHandler))
+
+		unenroll := &fleetapi.ActionUnenroll{ActionID: "ue1", ActionType: fleetapi.ActionTypeUnenroll}
+		acker := &recordingAcker{}
+		go d.Dispatch(context.Background(), func(*details.Details) {}, acker, unenroll)
+		require.NoError(t, <-d.Errors())
+
+		unenrollHandler.AssertCalled(t, "Handle", mock.Anything, mock.Anything, mock.Anything)
+		upgradeHandler.AssertNotCalled(t, "Handle", mock.Anything, mock.Anything, mock.Anything)
+		assert.ErrorIs(t, queuedUpgrade.Err, errActionWhileAwaitingUninstall)
+	})
+}
+
+func TestReportUninstallPending(t *testing.T) {
+	t.Run("reports the queued uninstall", func(t *testing.T) {
+		pending := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall, ActionStartTime: time.Now().Add(time.Hour).UTC().Format(time.RFC3339)}
+		d := newTestDispatcher(t, pending)
+
+		var got *fleetapi.ActionUninstall
+		called := false
+		d.SetUninstallPendingObserver(func(p *fleetapi.ActionUninstall) { got = p; called = true })
+
+		d.reportUninstallPending()
+		assert.True(t, called)
+		require.NotNil(t, got)
+		assert.Equal(t, "u1", got.ActionID)
+	})
+
+	t.Run("reports nil when nothing is queued", func(t *testing.T) {
+		d := newTestDispatcher(t)
+
+		var got *fleetapi.ActionUninstall
+		called := false
+		d.SetUninstallPendingObserver(func(p *fleetapi.ActionUninstall) { got = p; called = true })
+
+		d.reportUninstallPending()
+		assert.True(t, called)
+		assert.Nil(t, got)
+	})
+
+	t.Run("no observer is a no-op", func(t *testing.T) {
+		d := newTestDispatcher(t)
+		assert.NotPanics(t, func() { d.reportUninstallPending() })
+	})
 }

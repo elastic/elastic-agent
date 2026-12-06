@@ -27,6 +27,7 @@ type stateStore interface {
 	Save() error
 	Action() fleetapi.Action
 	SaveAction(fleetapi.Action) error
+	SetUninstallContext(signatureValidationKey []byte, remoteUninstall bool)
 }
 
 // Unenroll results in  running agent entering idle state, non managed non standalone.
@@ -39,6 +40,13 @@ type Unenroll struct {
 	stateStore stateStore
 
 	tamperProtectionFn func() bool // allows to inject the flag for tests, defaults to features.TamperProtection
+
+	// captureUninstallContextFn returns the security context (signature
+	// validation key and remote-uninstall feature flag) in effect at unenroll
+	// time, captured before stopComponents applies the empty policy that resets
+	// them. It is wired by managed mode (where the full coordinator is available);
+	// when nil (e.g. in tests or standalone mode) no context is captured.
+	captureUninstallContextFn func() (signatureValidationKey []byte, remoteUninstall bool)
 }
 
 // NewUnenroll creates a new Unenroll handler.
@@ -57,6 +65,14 @@ func NewUnenroll(
 		stateStore:         stateStore,
 		tamperProtectionFn: features.TamperProtection,
 	}
+}
+
+// SetCaptureUninstallContextFn wires the function used to capture the security
+// context (signature validation key and remote-uninstall feature flag) at
+// unenroll time so a follow-up remote UNINSTALL can still be validated. See the
+// captureUninstallContextFn field.
+func (h *Unenroll) SetCaptureUninstallContextFn(fn func() (signatureValidationKey []byte, remoteUninstall bool)) {
+	h.captureUninstallContextFn = fn
 }
 
 // Handle handles UNENROLL action.
@@ -90,6 +106,15 @@ func (h *Unenroll) handle(ctx context.Context, a fleetapi.Action, acker acker.Ac
 	if action.IsDetected {
 		// not from Fleet; so we set it to nil so policyChange doesn't ack it
 		a = nil
+	} else if h.captureUninstallContextFn != nil {
+		// A Fleet-delivered UNENROLL is the first step of the remote-uninstall
+		// flow. Capture the signature validation key and remote-uninstall feature
+		// flag now, before stopComponents applies the empty policy that resets
+		// them, so the follow-up UNINSTALL action can still be signature-verified
+		// and gated even after a restart. This is persisted by the Save in
+		// backupCallback below.
+		key, remoteUninstall := h.captureUninstallContextFn()
+		h.stateStore.SetUninstallContext(key, remoteUninstall)
 	}
 
 	// backup action for future start to avoid starting fleet gateway loop
@@ -103,9 +128,19 @@ func (h *Unenroll) handle(ctx context.Context, a fleetapi.Action, acker acker.Ac
 	// Generate empty policy change, this removing all the running components
 	stopComponents(ctx, h.ch, a, acker, backupCallback)
 
-	// close fleet gateway loop
-	for _, c := range h.closers {
-		c()
+	// A Fleet-delivered UNENROLL is the first step of the remote-uninstall flow:
+	// keep the Fleet gateway open so the agent keeps checking in and can still
+	// receive the follow-up UNINSTALL action (and its grace-period CANCEL). Fleet
+	// Server keeps the agent's access key valid while it is pending uninstall; the
+	// agent itself enforces that it only acts on UNINSTALL/CANCEL/REQUEST_DIAGNOSTICS
+	// while awaiting the uninstall (see the dispatcher's uninstall gate).
+	//
+	// An agent-detected unenroll (IsDetected, e.g. an invalid API key) is not part
+	// of that flow and cannot keep communicating, so close the gateway loop.
+	if action.IsDetected {
+		for _, c := range h.closers {
+			c()
+		}
 	}
 
 	return nil

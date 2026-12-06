@@ -52,6 +52,54 @@ type ActionDispatcher struct {
 	lastUpgradeDetails *details.Details
 	// lastUpgradeDetailsIsSet is necessary to differentiate if lastUpgradeDetails is set to nil or is never set
 	lastUpgradeDetailsIsSet bool
+	// uninstallPendingObserver, when set, is notified after each dispatch with the
+	// UNINSTALL action currently held in the queue for its grace period (or nil
+	// when none is pending) so the coordinator can surface an "Uninstall pending"
+	// state that is visible in Fleet.
+	uninstallPendingObserver func(pending *fleetapi.ActionUninstall)
+	// verifyUninstallSignature, when set, verifies an UNINSTALL action's signature
+	// on receipt. An action that fails verification is not scheduled, so it is
+	// dispatched (and rejected by the handler) immediately rather than after its
+	// grace period.
+	verifyUninstallSignature func(action *fleetapi.ActionUninstall) error
+	// wasUnenrolled, when set, reports whether the agent has been unenrolled and
+	// is therefore awaiting a remote uninstall. The agent is the authoritative
+	// source of its own state, so the dispatcher (not Fleet Server) enforces the
+	// remote-uninstall action policy: see gateUninstallActions.
+	wasUnenrolled func() bool
+	// remoteUninstallEnabled, when set, reports whether the Fleet remote UNINSTALL
+	// capability is enabled for this agent (it can be disabled per-agent from Fleet
+	// via agent.features.remote_uninstall.enabled: false). When it is disabled the
+	// dispatcher rejects UNINSTALL actions: see gateUninstallActions.
+	remoteUninstallEnabled func() bool
+}
+
+// SetUninstallPendingObserver registers a callback that is notified, after every
+// dispatch cycle, of the UNINSTALL action pending in the grace-period queue (or
+// nil when none is pending). It is used to report an "Uninstall pending" state.
+func (ad *ActionDispatcher) SetUninstallPendingObserver(fn func(pending *fleetapi.ActionUninstall)) {
+	ad.uninstallPendingObserver = fn
+}
+
+// SetUninstallSignatureVerifier registers a callback used to verify an UNINSTALL
+// action's signature on receipt, so an action with a missing or invalid signature
+// is rejected immediately instead of waiting out its grace period.
+func (ad *ActionDispatcher) SetUninstallSignatureVerifier(fn func(action *fleetapi.ActionUninstall) error) {
+	ad.verifyUninstallSignature = fn
+}
+
+// SetWasUnenrolled registers a predicate reporting whether the agent has been
+// unenrolled (and is therefore awaiting a remote uninstall). It gates which
+// freshly received actions the dispatcher will act on; see gateUninstallActions.
+func (ad *ActionDispatcher) SetWasUnenrolled(fn func() bool) {
+	ad.wasUnenrolled = fn
+}
+
+// SetRemoteUninstallEnabled registers a predicate reporting whether the Fleet
+// remote UNINSTALL capability is enabled for this agent. When it reports false
+// the dispatcher rejects UNINSTALL actions; see gateUninstallActions.
+func (ad *ActionDispatcher) SetRemoteUninstallEnabled(fn func() bool) {
+	ad.remoteUninstallEnabled = fn
 }
 
 // New creates a new action dispatcher.
@@ -123,8 +171,22 @@ func (ad *ActionDispatcher) Dispatch(ctx context.Context, detailsSetter details.
 
 	upgradeDetailsNeedUpdate := false
 
+	// Enforce the remote-uninstall action policy from the agent side (the agent
+	// is the authoritative source of its own state): reject a freshly received
+	// UNINSTALL unless the agent has been unenrolled, and while the agent is
+	// awaiting an uninstall reject any action other than
+	// UNINSTALL/CANCEL/REQUEST_DIAGNOSTICS.
+	actions = ad.gateUninstallActions(ctx, actions, acker)
+
 	// remove duplicate upgrade actions from fleetgateway actions and remove all upgrade actions in the queue
 	actions = ad.compactAndRemoveQueuedUpgrades(actions, &upgradeDetailsNeedUpdate)
+
+	// perform the receipt-time handling of freshly received UNINSTALL actions:
+	// drop duplicates, verify their signature, reject any whose start_time is
+	// outside the allowed grace-period window or that could never run before
+	// expiring. Accepted actions keep their start_time and are moved into the
+	// (cancellable, persisted) queue below by queueScheduledActions.
+	actions = ad.scheduleUninstallActions(now, actions)
 
 	// add any scheduled actions to the queue (we don't check the start time here, as we will check it later)
 	// and remove them from the passed actions
@@ -145,6 +207,11 @@ func (ad *ActionDispatcher) Dispatch(ctx context.Context, detailsSetter details.
 		ad.log.Errorf("failed to persist action_queue: %v", err)
 	}
 
+	// Surface (or clear) the "Uninstall pending" state based on what remains queued
+	// after the due actions have been dequeued above. Runs every cycle, including
+	// when there are no actions to dispatch, so cancel/expiry/restart stay in sync.
+	ad.reportUninstallPending()
+
 	if len(actions) == 0 {
 		ad.log.Debug("No action to dispatch")
 		return
@@ -161,6 +228,23 @@ func (ad *ActionDispatcher) Dispatch(ctx context.Context, detailsSetter details.
 		if err = ctx.Err(); err != nil {
 			ad.errCh <- err
 			return
+		}
+
+		// Re-check uninstall eligibility immediately before dispatching, using the
+		// agent's current state. An earlier action in this batch may have changed it
+		// (an UNENROLL earlier in the batch puts the agent into the awaiting-uninstall
+		// state), and an action dequeued from the persisted queue may have become
+		// ineligible since it was queued in an earlier check-in. The receipt-time gate
+		// at the top of Dispatch cannot observe these transitions because it runs
+		// before any handler. On rejection the failure is acked (committed below) and
+		// the action is not dispatched.
+		if rejectErr := ad.uninstallGateError(action); rejectErr != nil {
+			ad.log.Warnf("rejecting action id %q of type %q before dispatch: %v", action.ID(), action.Type(), rejectErr)
+			markActionError(action, rejectErr)
+			if ackErr := acker.Ack(ctx, action); ackErr != nil {
+				ad.log.Errorf("failed to ack rejected action id %q: %v", action.ID(), ackErr)
+			}
+			continue
 		}
 
 		if err := ad.dispatchAction(ctx, action, acker); err != nil {
@@ -199,12 +283,306 @@ func (ad *ActionDispatcher) dispatchAction(ctx context.Context, a fleetapi.Actio
 	return handler.Handle(ctx, a, acker)
 }
 
+var (
+	// errUninstallRequiresUnenroll is recorded on an UNINSTALL received by an
+	// agent that has not been unenrolled first.
+	errUninstallRequiresUnenroll = errors.New("UNINSTALL rejected: the agent must be unenrolled before it can be uninstalled")
+	// errActionWhileAwaitingUninstall is recorded on a disallowed action received
+	// while the agent is awaiting a remote uninstall.
+	errActionWhileAwaitingUninstall = errors.New("action rejected: the unenrolled agent only accepts UNINSTALL, CANCEL and REQUEST_DIAGNOSTICS while awaiting uninstall")
+	// errUninstallDisabled is recorded on an UNINSTALL received while the remote
+	// uninstall capability is disabled for the agent (via the policy feature flag).
+	errUninstallDisabled = errors.New("UNINSTALL rejected: the remote uninstall capability is disabled for this agent")
+)
+
+// gateUninstallActions enforces, from the agent side, which freshly received
+// actions are valid given the agent's unenroll state:
+//
+//   - an UNINSTALL is rejected when the remote uninstall capability is disabled
+//     for this agent (agent.features.remote_uninstall.enabled: false), regardless
+//     of the unenroll state;
+//   - while the agent is awaiting a remote uninstall (it has been unenrolled) it
+//     only accepts UNINSTALL, its grace-period CANCEL, and REQUEST_DIAGNOSTICS
+//     (see isAllowedWhileAwaitingUninstall); every other action is rejected;
+//   - otherwise an UNINSTALL is rejected because the agent must be unenrolled
+//     first.
+//
+// Rejected actions are acknowledged to Fleet with the failure (so the operator
+// sees why) and dropped from the returned slice. The agent persists its
+// unenroll state (state store), so this remains correct across check-ins and is
+// robust to a lost unenroll ack, unlike a decision made from Fleet Server's
+// (possibly stale) view of the agent.
+func (ad *ActionDispatcher) gateUninstallActions(ctx context.Context, actions []fleetapi.Action, acker acker.Acker) []fleetapi.Action {
+	// Without the unenroll-state predicate (e.g. not wired) the dispatcher does
+	// not gate; the agent's state cannot be determined so no action is rejected.
+	if ad.wasUnenrolled == nil {
+		return actions
+	}
+
+	kept := make([]fleetapi.Action, 0, len(actions))
+	rejected := false
+	for _, a := range actions {
+		rejectErr := ad.uninstallGateError(a)
+		if rejectErr == nil {
+			kept = append(kept, a)
+			continue
+		}
+
+		ad.log.Warnf("rejecting action id %q of type %q: %v", a.ID(), a.Type(), rejectErr)
+		markActionError(a, rejectErr)
+		if err := acker.Ack(ctx, a); err != nil {
+			ad.log.Errorf("failed to ack rejected action id %q: %v", a.ID(), err)
+		}
+		rejected = true
+	}
+
+	if rejected {
+		// Flush the rejection acks now: when no actions remain the normal dispatch
+		// path returns early and would otherwise skip the commit.
+		if err := acker.Commit(ctx); err != nil {
+			ad.log.Errorf("failed to commit rejected action acks: %v", err)
+		}
+	}
+
+	return kept
+}
+
+// uninstallGateError returns the reason an action must be rejected under the
+// agent-enforced remote-uninstall policy given the agent's current state, or nil
+// when the action may proceed. It reads the agent's state (wasUnenrolled,
+// remoteUninstallEnabled) on every call, so it reflects state changes made by an
+// earlier action in the same dispatch batch. It returns nil when the
+// unenroll-state predicate is not wired (the agent's state cannot be determined).
+func (ad *ActionDispatcher) uninstallGateError(a fleetapi.Action) error {
+	if ad.wasUnenrolled == nil {
+		return nil
+	}
+	awaitingUninstall := ad.wasUnenrolled()
+	// The remote uninstall capability can be disabled per-agent from Fleet. When
+	// it is, the agent must not honor an UNINSTALL even if one is delivered: Fleet
+	// should not send one (the agent stops advertising uninstallable), but the
+	// agent is the authoritative enforcer of its own policy.
+	remoteUninstallDisabled := ad.remoteUninstallEnabled != nil && !ad.remoteUninstallEnabled()
+	switch {
+	case a.Type() == fleetapi.ActionTypeUninstall && remoteUninstallDisabled:
+		return errUninstallDisabled
+	case awaitingUninstall && !isAllowedWhileAwaitingUninstall(a.Type()):
+		return errActionWhileAwaitingUninstall
+	case !awaitingUninstall && a.Type() == fleetapi.ActionTypeUninstall:
+		return errUninstallRequiresUnenroll
+	}
+	return nil
+}
+
+// isAllowedWhileAwaitingUninstall reports whether an action type may be acted on
+// by an unenrolled agent that is awaiting a remote uninstall. Only the UNINSTALL
+// itself, its grace-period CANCEL, and REQUEST_DIAGNOSTICS are allowed.
+//
+// POLICY_CHANGE is intentionally rejected: a bare policy change is not a reliable
+// signal of an operator's intent to re-enroll (a stray or buggy policy change
+// could otherwise silently take the agent out of the awaiting-uninstall state and
+// abort a pending uninstall). A dedicated re-enroll mechanism is tracked
+// separately; until it exists an agent awaiting a remote uninstall stays in that
+// state until it is uninstalled, the uninstall is cancelled, or it is re-enrolled
+// out of band (for example by re-running the enroll command).
+func isAllowedWhileAwaitingUninstall(actionType string) bool {
+	switch actionType {
+	case fleetapi.ActionTypeUninstall, fleetapi.ActionTypeCancel,
+		fleetapi.ActionTypeDiagnostics:
+		return true
+	default:
+		return false
+	}
+}
+
+// markActionError records err on the action when its type carries an error
+// field, so the failure is reported to Fleet in the ack. Action types without
+// such a field are still acknowledged (so Fleet stops redelivering them) but
+// without a recorded error.
+func markActionError(a fleetapi.Action, err error) {
+	switch act := a.(type) {
+	case *fleetapi.ActionUpgrade:
+		act.SetError(err)
+	case *fleetapi.ActionRestart:
+		act.Err = err
+	case *fleetapi.ActionUninstall:
+		act.Err = err
+	case *fleetapi.ActionMigrate:
+		act.Err = err
+	case *fleetapi.ActionPrivilegeLevelChange:
+		act.Err = err
+	case *fleetapi.ActionApp:
+		// Input actions (e.g. osquery, response actions) carry the error as a
+		// string. Record it so a rejected input action is acked as failed rather
+		// than silently acked as successful even though it never ran.
+		act.Error = err.Error()
+	}
+}
+
 func detectTypes(actions []fleetapi.Action) []string {
 	str := make([]string, len(actions))
 	for idx, action := range actions {
 		str[idx] = reflect.TypeOf(action).String()
 	}
 	return str
+}
+
+const (
+	// minUninstallGracePeriod and maxUninstallGracePeriod bound the grace period
+	// an UNINSTALL action may schedule through its start_time, measured from the
+	// action's creation time in Fleet (created_at). The agent rejects an action
+	// whose start_time is sooner than minUninstallGracePeriod after created_at
+	// (including an immediate or absent start_time) or later than
+	// maxUninstallGracePeriod after created_at. This guarantees operators a
+	// predictable window to cancel an accidental uninstall and prevents one from
+	// being scheduled too soon or arbitrarily far in the future.
+	minUninstallGracePeriod = time.Hour
+	maxUninstallGracePeriod = 24 * time.Hour
+
+	// uninstallGracePeriodLowerTolerance relaxes the lower bound slightly so an
+	// action is not rejected over sub-second/clock skew. Kibana computes
+	// start_time = now + delay before Fleet stamps created_at (the action's
+	// @timestamp), so for a delay equal to minUninstallGracePeriod (the default)
+	// start_time can land a few hundred milliseconds before created_at +
+	// minUninstallGracePeriod. This tolerance (which also absorbs clock skew and
+	// delivery latency) accepts such actions without meaningfully weakening the
+	// one-hour floor.
+	uninstallGracePeriodLowerTolerance = time.Minute
+)
+
+// scheduleUninstallActions performs the receipt-time handling of freshly received
+// UNINSTALL actions before they are queued or dispatched. The grace period is
+// expressed by the action's Fleet-provided start_time (the two-step uninstall
+// design): actions with a future start_time are moved into the cancellable,
+// persisted queue by queueScheduledActions, giving operators a window to cancel;
+// actions without one are dispatched immediately.
+//
+// It returns the actions to continue processing with and:
+//   - drops an UNINSTALL whose id is already pending in the queue (a Fleet
+//     redelivery, e.g. after a restart restored the original) so we never spawn
+//     more than one uninstaller for the same action;
+//   - verifies the signature on receipt so a missing/invalid signature is rejected
+//     immediately and a tampered action is never scheduled;
+//   - rejects an action that could never run before it expires so the queue does
+//     not silently drop it (terminal actions must be acked).
+func (ad *ActionDispatcher) scheduleUninstallActions(now time.Time, input []fleetapi.Action) []fleetapi.Action {
+	actions := make([]fleetapi.Action, 0, len(input))
+	for _, action := range input {
+		ua, ok := action.(*fleetapi.ActionUninstall)
+		if !ok {
+			actions = append(actions, action)
+			continue
+		}
+
+		// Deduplicate against the queue: if an uninstall with this id is already
+		// pending (restored from the persisted queue on restart and redelivered by
+		// Fleet), drop the duplicate so we do not spawn multiple uninstallers.
+		if ad.queueContainsActionID(ua.ID()) {
+			ad.log.Debugf("uninstall action %s is already pending in the queue, dropping duplicate", ua.ID())
+			continue
+		}
+
+		// Keep the action for further processing. A valid action keeps its
+		// start_time and is moved into the (cancellable, persisted) queue by
+		// queueScheduledActions; a rejected one has its start_time cleared below so
+		// it is dispatched immediately and the handler acknowledges the failure.
+		actions = append(actions, action)
+
+		// Verify the signature on receipt so a missing/invalid signature is rejected
+		// immediately and a tampered action is never scheduled. On failure clear the
+		// start_time so the action is not queued but dispatched immediately, where the
+		// handler rejects it (the error is not acked, so a tampered action is never
+		// acknowledged).
+		if ad.verifyUninstallSignature != nil {
+			if err := ad.verifyUninstallSignature(ua); err != nil {
+				ad.log.Warnf("uninstall action %s failed signature verification on receipt, not scheduling: %v", ua.ID(), err)
+				ua.ActionStartTime = ""
+				continue
+			}
+		}
+
+		// Enforce the grace-period window on receipt: the uninstall start_time must
+		// be between minUninstallGracePeriod and maxUninstallGracePeriod after the
+		// action was created in Fleet. Anchoring on the creation time (not the
+		// agent's receipt time) keeps the window independent of delivery latency,
+		// so an action is not wrongly rejected because it was delivered late. An
+		// action with no/invalid start_time, or one whose window is too short or
+		// too long, is rejected: clear the start_time and record the error so it is
+		// dispatched immediately and the handler acknowledges the failure.
+		anchor := now
+		if created, cerr := ua.CreatedAt(); cerr == nil {
+			anchor = created
+		}
+		start, serr := ua.StartTime()
+		switch {
+		case serr != nil:
+			ua.Err = fmt.Errorf("uninstall action rejected: a start_time between %s and %s after the action creation time is required, but it is missing or invalid", minUninstallGracePeriod, maxUninstallGracePeriod)
+		case start.Before(anchor.Add(minUninstallGracePeriod - uninstallGracePeriodLowerTolerance)):
+			ua.Err = fmt.Errorf("uninstall start_time %s is too soon: it must be at least %s (minus a %s tolerance) after the action creation time %s", ua.ActionStartTime, minUninstallGracePeriod, uninstallGracePeriodLowerTolerance, anchor.Format(time.RFC3339))
+		case start.After(anchor.Add(maxUninstallGracePeriod)):
+			ua.Err = fmt.Errorf("uninstall start_time %s is too far out: it must be at most %s after the action creation time %s", ua.ActionStartTime, maxUninstallGracePeriod, anchor.Format(time.RFC3339))
+		}
+		if ua.Err != nil {
+			ua.ActionStartTime = ""
+			ad.log.Warnf("uninstall action %s rejected: %v", ua.ID(), ua.Err)
+			continue
+		}
+
+		// Also reject an action that could never run before it expires — one with a
+		// malformed expiration, one already expired, or one whose start_time is at
+		// or after the expiration. These must be rejected here (start_time cleared,
+		// Err set) so the action is dispatched immediately and the handler
+		// fail-acks it: a valid start_time would otherwise queue it, and
+		// mergeWithQueuedActions would silently drop it on a malformed/expired
+		// value without acknowledging it. A backdated created_at can place a
+		// valid-window start_time in the past, so the already-expired case is
+		// checked explicitly rather than inferred from the start_time. Only a
+		// missing expiration (ErrNoExpiration, the action never expires) stays
+		// eligible for scheduling.
+		exp, experr := ua.Expiration()
+		switch {
+		case errors.Is(experr, fleetapi.ErrNoExpiration):
+			// No expiration: the action never expires; nothing more to check.
+		case experr != nil:
+			ua.Err = fmt.Errorf("uninstall action has an invalid expiration: %w", experr)
+		case now.After(exp):
+			ua.Err = fmt.Errorf("uninstall action already expired at %s", ua.ActionExpiration)
+		case !start.Before(exp):
+			ua.Err = fmt.Errorf("uninstall start_time %s is at or after the action expiration %s", ua.ActionStartTime, ua.ActionExpiration)
+		}
+		if ua.Err != nil {
+			ua.ActionStartTime = ""
+			ad.log.Warnf("uninstall action %s will not be scheduled: %v", ua.ID(), ua.Err)
+		}
+	}
+	return actions
+}
+
+// queueContainsActionID reports whether an action with the given id is already in
+// the scheduled-action queue.
+func (ad *ActionDispatcher) queueContainsActionID(id string) bool {
+	for _, a := range ad.queue.Actions() {
+		if a.ID() == id {
+			return true
+		}
+	}
+	return false
+}
+
+// reportUninstallPending notifies the registered observer of the UNINSTALL action
+// currently held in the queue for its grace period, or nil when none is pending.
+func (ad *ActionDispatcher) reportUninstallPending() {
+	if ad.uninstallPendingObserver == nil {
+		return
+	}
+	var pending *fleetapi.ActionUninstall
+	for _, action := range ad.queue.Actions() {
+		if ua, ok := action.(*fleetapi.ActionUninstall); ok {
+			pending = ua
+			break
+		}
+	}
+	ad.uninstallPendingObserver(pending)
 }
 
 // queueScheduledActions will add any action in actions with a valid start time to the queue and return the rest.
@@ -306,6 +684,16 @@ func (ad *ActionDispatcher) mergeWithQueuedActions(ts time.Time, actions []fleet
 				// this is an expired upgrade action thus we need to recalculate the upgrade details
 				*upgradeDetailsNeedUpdate = true
 				expiredUpgradeActions = append(expiredUpgradeActions, action)
+			} else if ua, ok := action.(*fleetapi.ActionUninstall); ok {
+				// An UNINSTALL that was valid when queued but expired before its
+				// start_time arrived (for example the host was stopped, or it sat
+				// between dispatcher flushes) is terminal: Fleet needs the result, so
+				// it must not be silently dropped. Route it to its handler with the
+				// error set so the handler acknowledges the failure without executing
+				// the uninstall (see the action.Err branch in the UNINSTALL handler).
+				ua.Err = fmt.Errorf("uninstall action expired at %s before it could run", ua.ActionExpiration)
+				ad.log.Warnf("queued uninstall action %s expired before running; acknowledging the failure", ua.ID())
+				actions = append(actions, action)
 			} else {
 				expired = append(expired, action)
 			}

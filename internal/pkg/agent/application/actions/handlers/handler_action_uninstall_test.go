@@ -155,6 +155,48 @@ func TestActionUninstallHandler(t *testing.T) {
 		coord.AssertCalled(t, "Uninstall", mock.Anything, action)
 		ack.AssertNotCalled(t, "Ack", mock.Anything, mock.Anything)
 	})
+
+	// While the agent awaits a remote uninstall the live protection key has been
+	// reset, so the handler must verify the signature with the key captured at
+	// unenroll time, provided via SetSignatureValidationKeyFn.
+	t.Run("signature is verified with the overridden key, not the live protection key", func(t *testing.T) {
+		priv1, _ := genSignKey(t)
+		_, pub2 := genSignKey(t) // a different key
+		action := &fleetapi.ActionUninstall{ActionID: "u-override", ActionType: fleetapi.ActionTypeUninstall}
+		action.Signature = signUninstallAction(t, action.ActionID, "",
+			time.Now().Add(time.Hour).UTC().Format(time.RFC3339), priv1)
+
+		// Live protection has no key: without the override a signed action would
+		// skip cryptographic verification and be accepted. The override forces
+		// verification against pub2, which does not match the signature made with
+		// priv1, so the action must be rejected.
+		coord := &fakeUninstallCoordinator{protectionConfig: protection.Config{}}
+		ack := &fakeAcker{}
+
+		h := NewUninstall(log, &info.AgentInfo{}, coord)
+		h.SetSignatureValidationKeyFn(func() []byte { return pub2 })
+
+		err := h.Handle(t.Context(), action, ack)
+		require.Error(t, err, "the overridden key must drive signature verification")
+		coord.AssertNotCalled(t, "Uninstall", mock.Anything, mock.Anything)
+	})
+
+	t.Run("valid signature against the overridden key proceeds to uninstall", func(t *testing.T) {
+		priv, pubDER := genSignKey(t)
+		action := &fleetapi.ActionUninstall{ActionID: "u-override-ok", ActionType: fleetapi.ActionTypeUninstall}
+		action.Signature = signUninstallAction(t, action.ActionID, "",
+			time.Now().Add(time.Hour).UTC().Format(time.RFC3339), priv)
+
+		coord := &fakeUninstallCoordinator{protectionConfig: protection.Config{}} // live key reset/empty
+		coord.On("Uninstall", mock.Anything, action).Return(nil)
+		ack := &fakeAcker{}
+
+		h := NewUninstall(log, &info.AgentInfo{}, coord)
+		h.SetSignatureValidationKeyFn(func() []byte { return pubDER })
+
+		require.NoError(t, h.Handle(t.Context(), action, ack))
+		coord.AssertCalled(t, "Uninstall", mock.Anything, action)
+	})
 }
 
 // genSignKey returns an ECDSA private key and the DER-encoded PKIX public key to
