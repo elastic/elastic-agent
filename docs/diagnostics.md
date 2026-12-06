@@ -40,6 +40,16 @@ collector:            # present when the OTel runtime is in use
   timestamp: <RFC3339>
   components: {}      # per-pipeline and per-component status, same shape, nested
 upgrade_details: {}   # only while an upgrade is in progress or recently finished
+cpu_limit:            # present whenever the agent has the CPU limit controller, also with no cap
+  state: <string>               # disabled, pending, applied, unsupported or degraded
+  configured_percent: <int>     # the requested cap in percent, 0 with no cap
+  target_cpus: <float>          # the quota the cap asks for, 0 with no cap or before the CPU count is read
+  active_quota: <string>        # the quota set on the agent: unknown, none or set
+  active_quota_cpus: <float>    # only when active_quota is set
+  effective_quota: <string>     # the quota that applies after the limits above the agent: unknown, none or set
+  effective_quota_cpus: <float> # only when effective_quota is set
+  error: <string>               # only when state is degraded
+  reason: <string>              # only when state is unsupported
 components:
   - id: <string>
     state:
