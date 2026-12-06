@@ -24,6 +24,7 @@ import (
 
 	"github.com/jedib0t/go-pretty/v6/list"
 
+	"github.com/elastic/elastic-agent/internal/pkg/agent/application/cpulimit"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/errors"
 	"github.com/elastic/elastic-agent/internal/pkg/cli"
 )
@@ -192,8 +193,71 @@ func listAgentState(l list.Writer, state *client.AgentState, all bool) {
 		l.UnIndent()
 	}
 
+	listCPULimit(l, state.CPULimit, all)
+
 	// Upgrade details
 	listUpgradeDetails(l, state.UpgradeDetails)
+}
+
+func listCPULimit(l list.Writer, s *client.CPULimitState, all bool) {
+	if s == nil {
+		return
+	}
+	// Any state other than these two is shown.
+	state := cpulimit.State(s.State)
+	hidden := state == cpulimit.StateDisabled || state == cpulimit.StateApplied
+	if !all && hidden {
+		return
+	}
+
+	l.AppendItem("cpu_limit")
+	l.Indent()
+	l.AppendItem("state: " + s.State)
+	if state == cpulimit.StateDisabled {
+		l.UnIndent()
+		return
+	}
+	if s.ConfiguredPercent == 0 {
+		l.AppendItem("configured: off")
+	} else {
+		l.AppendItem(fmt.Sprintf("configured: %d%%", s.ConfiguredPercent))
+	}
+	if s.TargetCPUs > 0 {
+		l.AppendItem(fmt.Sprintf("target_cpus: %.2f", s.TargetCPUs))
+	}
+	l.AppendItem("active_quota: " + formatQuota(s.ActiveQuota, s.ActiveQuotaCPUs))
+	if all {
+		l.AppendItem("effective_quota: " + formatQuota(s.EffectiveQuota, s.EffectiveQuotaCPUs))
+		if limitedByParentQuota(s) {
+			l.AppendItem("limited_by: a quota above the Agent")
+		}
+	}
+	if s.Error != "" {
+		l.AppendItem("error: " + s.Error)
+	}
+	if s.Reason != "" {
+		l.AppendItem("reason: " + s.Reason)
+	}
+	l.UnIndent()
+}
+
+// formatQuota returns the quota kind, or the number of CPUs when the quota is set.
+func formatQuota(kind string, cpus float64) string {
+	if kind == string(cpulimit.QuotaSet) {
+		return fmt.Sprintf("%.2f CPUs", cpus)
+	}
+	return kind
+}
+
+// limitedByParentQuota reports whether a quota above the Agent service is lower than the Agent quota. Both quotas must
+// be set, because a set effective quota without a set active quota can be the Agent quota itself. Differences up to
+// 0.01 CPUs are ignored.
+func limitedByParentQuota(s *client.CPULimitState) bool {
+	if s.ActiveQuota != string(cpulimit.QuotaSet) || s.EffectiveQuota != string(cpulimit.QuotaSet) {
+		return false
+	}
+	// The margin keeps a difference of exactly 0.01 below the limit despite float rounding.
+	return s.ActiveQuotaCPUs-s.EffectiveQuotaCPUs > 0.01+1e-9
 }
 
 func listUpgradeDetails(l list.Writer, upgradeDetails *cproto.UpgradeDetails) {

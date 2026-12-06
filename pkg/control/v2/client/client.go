@@ -150,6 +150,33 @@ type AgentState struct {
 	FleetMessage   string                 `yaml:"fleet_message"`
 	UpgradeDetails *cproto.UpgradeDetails `json:"upgrade_details,omitempty" yaml:"upgrade_details,omitempty"`
 	Collector      *CollectorComponent    `json:"collector,omitempty" yaml:"collector,omitempty"`
+	// CPULimit is the CPU cap state, also set when the cap is off. It is nil when the Elastic Agent has no CPU limit
+	// controller.
+	CPULimit *CPULimitState `json:"cpu_limit,omitempty" yaml:"cpu_limit,omitempty"`
+}
+
+// CPULimitState is the state of the CPU cap shared by the Elastic Agent and its components.
+type CPULimitState struct {
+	// State is disabled, pending, applied, unsupported or degraded.
+	State string `json:"state" yaml:"state"`
+	// ConfiguredPercent is the configured cap as a percentage of the host CPU capacity, from 1 to 100. It is 0 when the
+	// cap is off.
+	ConfiguredPercent uint32 `json:"configured_percent" yaml:"configured_percent"`
+	// TargetCPUs is the quota the cap asks for, in CPUs. It is 0 when no cap is requested or the CPU count is not known.
+	TargetCPUs float64 `json:"target_cpus" yaml:"target_cpus"`
+	// ActiveQuota is the kind of the quota set on the Elastic Agent: unknown, none or set.
+	ActiveQuota string `json:"active_quota" yaml:"active_quota"`
+	// ActiveQuotaCPUs is the active quota in CPUs. It is 0 unless ActiveQuota is "set".
+	ActiveQuotaCPUs float64 `json:"active_quota_cpus,omitempty" yaml:"active_quota_cpus,omitempty"`
+	// EffectiveQuota is the kind of the lowest CPU quota on the Elastic Agent service and its parents: unknown, none or
+	// set.
+	EffectiveQuota string `json:"effective_quota" yaml:"effective_quota"`
+	// EffectiveQuotaCPUs is the effective quota in CPUs. It is 0 unless EffectiveQuota is "set".
+	EffectiveQuotaCPUs float64 `json:"effective_quota_cpus,omitempty" yaml:"effective_quota_cpus,omitempty"`
+	// Error is the unexpected failure. It is set only when State is degraded.
+	Error string `json:"error,omitempty" yaml:"error,omitempty"`
+	// Reason tells why enforcement is unavailable on this host. It is set only when State is unsupported.
+	Reason string `json:"reason,omitempty" yaml:"reason,omitempty"`
 }
 
 // DiagnosticFileResult is a diagnostic file result.
@@ -629,6 +656,19 @@ func toState(res *cproto.StateResponse) (*AgentState, error) {
 			return nil, err
 		}
 		s.Collector = cs
+	}
+	if res.CpuLimit != nil {
+		s.CPULimit = &CPULimitState{
+			State:              res.CpuLimit.State,
+			ConfiguredPercent:  res.CpuLimit.ConfiguredPercent,
+			TargetCPUs:         res.CpuLimit.TargetCpus,
+			ActiveQuota:        res.CpuLimit.ActiveQuota,
+			ActiveQuotaCPUs:    res.CpuLimit.ActiveQuotaCpus,
+			EffectiveQuota:     res.CpuLimit.EffectiveQuota,
+			EffectiveQuotaCPUs: res.CpuLimit.EffectiveQuotaCpus,
+			Error:              res.CpuLimit.Error,
+			Reason:             res.CpuLimit.Reason,
+		}
 	}
 	return s, nil
 }
