@@ -56,7 +56,7 @@ jobs:
 
       - name: Restore Go build cache from macOS unit tests
         if: runner.os == 'macOS'
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: ${{ steps.go.outputs.GOCACHE }}
           key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-test:unit-${{ hashFiles('go.sum', 'internal/edot/go.sum') }}
@@ -64,7 +64,7 @@ jobs:
 
       - name: Restore golangci-lint cache
         if: github.event_name == 'pull_request'
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@v6
         with:
           path: &lint-cache-path ${{ runner.temp }}/golangci-lint-cache
           key: &lint-cache-key golangci-lint-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.go-version', '.golangci-lint-version', '.golangci.yml') }}-${{ hashFiles('go.sum', 'internal/edot/go.sum') }}
@@ -98,7 +98,7 @@ jobs:
 
       - name: Save golangci-lint cache on branch pushes
         if: github.event_name == 'push'
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@v6
         with:
           path: *lint-cache-path
           key: *lint-cache-key
