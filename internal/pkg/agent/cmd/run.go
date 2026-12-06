@@ -335,6 +335,10 @@ func runElasticAgent(
 		"agent.version", version.GetAgentPackageVersion(),
 		"agent.unprivileged", !isRoot)
 
+	if release.IsEDRFlavor() {
+		l.Warn("The EDR flavor of Elastic Agent is in technical preview. Its features and behavior may change in future releases.")
+	}
+
 	if err := tryDelayEnroll(ctx, l); err != nil {
 		return errors.New(err, "failed to perform delayed enrollment")
 	}

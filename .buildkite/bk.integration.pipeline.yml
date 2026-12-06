@@ -16,9 +16,9 @@ env:
   IMAGE_RHEL_10: "platform-ingest-elastic-agent-rhel-10-1794704524"
   IMAGE_DEBIAN_11: "platform-ingest-elastic-agent-debian-11-1794704524"
   IMAGE_DEBIAN_13: "platform-ingest-elastic-agent-debian-13-1794704524"
-  IMAGE_WIN_2022: "platform-ingest-elastic-agent-windows-2022-1794704524"
+  IMAGE_WIN_2022: "platform-ingest-elastic-agent-windows-2022-1796402183"
   IMAGE_WIN_2025: "platform-ingest-elastic-agent-windows-2025-1794704524"
-  IMAGE_WIN_2016: "platform-ingest-elastic-agent-windows-2016-1794704524"
+  IMAGE_WIN_2016: "platform-ingest-elastic-agent-windows-2016-1796402183"
   IMAGE_WIN_10: "platform-ingest-elastic-agent-windows-10-pro"
   IMAGE_WIN_11: "platform-ingest-elastic-agent-windows-11-pro"
   IMAGE_WIN_11_ARM64: "platform-ingest-elastic-agent-windows-11-pro-arm64"
@@ -63,6 +63,7 @@ common:
   - windows_variants: &windows_variants
       - "default"
       - "fleet"
+      - "fleet-edr"
       - "fleet-endpoint-security"
       - "fleet-endpoint-security-mtls"
       - "fleet-privileged"
@@ -81,6 +82,7 @@ common:
     - fleet
     - fleet-airgapped
     - fleet-airgapped-privileged
+    - fleet-edr
     - fleet-endpoint-security
     - fleet-endpoint-security-mtls
     - fleet-privileged
