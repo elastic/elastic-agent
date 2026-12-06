@@ -16,9 +16,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths/pathstest"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/transpiler"
 	"github.com/elastic/elastic-agent/internal/pkg/composable"
 	"github.com/elastic/elastic-agent/internal/pkg/composable/include"
+	"github.com/elastic/elastic-agent/internal/pkg/composable/providers/agent"
 	"github.com/elastic/elastic-agent/internal/pkg/config"
 	corecomp "github.com/elastic/elastic-agent/internal/pkg/core/composable"
 	"github.com/elastic/elastic-agent/pkg/core/logger"
@@ -545,3 +547,25 @@ func (c *customFetchProvider) Fetch(key string) (string, bool) {
 
 // validate it registers as a fetch provider
 var _ corecomp.FetchContextProvider = (*customFetchProvider)(nil)
+
+func TestObserveReturnsAgentID(t *testing.T) {
+	pathstest.SetConfig(t, t.TempDir())
+	log, err := logger.New("test", false)
+	require.NoError(t, err)
+
+	providers := composable.NewProviderRegistry()
+	providers.MustAddContextProvider("agent", agent.ContextProviderBuilder)
+	c, err := composable.NewWithProviders(log, nil, false, providers)
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	go func() { _ = c.Run(ctx) }()
+	<-c.Watch() // initial empty vars
+
+	vars, err := c.Observe(ctx, []string{"agent.id"})
+	require.NoError(t, err)
+	require.NotEmpty(t, vars)
+	_, found := vars[0].Lookup("agent.id")
+	require.True(t, found, "agent.id must be available to the first Observe that references it")
+}
