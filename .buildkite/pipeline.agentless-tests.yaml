@@ -18,7 +18,7 @@ steps:
   - label: ":docker: Validate docker image is built for all architectures"
     command: ".buildkite/scripts/steps/validate-agentless-docker-image.sh"
     agents:
-      image: "docker.elastic.co/ci-agent-images/observability/oci-image-tools-agent:latest@sha256:a4ababd1347111759babc05c9ad5a680f4af48892784951358488b7e7fc94af9"
+      image: "docker.elastic.co/ci-agent-images/observability/oci-image-tools-agent:latest@sha256:901af91ae1315bf72e3af31f1c3192d44a245c158e67a86c27ba82c7f0dfefac"
     plugins:
       # disable_logout: the plugin's pre-exit logout re-reads the registry hostname from
       # Vault. Long jobs outlive their Vault token, so the logout 403s and fails the job
@@ -32,7 +32,7 @@ steps:
   - label: ":pipeline::grey_question::seedling: Trigger service tests for ${ENVIRONMENT}"
     command: ".buildkite/scripts/steps/run-agentless-tests.sh"
     agents:
-      image: "docker.elastic.co/ci-agent-images/quality-gate-seedling:0.0.4@sha256:b15aa65183fd9ac4b3ad2b01287ee8c47382a74450485b012bade5331fefeae9"
+      image: "docker.elastic.co/ci-agent-images/quality-gate-seedling:0.0.7@sha256:6e1a5b772b72df8674d7ef132f3bb62370ae765f46e22d69d216518acd370dae"
 
 notify:
   - slack: "${TEAM_CHANNEL}"
