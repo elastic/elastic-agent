@@ -115,6 +115,9 @@ jobs:
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+          # Set the author explicitly. The action defaults it to github.actor, which for
+          # scheduled runs is whoever last edited the cron line, not a stable identity.
+          author: github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>
           commit-message: "docs: update generated documentation for ${{ needs.check-latest.outputs.version }}"
           title: "Update generated documentation"
           body: |
