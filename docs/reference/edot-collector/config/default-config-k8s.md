@@ -78,7 +78,7 @@ Use this setup if you run a self-managed {{stack}}, {{ece}}, or {{eck}} deployme
 | Signal | Exporter | {{es}} API |
 |---|---|---|
 | Traces and logs | [`elasticsearch`] | [Bulk API](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-bulk) |
-| Metrics, including the pre-aggregated {{product.apm}} metrics | [`OTLP/HTTP`](https://github.com/open-telemetry/opentelemetry-collector/tree/main/exporter/otlphttpexporter) | [OTLP/HTTP endpoint](docs-content://manage-data/ingest/otlp-endpoint.md) (`/_otlp`) |
+| Metrics, including the pre-aggregated {{product.apm}} metrics | [OTLP/HTTP](https://github.com/open-telemetry/opentelemetry-collector/tree/main/exporter/otlphttpexporter) | [OTLP/HTTP endpoint](docs-content://manage-data/ingest/otlp-endpoint.md) (`/_otlp`) |
 
 {applies_to}`edot_collector: ga 9.0-9.5` The Gateway Collector sends all signals through the [`elasticsearch`] exporter.
 
