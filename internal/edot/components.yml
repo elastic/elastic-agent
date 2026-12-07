@@ -225,8 +225,8 @@ since:
   prometheusreceiver: v9.0.0
   prometheusremotewriteexporter: v9.6.0
   prometheusremotewritereceiver: v9.3.0
-  prometheusscrapereceiver: v9.6.0
   prometheusremotewritev1receiver: v9.6.0
+  prometheusscrapereceiver: v9.6.0
   rabbitmqreceiver: v9.4.0
   ratelimitprocessor: v9.4.0
   receivercreator: v9.0.0
