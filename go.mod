@@ -50,7 +50,7 @@ require (
 	github.com/open-telemetry/opentelemetry-collector-contrib/extension/bearertokenauthextension v0.166.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/extension/oauth2clientauthextension v0.166.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/pkg/status v0.166.0
-	github.com/openshift/api v0.0.0-20261206212039-a6f83cd54109
+	github.com/openshift/api v0.0.0-20261207105703-485a6b53d986
 	github.com/otiai10/copy v1.14.1
 	github.com/rs/zerolog v1.35.1
 	github.com/sajari/regression v1.0.1
