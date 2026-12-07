@@ -1212,7 +1212,7 @@ func TestScheduleUninstallActions(t *testing.T) {
 	t.Run("a future start time is honored as-is", func(t *testing.T) {
 		d := newTestDispatcher(t)
 		a := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall, ActionStartTime: start}
-		d.scheduleUninstallActions([]fleetapi.Action{a})
+		d.scheduleUninstallActions(now, []fleetapi.Action{a})
 		assert.Equal(t, start, a.ActionStartTime, "the start_time must be preserved for queueScheduledActions")
 		assert.NoError(t, a.Err)
 	})
@@ -1221,7 +1221,7 @@ func TestScheduleUninstallActions(t *testing.T) {
 		d := newTestDispatcher(t)
 		soon := rfc(now.Add(1 * time.Minute))
 		a := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall, ActionStartTime: soon}
-		d.scheduleUninstallActions([]fleetapi.Action{a})
+		d.scheduleUninstallActions(now, []fleetapi.Action{a})
 		assert.Equal(t, soon, a.ActionStartTime, "a near-future start_time must be honored, not rejected as too soon")
 		assert.NoError(t, a.Err)
 	})
@@ -1230,7 +1230,7 @@ func TestScheduleUninstallActions(t *testing.T) {
 		d := newTestDispatcher(t)
 		far := rfc(now.Add(48 * time.Hour))
 		a := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall, ActionStartTime: far}
-		d.scheduleUninstallActions([]fleetapi.Action{a})
+		d.scheduleUninstallActions(now, []fleetapi.Action{a})
 		assert.Equal(t, far, a.ActionStartTime, "a far-future start_time must be honored, not rejected as too far")
 		assert.NoError(t, a.Err)
 	})
@@ -1238,17 +1238,43 @@ func TestScheduleUninstallActions(t *testing.T) {
 	t.Run("a missing start time is honored (dispatched immediately)", func(t *testing.T) {
 		d := newTestDispatcher(t)
 		a := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall}
-		out := d.scheduleUninstallActions([]fleetapi.Action{a})
+		out := d.scheduleUninstallActions(now, []fleetapi.Action{a})
 		assert.Equal(t, []fleetapi.Action{a}, out, "an uninstall without a start_time is passed through for immediate dispatch")
 		assert.Empty(t, a.ActionStartTime)
 		assert.NoError(t, a.Err, "a missing start_time is no longer an error")
+	})
+
+	t.Run("an already-expired action is rejected on receipt", func(t *testing.T) {
+		d := newTestDispatcher(t)
+		// No start_time, so it would otherwise be dispatched immediately and bypass
+		// the queue's expiration check.
+		a := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall, ActionExpiration: rfc(now.Add(-time.Minute))}
+		d.scheduleUninstallActions(now, []fleetapi.Action{a})
+		assert.Empty(t, a.ActionStartTime)
+		require.ErrorContains(t, a.Err, "expired", "an already-expired uninstall must be fail-acked, not executed")
+	})
+
+	t.Run("a malformed expiration is rejected on receipt", func(t *testing.T) {
+		d := newTestDispatcher(t)
+		a := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall, ActionStartTime: start, ActionExpiration: "not-a-time"}
+		d.scheduleUninstallActions(now, []fleetapi.Action{a})
+		assert.Empty(t, a.ActionStartTime, "a malformed expiration must not be queued")
+		require.ErrorContains(t, a.Err, "invalid expiration")
+	})
+
+	t.Run("a future expiration is honored", func(t *testing.T) {
+		d := newTestDispatcher(t)
+		a := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall, ActionStartTime: start, ActionExpiration: rfc(now.Add(24 * time.Hour))}
+		d.scheduleUninstallActions(now, []fleetapi.Action{a})
+		assert.Equal(t, start, a.ActionStartTime, "an action with a valid future expiration must be scheduled")
+		assert.NoError(t, a.Err)
 	})
 
 	t.Run("invalid signature is rejected on receipt and not scheduled", func(t *testing.T) {
 		d := newTestDispatcher(t)
 		d.SetUninstallSignatureVerifier(func(*fleetapi.ActionUninstall) error { return errors.New("bad signature") })
 		a := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall, ActionStartTime: start}
-		d.scheduleUninstallActions([]fleetapi.Action{a})
+		d.scheduleUninstallActions(now, []fleetapi.Action{a})
 		assert.Empty(t, a.ActionStartTime, "action failing signature verification must not be queued (dispatched immediately so the handler rejects it)")
 	})
 
@@ -1256,7 +1282,7 @@ func TestScheduleUninstallActions(t *testing.T) {
 		d := newTestDispatcher(t)
 		d.SetUninstallSignatureVerifier(func(*fleetapi.ActionUninstall) error { return nil })
 		a := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall, ActionStartTime: start}
-		d.scheduleUninstallActions([]fleetapi.Action{a})
+		d.scheduleUninstallActions(now, []fleetapi.Action{a})
 		assert.Equal(t, start, a.ActionStartTime)
 	})
 
@@ -1265,7 +1291,7 @@ func TestScheduleUninstallActions(t *testing.T) {
 		d := newTestDispatcher(t, queued)
 		dup := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall, ActionStartTime: start}
 
-		out := d.scheduleUninstallActions([]fleetapi.Action{dup})
+		out := d.scheduleUninstallActions(now, []fleetapi.Action{dup})
 		assert.Empty(t, out, "a redelivered uninstall already pending in the queue must be dropped")
 	})
 
@@ -1274,7 +1300,7 @@ func TestScheduleUninstallActions(t *testing.T) {
 		other := &mockAction{}
 		ua := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall, ActionStartTime: start}
 
-		out := d.scheduleUninstallActions([]fleetapi.Action{other, ua})
+		out := d.scheduleUninstallActions(now, []fleetapi.Action{other, ua})
 		assert.Equal(t, []fleetapi.Action{other, ua}, out, "non-duplicate actions must be returned for further processing")
 		assert.Equal(t, start, ua.ActionStartTime)
 	})

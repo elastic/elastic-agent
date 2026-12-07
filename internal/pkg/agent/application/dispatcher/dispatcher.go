@@ -182,10 +182,11 @@ func (ad *ActionDispatcher) Dispatch(ctx context.Context, detailsSetter details.
 	actions = ad.compactAndRemoveQueuedUpgrades(actions, &upgradeDetailsNeedUpdate)
 
 	// perform the receipt-time handling of freshly received UNINSTALL actions:
-	// drop duplicates and verify their signature. The start_time is otherwise
-	// honored like any scheduled action and the action is moved into the
-	// (cancellable, persisted) queue below by queueScheduledActions.
-	actions = ad.scheduleUninstallActions(actions)
+	// drop duplicates, verify their signature, and reject an already-expired
+	// action. The start_time is otherwise honored like any scheduled action and
+	// the action is moved into the (cancellable, persisted) queue below by
+	// queueScheduledActions.
+	actions = ad.scheduleUninstallActions(now, actions)
 
 	// add any scheduled actions to the queue (we don't check the start time here, as we will check it later)
 	// and remove them from the passed actions
@@ -442,8 +443,14 @@ func detectTypes(actions []fleetapi.Action) []string {
 //     redelivery, e.g. after a restart restored the original) so we never spawn
 //     more than one uninstaller for the same action;
 //   - verifies the signature on receipt so a missing/invalid signature is rejected
-//     immediately and a tampered action is never scheduled.
-func (ad *ActionDispatcher) scheduleUninstallActions(input []fleetapi.Action) []fleetapi.Action {
+//     immediately and a tampered action is never scheduled;
+//   - rejects an action that is already expired (or has a malformed expiration) on
+//     receipt so it is fail-acked rather than executed. This is not a grace-period
+//     window — it honors the standard action expiration — and covers the immediate
+//     (no start_time) case, which bypasses the queue's expiration check; a queued
+//     action that expires before it is due is still fail-acked by
+//     mergeWithQueuedActions.
+func (ad *ActionDispatcher) scheduleUninstallActions(now time.Time, input []fleetapi.Action) []fleetapi.Action {
 	actions := make([]fleetapi.Action, 0, len(input))
 	for _, action := range input {
 		ua, ok := action.(*fleetapi.ActionUninstall)
@@ -473,6 +480,26 @@ func (ad *ActionDispatcher) scheduleUninstallActions(input []fleetapi.Action) []
 				ua.ActionStartTime = ""
 				continue
 			}
+		}
+
+		// Reject an already-expired action (or one with a malformed expiration) so
+		// the handler fail-acks it instead of executing it. Clearing the start_time
+		// dispatches it immediately to the handler, whose action.Err branch
+		// acknowledges the failure. A still-valid expiration is left to the queue:
+		// mergeWithQueuedActions fail-acks a queued uninstall that expires before it
+		// becomes due.
+		exp, err := ua.Expiration()
+		switch {
+		case errors.Is(err, fleetapi.ErrNoExpiration):
+			// never expires; nothing to check
+		case err != nil:
+			ua.Err = fmt.Errorf("uninstall action has an invalid expiration: %w", err)
+		case now.After(exp):
+			ua.Err = fmt.Errorf("uninstall action already expired at %s", ua.ActionExpiration)
+		}
+		if ua.Err != nil {
+			ua.ActionStartTime = ""
+			ad.log.Warnf("uninstall action %s rejected on receipt: %v", ua.ID(), ua.Err)
 		}
 	}
 	return actions
