@@ -577,6 +577,10 @@ func (m *managedConfigManager) initDispatcher(canceller context.CancelFunc) *han
 	unenrollHandler.SetCaptureUninstallContextFn(func() ([]byte, bool) {
 		return m.coord.Protection().SignatureValidationKey, features.RemoteUninstall()
 	})
+	// An agent that runs its own Fleet Server is excluded from remote uninstall, so
+	// it closes the gateway on UNENROLL instead of keeping it open (its local Fleet
+	// Server is stopped by the unenroll).
+	unenrollHandler.SetRunningFleetServerFn(m.agentInfo.RunningFleetServer)
 	m.dispatcher.MustRegister(
 		&fleetapi.ActionUnenroll{},
 		unenrollHandler,

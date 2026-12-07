@@ -47,6 +47,12 @@ type Unenroll struct {
 	// them. It is wired by managed mode (where the full coordinator is available);
 	// when nil (e.g. in tests or standalone mode) no context is captured.
 	captureUninstallContextFn func() (signatureValidationKey []byte, remoteUninstall bool)
+
+	// runningFleetServerFn reports whether this agent hosts its own Fleet Server.
+	// Such an agent is excluded from remote uninstall, so on UNENROLL the gateway
+	// is closed rather than kept open for a follow-up UNINSTALL. When nil it is
+	// treated as false.
+	runningFleetServerFn func() bool
 }
 
 // NewUnenroll creates a new Unenroll handler.
@@ -73,6 +79,12 @@ func NewUnenroll(
 // captureUninstallContextFn field.
 func (h *Unenroll) SetCaptureUninstallContextFn(fn func() (signatureValidationKey []byte, remoteUninstall bool)) {
 	h.captureUninstallContextFn = fn
+}
+
+// SetRunningFleetServerFn wires the predicate reporting whether the agent hosts
+// its own Fleet Server. See the runningFleetServerFn field.
+func (h *Unenroll) SetRunningFleetServerFn(fn func() bool) {
+	h.runningFleetServerFn = fn
 }
 
 // Handle handles UNENROLL action.
@@ -140,9 +152,15 @@ func (h *Unenroll) handle(ctx context.Context, a fleetapi.Action, acker acker.Ac
 	// agent itself enforces that it only acts on UNINSTALL/CANCEL/REQUEST_DIAGNOSTICS
 	// while awaiting the uninstall (see the dispatcher's uninstall gate).
 	//
-	// An agent-detected unenroll (IsDetected, e.g. an invalid API key) is not part
-	// of that flow and cannot keep communicating, so close the gateway loop.
-	if action.IsDetected {
+	// Close the gateway loop instead when the agent will not (or cannot) wait for a
+	// follow-up UNINSTALL:
+	//   - an agent-detected unenroll (IsDetected, e.g. an invalid API key) is not
+	//     part of the flow and cannot keep communicating;
+	//   - an agent that runs its own Fleet Server is excluded from remote uninstall,
+	//     and stopComponents just stopped its local Fleet Server, so keeping the
+	//     gateway open would only retry check-ins against a dead endpoint until the
+	//     process restarts (where managedConfigManager.Run keeps it idle).
+	if action.IsDetected || (h.runningFleetServerFn != nil && h.runningFleetServerFn()) {
 		for _, c := range h.closers {
 			c()
 		}

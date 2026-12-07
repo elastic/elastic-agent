@@ -281,6 +281,15 @@ func TestActionUnenrollHandlerGateway(t *testing.T) {
 		require.NoError(t, handler.handle(ctx, a, acker, 100*time.Millisecond))
 		require.True(t, closed.Load(), "an agent-detected unenroll must close the gateway")
 	})
+
+	t.Run("fleet unenroll on a Fleet Server host closes the gateway", func(t *testing.T) {
+		closed.Store(false)
+		handler.SetRunningFleetServerFn(func() bool { return true })
+		defer handler.SetRunningFleetServerFn(nil)
+		a := &fleetapi.ActionUnenroll{ActionID: "u3", ActionType: "UNENROLL"}
+		require.NoError(t, handler.handle(ctx, a, acker, 100*time.Millisecond))
+		require.True(t, closed.Load(), "an agent running its own Fleet Server must close the gateway on UNENROLL (no follow-up UNINSTALL is coming)")
+	})
 }
 
 // TestActionUnenrollHandlerCapturesUninstallContext verifies that a
