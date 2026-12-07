@@ -56,6 +56,8 @@ func logWarning(streams *cli.IOStreams, err error) {
 //   - raises the capabilities of the Ambient set to match the ones in Effective set
 //   - chown all agent-related paths
 //
+// This is intended to only run for the elastic-agent container subcommand.
+//
 // Note that to avoid disrupting effects, any error is logged as a warning, but not returned.
 func initContainer(streams *cli.IOStreams) {
 	isRoot, err := utils.HasRoot()
@@ -83,6 +85,20 @@ func initContainer(streams *cli.IOStreams) {
 	// meet required ownership checks of underlying Beats.
 	logInfo(streams, "agent container initialisation - chown paths")
 	if err := chownPaths(agentBaseDirectory); err != nil {
+		logWarning(streams, err)
+	}
+}
+
+func raiseProcessCapabilities(streams *cli.IOStreams) {
+	isRoot, err := utils.HasRoot()
+	if err != nil {
+		logWarning(streams, err)
+		return
+	}
+	if isRoot {
+		return
+	}
+	if err := raiseEffectiveCapabilities(); err != nil {
 		logWarning(streams, err)
 	}
 }
@@ -272,17 +288,17 @@ func (u distinctPaths) chown(uid int, gid int) error {
 				return nil
 			}
 
-			if sysInfo.Gid == uint32(gid) && sysInfo.Uid == uint32(uid) {
+			if sysInfo.Gid == uint32(gid) && sysInfo.Uid == uint32(uid) { //nolint:gosec // uid and gid come from os.Getuid and os.Getgid, which are uint32 on Linux.
 				// already owned
 				return nil
 			}
 
-			if err = os.Chown(walkPath, uid, gid); err != nil {
+			if err = os.Chown(walkPath, uid, gid); err != nil { //nolint:gosec // agent-owned container paths, walked once at container startup.
 				return fmt.Errorf("failed to chown path %s: %w", walkPath, err)
 			}
 
 			if info.Mode()&fs.ModeSymlink != 0 {
-				if err = os.Lchown(walkPath, uid, gid); err != nil {
+				if err = os.Lchown(walkPath, uid, gid); err != nil { //nolint:gosec // agent-owned container paths, walked once at container startup.
 					return fmt.Errorf("failed to chown path %s: %w", walkPath, err)
 				}
 			}
