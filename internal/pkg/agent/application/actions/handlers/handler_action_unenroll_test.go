@@ -6,6 +6,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -21,6 +22,8 @@ import (
 	"github.com/elastic/elastic-agent/pkg/core/logger"
 	"github.com/elastic/elastic-agent/pkg/fleetapi"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -337,4 +340,31 @@ func TestActionUnenrollHandlerCapturesUninstallContext(t *testing.T) {
 		_, _, ok := st.UninstallContext()
 		require.False(t, ok, "an agent-detected unenroll is not part of the remote-uninstall flow")
 	})
+}
+
+// TestActionUnenrollHandlerReturnsOnPersistError verifies that a failure to persist
+// the awaiting-uninstall state aborts the unenroll before the empty policy is
+// published: publishing the empty policy acknowledges the UNENROLL to Fleet, so it
+// must not happen unless the state was durably saved.
+func TestActionUnenrollHandlerReturnsOnPersistError(t *testing.T) {
+	log, _ := logger.New("", false)
+	coord := &MockActionCoordinator{}
+	acker := &MockAcker{}
+	ch := make(chan coordinator.ConfigChange, 1)
+
+	store := &mockStateStore{}
+	store.On("SetUninstallContext", mock.Anything, mock.Anything).Return()
+	store.On("SetAction", mock.Anything).Return()
+	store.On("Save").Return(errors.New("disk full")).Once()
+
+	handler := NewUnenroll(log, coord, ch, nil, store)
+	handler.tamperProtectionFn = func() bool { return false }
+	handler.SetCaptureUninstallContextFn(func() ([]byte, bool) { return []byte("k"), true })
+
+	a := &fleetapi.ActionUnenroll{ActionID: "u1", ActionType: "UNENROLL"}
+	err := handler.handle(context.Background(), a, acker, 100*time.Millisecond)
+
+	require.Error(t, err, "handle must return an error when persisting the unenroll state fails")
+	assert.Empty(t, ch, "the empty policy must not be published when persistence fails")
+	store.AssertExpectations(t)
 }

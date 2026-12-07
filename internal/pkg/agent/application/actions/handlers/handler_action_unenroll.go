@@ -106,27 +106,32 @@ func (h *Unenroll) handle(ctx context.Context, a fleetapi.Action, acker acker.Ac
 	if action.IsDetected {
 		// not from Fleet; so we set it to nil so policyChange doesn't ack it
 		a = nil
-	} else if h.captureUninstallContextFn != nil {
+	} else {
 		// A Fleet-delivered UNENROLL is the first step of the remote-uninstall
 		// flow. Capture the signature validation key and remote-uninstall feature
 		// flag now, before stopComponents applies the empty policy that resets
 		// them, so the follow-up UNINSTALL action can still be signature-verified
-		// and gated even after a restart. This is persisted by the Save in
-		// backupCallback below.
-		key, remoteUninstall := h.captureUninstallContextFn()
-		h.stateStore.SetUninstallContext(key, remoteUninstall)
-	}
+		// and gated even after a restart.
+		if h.captureUninstallContextFn != nil {
+			key, remoteUninstall := h.captureUninstallContextFn()
+			h.stateStore.SetUninstallContext(key, remoteUninstall)
+		}
 
-	// backup action for future start to avoid starting fleet gateway loop
-	backupCallback := func() {
+		// Persist the unenroll marker and the captured context before stopComponents
+		// publishes the empty policy below: applying that empty policy acknowledges
+		// the UNENROLL to Fleet, so the agent must first durably record that it is
+		// awaiting the uninstall. Otherwise a crash or a failed save would leave
+		// Fleet expecting an uninstall while the restarted agent restores its old
+		// policy and rejects the follow-up UNINSTALL. On a persistence error, return
+		// without unenrolling so the action is not acked and Fleet retries.
 		h.stateStore.SetAction(a)
 		if err := h.stateStore.Save(); err != nil {
-			h.log.Warnf("Failed to update state store: %v", err)
+			return fmt.Errorf("failed to persist unenroll state before stopping components: %w", err)
 		}
 	}
 
 	// Generate empty policy change, this removing all the running components
-	stopComponents(ctx, h.ch, a, acker, backupCallback)
+	stopComponents(ctx, h.ch, a, acker)
 
 	// A Fleet-delivered UNENROLL is the first step of the remote-uninstall flow:
 	// keep the Fleet gateway open so the agent keeps checking in and can still
