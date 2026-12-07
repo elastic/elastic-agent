@@ -7,6 +7,7 @@ package handlers
 import (
 	"context"
 	"errors"
+	"io"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -23,7 +24,6 @@ import (
 	"github.com/elastic/elastic-agent/pkg/fleetapi"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 )
 
@@ -351,29 +351,73 @@ func TestActionUnenrollHandlerCapturesUninstallContext(t *testing.T) {
 	})
 }
 
+// failableDiskStore wraps a real disk store and fails Save calls while failSave
+// is set, so a test can simulate a persistence failure and then a working retry
+// against the same durable state.
+type failableDiskStore struct {
+	inner    *storage.DiskStore
+	failSave bool
+}
+
+func (s *failableDiskStore) Save(in io.Reader) error {
+	if s.failSave {
+		return errors.New("disk full")
+	}
+	return s.inner.Save(in)
+}
+
+func (s *failableDiskStore) Load() (io.ReadCloser, error) {
+	return s.inner.Load()
+}
+
 // TestActionUnenrollHandlerReturnsOnPersistError verifies that a failure to persist
 // the awaiting-uninstall state aborts the unenroll before the empty policy is
 // published: publishing the empty policy acknowledges the UNENROLL to Fleet, so it
-// must not happen unless the state was durably saved.
+// must not happen unless the state was durably saved. Because the handler uses
+// SaveAction (disk-first, in-memory-on-success), a failed save must leave the
+// stored state unchanged and the action retriable.
 func TestActionUnenrollHandlerReturnsOnPersistError(t *testing.T) {
+	ctx, cn := context.WithCancel(context.Background())
+	defer cn()
+
 	log, _ := logger.New("", false)
 	coord := &MockActionCoordinator{}
 	acker := &MockAcker{}
 	ch := make(chan coordinator.ConfigChange, 1)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case cc := <-ch:
+				_ = cc.Ack()
+			}
+		}
+	}()
 
-	store := &mockStateStore{}
-	store.On("SetUninstallContext", mock.Anything, mock.Anything).Return()
-	store.On("SetAction", mock.Anything).Return()
-	store.On("Save").Return(errors.New("disk full")).Once()
+	disk, err := storage.NewDiskStore(filepath.Join(t.TempDir(), "state.json"))
+	require.NoError(t, err)
+	fs := &failableDiskStore{inner: disk, failSave: true}
+	st, err := store.NewStateStore(log, fs)
+	require.NoError(t, err)
 
-	handler := NewUnenroll(log, coord, ch, nil, store)
+	handler := NewUnenroll(log, coord, ch, nil, st)
 	handler.tamperProtectionFn = func() bool { return false }
 	handler.SetCaptureUninstallContextFn(func() ([]byte, bool) { return []byte("k"), true })
 
 	a := &fleetapi.ActionUnenroll{ActionID: "u1", ActionType: "UNENROLL"}
-	err := handler.handle(context.Background(), a, acker, 100*time.Millisecond)
 
+	// First attempt: persistence fails, so the handler must return an error and
+	// leave the stored action unset (the agent is not marked unenrolled).
+	err = handler.handle(ctx, a, acker, 100*time.Millisecond)
 	require.Error(t, err, "handle must return an error when persisting the unenroll state fails")
+	require.Nil(t, st.Action(), "a failed save must not mark the agent unenrolled in memory")
 	assert.Empty(t, ch, "the empty policy must not be published when persistence fails")
-	store.AssertExpectations(t)
+
+	// Retry with persistence working: the unenroll now completes and the marker
+	// is durably stored.
+	fs.failSave = false
+	require.NoError(t, handler.handle(ctx, a, acker, 100*time.Millisecond))
+	require.NotNil(t, st.Action(), "a successful retry must record the unenroll marker")
+	assert.Equal(t, fleetapi.ActionTypeUnenroll, st.Action().Type())
 }
