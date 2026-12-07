@@ -72,7 +72,7 @@ func TestGateUninstallActions(t *testing.T) {
 		assert.Equal(t, 1, acker.committed, "rejection acks are flushed")
 	})
 
-	t.Run("while awaiting uninstall only UNINSTALL/CANCEL/REQUEST_DIAGNOSTICS are allowed", func(t *testing.T) {
+	t.Run("while awaiting uninstall only UNINSTALL/CANCEL/REQUEST_DIAGNOSTICS/UNENROLL are allowed", func(t *testing.T) {
 		d := &ActionDispatcher{log: log}
 		d.SetWasUnenrolled(func() bool { return true })
 
@@ -80,15 +80,19 @@ func TestGateUninstallActions(t *testing.T) {
 		uninstall := &fleetapi.ActionUninstall{ActionID: "u1", ActionType: fleetapi.ActionTypeUninstall}
 		cancel := &fleetapi.ActionCancel{ActionID: "c1", ActionType: fleetapi.ActionTypeCancel}
 		diag := &fleetapi.ActionDiagnostics{ActionID: "d1", ActionType: fleetapi.ActionTypeDiagnostics}
+		// A redelivered UNENROLL is allowed through so the handler can re-run and
+		// finish an unenroll interrupted by a crash (Fleet keeps resending it until
+		// it is acked; re-running is idempotent).
+		unenroll := &fleetapi.ActionUnenroll{ActionID: "ue1", ActionType: fleetapi.ActionTypeUnenroll}
 		// POLICY_CHANGE is rejected while awaiting uninstall: a bare policy change
 		// is not a reliable re-enroll signal and must not silently take the agent
 		// out of the awaiting-uninstall state.
 		policy := &fleetapi.ActionPolicyChange{ActionID: "p1", ActionType: fleetapi.ActionTypePolicyChange}
 		acker := &recordingAcker{}
 
-		kept := d.gateUninstallActions(ctx, []fleetapi.Action{upgrade, uninstall, cancel, diag, policy}, acker)
+		kept := d.gateUninstallActions(ctx, []fleetapi.Action{upgrade, uninstall, cancel, diag, unenroll, policy}, acker)
 
-		assert.Equal(t, []string{"u1", "c1", "d1"}, ids(kept), "allowed actions pass through")
+		assert.Equal(t, []string{"u1", "c1", "d1", "ue1"}, ids(kept), "allowed actions pass through")
 		assert.Equal(t, []string{"up1", "p1"}, ids(acker.acked), "the disallowed actions are rejected and acked")
 		assert.ErrorIs(t, upgrade.Err, errActionWhileAwaitingUninstall)
 		assert.Equal(t, 1, acker.committed)

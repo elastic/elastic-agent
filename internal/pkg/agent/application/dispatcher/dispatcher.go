@@ -175,7 +175,7 @@ func (ad *ActionDispatcher) Dispatch(ctx context.Context, detailsSetter details.
 	// is the authoritative source of its own state): reject a freshly received
 	// UNINSTALL unless the agent has been unenrolled, and while the agent is
 	// awaiting an uninstall reject any action other than
-	// UNINSTALL/CANCEL/REQUEST_DIAGNOSTICS.
+	// UNINSTALL/CANCEL/REQUEST_DIAGNOSTICS/UNENROLL.
 	actions = ad.gateUninstallActions(ctx, actions, acker)
 
 	// remove duplicate upgrade actions from fleetgateway actions and remove all upgrade actions in the queue
@@ -289,7 +289,7 @@ var (
 	errUninstallRequiresUnenroll = errors.New("UNINSTALL rejected: the agent must be unenrolled before it can be uninstalled")
 	// errActionWhileAwaitingUninstall is recorded on a disallowed action received
 	// while the agent is awaiting a remote uninstall.
-	errActionWhileAwaitingUninstall = errors.New("action rejected: the unenrolled agent only accepts UNINSTALL, CANCEL and REQUEST_DIAGNOSTICS while awaiting uninstall")
+	errActionWhileAwaitingUninstall = errors.New("action rejected: the unenrolled agent only accepts UNINSTALL, CANCEL, REQUEST_DIAGNOSTICS and a repeated UNENROLL while awaiting uninstall")
 	// errUninstallDisabled is recorded on an UNINSTALL received while the remote
 	// uninstall capability is disabled for the agent (via the policy feature flag).
 	errUninstallDisabled = errors.New("UNINSTALL rejected: the remote uninstall capability is disabled for this agent")
@@ -302,8 +302,9 @@ var (
 //     for this agent (agent.features.remote_uninstall.enabled: false), regardless
 //     of the unenroll state;
 //   - while the agent is awaiting a remote uninstall (it has been unenrolled) it
-//     only accepts UNINSTALL, its grace-period CANCEL, and REQUEST_DIAGNOSTICS
-//     (see isAllowedWhileAwaitingUninstall); every other action is rejected;
+//     only accepts UNINSTALL, its CANCEL, REQUEST_DIAGNOSTICS, and a redelivered
+//     UNENROLL (see isAllowedWhileAwaitingUninstall); every other action is
+//     rejected;
 //   - otherwise an UNINSTALL is rejected because the agent must be unenrolled
 //     first.
 //
@@ -375,8 +376,15 @@ func (ad *ActionDispatcher) uninstallGateError(a fleetapi.Action) error {
 }
 
 // isAllowedWhileAwaitingUninstall reports whether an action type may be acted on
-// by an unenrolled agent that is awaiting a remote uninstall. Only the UNINSTALL
-// itself, its grace-period CANCEL, and REQUEST_DIAGNOSTICS are allowed.
+// by an unenrolled agent that is awaiting a remote uninstall. The UNINSTALL
+// itself, its CANCEL, and REQUEST_DIAGNOSTICS are allowed.
+//
+// A redelivered UNENROLL is also allowed so the agent can recover from a crash
+// between persisting the awaiting-uninstall marker and completing the unenroll
+// (stopping components and publishing the empty policy). Fleet keeps resending
+// the UNENROLL until it is acked; re-running the handler is idempotent (it
+// re-persists the same marker and re-publishes the empty policy), so letting it
+// through finishes the unenroll rather than rejecting it as "already unenrolled".
 //
 // POLICY_CHANGE is intentionally rejected: a bare policy change is not a reliable
 // signal of an operator's intent to re-enroll (a stray or buggy policy change
@@ -388,7 +396,7 @@ func (ad *ActionDispatcher) uninstallGateError(a fleetapi.Action) error {
 func isAllowedWhileAwaitingUninstall(actionType string) bool {
 	switch actionType {
 	case fleetapi.ActionTypeUninstall, fleetapi.ActionTypeCancel,
-		fleetapi.ActionTypeDiagnostics:
+		fleetapi.ActionTypeDiagnostics, fleetapi.ActionTypeUnenroll:
 		return true
 	default:
 		return false
