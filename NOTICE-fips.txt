@@ -105345,11 +105345,11 @@ Contents of probable licence file $GOMODCACHE/github.com/open-telemetry/opentele
 
 --------------------------------------------------------------------------------
 Dependency : github.com/openshift/api
-Version: v0.0.0-20261206212039-a6f83cd54109
+Version: v0.0.0-20261207105703-485a6b53d986
 Licence type (autodetected): Apache-2.0
 --------------------------------------------------------------------------------
 
-Contents of probable licence file $GOMODCACHE/github.com/openshift/api@v0.0.0-20261206212039-a6f83cd54109/LICENSE:
+Contents of probable licence file $GOMODCACHE/github.com/openshift/api@v0.0.0-20261207105703-485a6b53d986/LICENSE:
 
 
                                  Apache License
