@@ -653,8 +653,8 @@ github.com/redis/go-redis/extra/redisotel/v9 v9.0.5 h1:EfpWLLCyXw8PSM2/XNJLjI3Pb
 github.com/redis/go-redis/extra/redisotel/v9 v9.0.5/go.mod h1:WZjPDy7VNzn77AAfnAfVjZNvfJTYfPetfZk5yoSTLaQ=
 github.com/redis/go-redis/v9 v9.7.3 h1:YpPyAayJV+XErNsatSElgRZZVCwXX9QzkKYNvO7x0wM=
 github.com/redis/go-redis/v9 v9.7.3/go.mod h1:bGUrSggJ9X9GUmZpZNEOQKaANxSGgOEBRltRTZHSvrA=
-github.com/rednafi/link-patrol v0.0.0-20261102155327-0d8966d3f84f h1:MxADOsTCF7NVx8vjwQByuhVNIleFLo0Pyt1Ven596sA=
-github.com/rednafi/link-patrol v0.0.0-20261102155327-0d8966d3f84f/go.mod h1:GwoN6tKwO4KYeH3wT0HZFEqXkAVEKJ4s6Ky2wvXLkec=
+github.com/rednafi/link-patrol v0.0.0-20261102155327-2d315a7bb398 h1:r6Ha2SplIKXQP1X0TPM6pybmKa6hhL5ZwBO8LIdOwaM=
+github.com/rednafi/link-patrol v0.0.0-20261102155327-2d315a7bb398/go.mod h1:GwoN6tKwO4KYeH3wT0HZFEqXkAVEKJ4s6Ky2wvXLkec=
 github.com/rivo/uniseg v0.4.7 h1:WUdvkW8uEhrYfLC4ZzdpI2ztxP1I582+49Oc5Mq64VQ=
 github.com/rivo/uniseg v0.4.7/go.mod h1:FN3SvrM+Zdj16jyLfmOkMNblXMcoc8DfTHruCPUcx88=
 github.com/rogpeppe/go-internal v1.14.1 h1:UQB4HGPB6osV0SQTLymcB4TgvyWu6ZyliaW0tI/otEQ=
