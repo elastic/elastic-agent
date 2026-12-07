@@ -112,23 +112,20 @@ func TestFleetUninstallAction(t *testing.T) {
 	// been unenrolled (it is the authoritative source of its own state).
 	unenrollAgent(t, ctx, checkinWithAcker, recorder, policy)
 
-	// Deliver an UNINSTALL action on the next checkin. The agent enforces a
-	// grace-period window of [created_at+1h, created_at+24h] on the start_time.
-	// The fleet gateway only triggers a dispatch when a checkin returns at least
-	// one action; a scheduled action with a *future* start_time would otherwise
-	// sit in the queue until the periodic (multi-minute) flush, racing this
-	// test's timeout. So we stamp a start_time that is already in the past while
-	// still inside the valid window (created_at backdated 2h, start_time 30m
-	// ago): the action is due the moment it is received and is dequeued and
-	// dispatched in the same cycle, exercising the full queue -> dispatch ->
-	// detached uninstaller -> point-of-no-return ack flow without a long wait.
+	// Deliver an UNINSTALL action on the next checkin. The fleet gateway only
+	// triggers a dispatch when a checkin returns at least one action; a scheduled
+	// action with a *future* start_time would otherwise sit in the queue until the
+	// periodic (multi-minute) flush, racing this test's timeout. So we stamp a
+	// start_time in the past: the action is due the moment it is received and is
+	// dequeued and dispatched in the same cycle, exercising the full queue ->
+	// dispatch -> detached uninstaller -> point-of-no-return ack flow without a
+	// long wait. The agent honors start_time as-is (no grace-period window).
 	base := time.Now()
 	uninstallActionID := "uninstall-action-id"
 	uninstallAction, err := fleetservertest.NewAction(fleetservertest.ActionTmpl{
 		AgentID:   policy.AgentID,
 		ActionID:  uninstallActionID,
 		Type:      fleetapi.ActionTypeUninstall,
-		CreatedAt: base.Add(-2 * time.Hour).UTC().Format(time.RFC3339),
 		StartTime: base.Add(-30 * time.Minute).UTC().Format(time.RFC3339),
 		Data:      `{}`,
 	})
@@ -180,8 +177,7 @@ func TestFleetUninstallActionCancelled(t *testing.T) {
 
 	// Deliver an UNINSTALL action with a *future* start_time so it is held in the
 	// scheduled-action queue, giving the cancel below a window to remove it before
-	// it executes. created_at is backdated 1h so the start_time stays inside the
-	// agent's [created_at+1h, created_at+24h] grace-period window.
+	// it executes.
 	//
 	// The start_time is placed well beyond the test's lifetime (1h ahead) so it can
 	// never become due while the test runs: a start_time only minutes ahead could,
@@ -203,7 +199,6 @@ func TestFleetUninstallActionCancelled(t *testing.T) {
 		AgentID:   policy.AgentID,
 		ActionID:  uninstallActionID,
 		Type:      fleetapi.ActionTypeUninstall,
-		CreatedAt: base.Add(-1 * time.Hour).UTC().Format(time.RFC3339),
 		StartTime: base.Add(1 * time.Hour).UTC().Format(time.RFC3339),
 		Data:      `{}`,
 	})
@@ -275,17 +270,14 @@ func TestFleetUninstallActionRejectedBeforeUnenroll(t *testing.T) {
 
 	fixture, checkinWithAcker, recorder, policy := setupUninstallFleetServer(t, ctx)
 
-	// 1. Deliver an UNINSTALL before any unenroll. The agent rejects it because it
-	// has not been unenrolled, acknowledging the action with an error. (The
-	// backdated created_at/start_time keep the action inside the grace-period
-	// window, though the agent rejects it at receipt before scheduling.)
+	// 1. Deliver an UNINSTALL before any unenroll. The agent rejects it at receipt
+	// because it has not been unenrolled, acknowledging the action with an error.
 	base := time.Now()
 	rejectedActionID := "uninstall-before-unenroll"
 	rejectedAction, err := fleetservertest.NewAction(fleetservertest.ActionTmpl{
 		AgentID:   policy.AgentID,
 		ActionID:  rejectedActionID,
 		Type:      fleetapi.ActionTypeUninstall,
-		CreatedAt: base.Add(-2 * time.Hour).UTC().Format(time.RFC3339),
 		StartTime: base.Add(-30 * time.Minute).UTC().Format(time.RFC3339),
 		Data:      `{}`,
 	})
@@ -311,7 +303,6 @@ func TestFleetUninstallActionRejectedBeforeUnenroll(t *testing.T) {
 		AgentID:   policy.AgentID,
 		ActionID:  uninstallActionID,
 		Type:      fleetapi.ActionTypeUninstall,
-		CreatedAt: base.Add(-2 * time.Hour).UTC().Format(time.RFC3339),
 		StartTime: base.Add(-30 * time.Minute).UTC().Format(time.RFC3339),
 		Data:      `{}`,
 	})

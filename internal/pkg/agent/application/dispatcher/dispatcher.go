@@ -182,11 +182,10 @@ func (ad *ActionDispatcher) Dispatch(ctx context.Context, detailsSetter details.
 	actions = ad.compactAndRemoveQueuedUpgrades(actions, &upgradeDetailsNeedUpdate)
 
 	// perform the receipt-time handling of freshly received UNINSTALL actions:
-	// drop duplicates, verify their signature, reject any whose start_time is
-	// outside the allowed grace-period window or that could never run before
-	// expiring. Accepted actions keep their start_time and are moved into the
+	// drop duplicates and verify their signature. The start_time is otherwise
+	// honored like any scheduled action and the action is moved into the
 	// (cancellable, persisted) queue below by queueScheduledActions.
-	actions = ad.scheduleUninstallActions(now, actions)
+	actions = ad.scheduleUninstallActions(actions)
 
 	// add any scheduled actions to the queue (we don't check the start time here, as we will check it later)
 	// and remove them from the passed actions
@@ -427,45 +426,24 @@ func detectTypes(actions []fleetapi.Action) []string {
 	return str
 }
 
-const (
-	// minUninstallGracePeriod and maxUninstallGracePeriod bound the grace period
-	// an UNINSTALL action may schedule through its start_time, measured from the
-	// action's creation time in Fleet (created_at). The agent rejects an action
-	// whose start_time is sooner than minUninstallGracePeriod after created_at
-	// (including an immediate or absent start_time) or later than
-	// maxUninstallGracePeriod after created_at. This guarantees operators a
-	// predictable window to cancel an accidental uninstall and prevents one from
-	// being scheduled too soon or arbitrarily far in the future.
-	minUninstallGracePeriod = time.Hour
-	maxUninstallGracePeriod = 24 * time.Hour
-
-	// uninstallGracePeriodLowerTolerance relaxes the lower bound slightly so an
-	// action is not rejected over sub-second/clock skew. Kibana computes
-	// start_time = now + delay before Fleet stamps created_at (the action's
-	// @timestamp), so for a delay equal to minUninstallGracePeriod (the default)
-	// start_time can land a few hundred milliseconds before created_at +
-	// minUninstallGracePeriod. This tolerance (which also absorbs clock skew and
-	// delivery latency) accepts such actions without meaningfully weakening the
-	// one-hour floor.
-	uninstallGracePeriodLowerTolerance = time.Minute
-)
-
 // scheduleUninstallActions performs the receipt-time handling of freshly received
-// UNINSTALL actions before they are queued or dispatched. The grace period is
-// expressed by the action's Fleet-provided start_time (the two-step uninstall
-// design): actions with a future start_time are moved into the cancellable,
-// persisted queue by queueScheduledActions, giving operators a window to cancel;
-// actions without one are dispatched immediately.
+// UNINSTALL actions before they are queued or dispatched.
+//
+// An UNINSTALL is treated like any other scheduled action: its Fleet-provided
+// start_time is honored as-is, with no agent-enforced grace-period window. An
+// action with a future start_time is moved into the cancellable, persisted queue
+// by queueScheduledActions (giving operators a window to cancel it); one without
+// a start_time is dispatched immediately. The protection against an accidental
+// (especially bulk) uninstall is the two-step flow itself — the agent only acts
+// on an UNINSTALL after it has been unenrolled — not any timing constraint.
 //
 // It returns the actions to continue processing with and:
 //   - drops an UNINSTALL whose id is already pending in the queue (a Fleet
 //     redelivery, e.g. after a restart restored the original) so we never spawn
 //     more than one uninstaller for the same action;
 //   - verifies the signature on receipt so a missing/invalid signature is rejected
-//     immediately and a tampered action is never scheduled;
-//   - rejects an action that could never run before it expires so the queue does
-//     not silently drop it (terminal actions must be acked).
-func (ad *ActionDispatcher) scheduleUninstallActions(now time.Time, input []fleetapi.Action) []fleetapi.Action {
+//     immediately and a tampered action is never scheduled.
+func (ad *ActionDispatcher) scheduleUninstallActions(input []fleetapi.Action) []fleetapi.Action {
 	actions := make([]fleetapi.Action, 0, len(input))
 	for _, action := range input {
 		ua, ok := action.(*fleetapi.ActionUninstall)
@@ -482,10 +460,6 @@ func (ad *ActionDispatcher) scheduleUninstallActions(now time.Time, input []flee
 			continue
 		}
 
-		// Keep the action for further processing. A valid action keeps its
-		// start_time and is moved into the (cancellable, persisted) queue by
-		// queueScheduledActions; a rejected one has its start_time cleared below so
-		// it is dispatched immediately and the handler acknowledges the failure.
 		actions = append(actions, action)
 
 		// Verify the signature on receipt so a missing/invalid signature is rejected
@@ -499,60 +473,6 @@ func (ad *ActionDispatcher) scheduleUninstallActions(now time.Time, input []flee
 				ua.ActionStartTime = ""
 				continue
 			}
-		}
-
-		// Enforce the grace-period window on receipt: the uninstall start_time must
-		// be between minUninstallGracePeriod and maxUninstallGracePeriod after the
-		// action was created in Fleet. Anchoring on the creation time (not the
-		// agent's receipt time) keeps the window independent of delivery latency,
-		// so an action is not wrongly rejected because it was delivered late. An
-		// action with no/invalid start_time, or one whose window is too short or
-		// too long, is rejected: clear the start_time and record the error so it is
-		// dispatched immediately and the handler acknowledges the failure.
-		anchor := now
-		if created, cerr := ua.CreatedAt(); cerr == nil {
-			anchor = created
-		}
-		start, serr := ua.StartTime()
-		switch {
-		case serr != nil:
-			ua.Err = fmt.Errorf("uninstall action rejected: a start_time between %s and %s after the action creation time is required, but it is missing or invalid", minUninstallGracePeriod, maxUninstallGracePeriod)
-		case start.Before(anchor.Add(minUninstallGracePeriod - uninstallGracePeriodLowerTolerance)):
-			ua.Err = fmt.Errorf("uninstall start_time %s is too soon: it must be at least %s (minus a %s tolerance) after the action creation time %s", ua.ActionStartTime, minUninstallGracePeriod, uninstallGracePeriodLowerTolerance, anchor.Format(time.RFC3339))
-		case start.After(anchor.Add(maxUninstallGracePeriod)):
-			ua.Err = fmt.Errorf("uninstall start_time %s is too far out: it must be at most %s after the action creation time %s", ua.ActionStartTime, maxUninstallGracePeriod, anchor.Format(time.RFC3339))
-		}
-		if ua.Err != nil {
-			ua.ActionStartTime = ""
-			ad.log.Warnf("uninstall action %s rejected: %v", ua.ID(), ua.Err)
-			continue
-		}
-
-		// Also reject an action that could never run before it expires — one with a
-		// malformed expiration, one already expired, or one whose start_time is at
-		// or after the expiration. These must be rejected here (start_time cleared,
-		// Err set) so the action is dispatched immediately and the handler
-		// fail-acks it: a valid start_time would otherwise queue it, and
-		// mergeWithQueuedActions would silently drop it on a malformed/expired
-		// value without acknowledging it. A backdated created_at can place a
-		// valid-window start_time in the past, so the already-expired case is
-		// checked explicitly rather than inferred from the start_time. Only a
-		// missing expiration (ErrNoExpiration, the action never expires) stays
-		// eligible for scheduling.
-		exp, experr := ua.Expiration()
-		switch {
-		case errors.Is(experr, fleetapi.ErrNoExpiration):
-			// No expiration: the action never expires; nothing more to check.
-		case experr != nil:
-			ua.Err = fmt.Errorf("uninstall action has an invalid expiration: %w", experr)
-		case now.After(exp):
-			ua.Err = fmt.Errorf("uninstall action already expired at %s", ua.ActionExpiration)
-		case !start.Before(exp):
-			ua.Err = fmt.Errorf("uninstall start_time %s is at or after the action expiration %s", ua.ActionStartTime, ua.ActionExpiration)
-		}
-		if ua.Err != nil {
-			ua.ActionStartTime = ""
-			ad.log.Warnf("uninstall action %s will not be scheduled: %v", ua.ID(), ua.Err)
 		}
 	}
 	return actions

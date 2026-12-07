@@ -88,20 +88,17 @@ func (h *Uninstall) Handle(ctx context.Context, a fleetapi.Action, ack acker.Ack
 	// only signature check for an action restored from the persisted queue on
 	// restart.
 	//
-	// Only the signature is re-checked here: the grace-period window and expiry
-	// are enforced by the dispatcher on receipt (an expired or out-of-window action
-	// is rejected before it is ever scheduled). Reaching the handler is the point
-	// of no return: the host may have hibernated and the action expired while it
-	// waited out its grace period, but re-rejecting it here would needlessly leave
-	// the agent installed, so once invoked we commit to the uninstall.
+	// Only the signature is re-checked here. Reaching the handler is the point of
+	// no return: an action that expired while it waited out its start_time in the
+	// queue is dropped by the dispatcher before dispatch, so by the time the
+	// handler runs we commit to the uninstall.
 	if _, err := protection.VerifyActionSignature(action, h.signatureValidationKeyFn(), h.agentInfo.AgentID()); err != nil {
 		return fmt.Errorf("uninstall action %s rejected: signature verification failed: %w", action.ActionID, err)
 	}
 
-	// The dispatcher may have rejected the action on receipt (e.g. its start_time
-	// is outside the allowed grace-period window, or it could never run before
-	// expiring) by setting action.Err and dispatching it immediately without
-	// scheduling. Ack that failure now.
+	// The dispatcher may have rejected the action on receipt (e.g. an expired
+	// queued action, or a missing/invalid signature) by setting action.Err and
+	// dispatching it immediately without scheduling. Ack that failure now.
 	if action.Err != nil {
 		h.log.Warnf("handlerUninstall: action '%s' rejected before scheduling: %v", action.ActionID, action.Err)
 		return h.ackNow(ctx, ack, action)

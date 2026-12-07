@@ -22,21 +22,21 @@ description: >
   Managed Elastic Agents now handle a dedicated UNINSTALL action from Fleet. The
   action's signature is verified on receipt when tamper protection is enabled;
   an action with a missing or invalid signature is rejected immediately and never
-  scheduled. To guard against accidental (especially bulk) uninstalls, the action
-  carries a grace period expressed with the standard action start_time, and the
-  agent rejects the action unless its start_time is between 1 and 24 hours after
-  the action was created (created_at). Within that window the uninstall is
-  scheduled and can be cancelled with a Fleet CANCEL action before it runs. While
-  it waits, the agent reports an
-  "Uninstall pending" state. The pending uninstall is held in the persisted
-  action queue, so the grace period survives agent restarts. When the start_time
-  is reached the agent spawns a detached process that uninstalls it (the uninstall
-  cannot run in-process because it stops the agent service). Because the
-  uninstall is terminal, the action is acknowledged to Fleet by the detached
-  uninstaller at the point of no return, before the agent's credentials are
-  removed. If the uninstall fails before that point the action is acknowledged
-  with the error so Fleet learns it did not complete and the agent remains
-  installed.
+  scheduled. The UNINSTALL is a regular scheduled action: its Fleet-provided
+  start_time is honored as-is, giving operators a window to cancel it with a Fleet
+  CANCEL action before it runs. While it waits, the agent reports an "Uninstall
+  pending" state. The pending uninstall is held in the persisted action queue, so
+  it survives agent restarts. When the start_time is reached the agent spawns a
+  detached process that uninstalls it (the uninstall cannot run in-process because
+  it stops the agent service). Because the uninstall is terminal, the action is
+  acknowledged to Fleet by the detached uninstaller at the point of no return,
+  before the agent's credentials are removed. If the uninstall fails before that
+  point the action is acknowledged with the error so Fleet learns it did not
+  complete and the agent remains installed.
+
+  The protection against an accidental (especially bulk) uninstall is the two-step
+  flow itself: the agent only acts on an UNINSTALL after it has been unenrolled,
+  so an accidental mass uninstall does nothing without a preceding mass unenroll.
 
   The agent is the authoritative source of its own state and enforces the
   remote-uninstall action policy itself: it rejects an UNINSTALL unless it has

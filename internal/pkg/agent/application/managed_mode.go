@@ -189,13 +189,13 @@ func (m *managedConfigManager) Run(ctx context.Context) error {
 	})
 
 	// Reject an UNINSTALL action with a missing/invalid signature on receipt so it
-	// is never scheduled into the grace-period queue. On success, overwrite the
-	// outer expiration with the verified signed one so the dispatcher's
-	// expiration checks operate on signed data (the signature covers the signed
-	// payload, not the action's mutable outer JSON). When the action is unsigned
-	// (no key configured) verified is nil and the outer expiration is left as-is.
-	// While awaiting uninstall the key captured at unenroll time is used, since
-	// the empty unenroll policy reset the live protection key.
+	// is never scheduled into the queue. On success, overwrite the outer expiration
+	// with the verified signed one so the queue's expiration check operates on
+	// signed data (the signature covers the signed payload, not the action's
+	// mutable outer JSON). When the action is unsigned (no key configured) verified
+	// is nil and the outer expiration is left as-is. While awaiting uninstall the
+	// key captured at unenroll time is used, since the empty unenroll policy reset
+	// the live protection key.
 	m.dispatcher.SetUninstallSignatureVerifier(func(a *fleetapi.ActionUninstall) error {
 		verified, err := protection.VerifyActionSignature(a, m.uninstallSignatureValidationKey(), m.agentInfo.AgentID())
 		if err != nil {
