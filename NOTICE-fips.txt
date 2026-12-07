@@ -1933,11 +1933,11 @@ THE SOFTWARE.
 
 --------------------------------------------------------------------------------
 Dependency : github.com/moby/moby/api
-Version: v1.56.1
+Version: v1.57.0
 Licence type (autodetected): Apache-2.0
 --------------------------------------------------------------------------------
 
-Contents of probable licence file $GOMODCACHE/github.com/moby/moby/api@v1.56.1/LICENSE:
+Contents of probable licence file $GOMODCACHE/github.com/moby/moby/api@v1.57.0/LICENSE:
 
 
                                  Apache License
@@ -2145,11 +2145,11 @@ Contents of probable licence file $GOMODCACHE/github.com/moby/moby/api@v1.56.1/L
 
 --------------------------------------------------------------------------------
 Dependency : github.com/moby/moby/client
-Version: v0.6.2
+Version: v0.6.3
 Licence type (autodetected): Apache-2.0
 --------------------------------------------------------------------------------
 
-Contents of probable licence file $GOMODCACHE/github.com/moby/moby/client@v0.6.2/LICENSE:
+Contents of probable licence file $GOMODCACHE/github.com/moby/moby/client@v0.6.3/LICENSE:
 
 
                                  Apache License
@@ -85456,11 +85456,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 --------------------------------------------------------------------------------
 Dependency : github.com/google/pprof
-Version: v0.0.0-20261026192309-dbd0ed30aa88
+Version: v0.0.0-20261202234627-4b15199a2382
 Licence type (autodetected): Apache-2.0
 --------------------------------------------------------------------------------
 
-Contents of probable licence file $GOMODCACHE/github.com/google/pprof@v0.0.0-20261026192309-dbd0ed30aa88/LICENSE:
+Contents of probable licence file $GOMODCACHE/github.com/google/pprof@v0.0.0-20261202234627-4b15199a2382/LICENSE:
 
 
                                  Apache License
