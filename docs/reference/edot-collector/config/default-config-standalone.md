@@ -253,7 +253,7 @@ The following example configuration files are available for the Gateway mode:
 | Version | Configuration  |
 |---------|----------------|
 | 9.5     | [Gateway mode](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.5.7/internal/edot/samples/linux/gateway.yml) |
-| 9.4     | [Gateway mode](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.4.9/internal/edot/samples/linux/gateway.yml) |
+| 9.4     | [Gateway mode](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.4.10/internal/edot/samples/linux/gateway.yml) |
 | 9.3     | [Gateway mode](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.3.8/internal/edot/samples/linux/gateway.yml) |
 | 9.2     | [Gateway mode](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.2.8/internal/pkg/otel/samples/linux/gateway.yml) |
 | 9.1     | [Gateway mode](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.1.10/internal/pkg/otel/samples/linux/gateway.yml) |
