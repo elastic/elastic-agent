@@ -1,0 +1,1374 @@
+version: 9.6.0
+entries:
+    - kind: bug-fix
+      summary: Propagate all `agent.features` flags to Beat receivers
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/15458
+      issue:
+        - https://github.com/elastic/elastic-agent/issues/15437
+      impact: ""
+      action: ""
+      timestamp: 1783638976
+      file:
+        name: 1783638976-propagate-all-feature-flags-to-beat-receivers.yaml
+        checksum: 39b874b0fcdb92d914587f5758847a1fff4f2b49
+    - kind: feature
+      summary: Allow using the otel runtime for dynamic inputs
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/15536
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1784105960
+      file:
+        name: 1784105960-dynamic-inputs-otel.yaml
+        checksum: b6f2f1a5004180df3a14da11d4a736e8453c8b1c
+    - kind: enhancement
+      summary: Report host total physical memory as `host.memory` in agent metadata
+      description: |
+        The Elastic Agent now includes the host's total physical memory (in bytes) as
+        `host.memory` in the local metadata sent to Fleet on enrollment and check-in.
+        This lets Fleet distinguish the agent's own process memory usage from the total
+        RAM available on the host.
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/15708
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1784624899
+      file:
+        name: 1784624899-report-host-total-memory-in-agent-metadata.yaml
+        checksum: f82eba5fa30b31c1af250983789428e03e485e86
+    - kind: enhancement
+      summary: Reserve diskspace before downloading upgrade artifact
+      description: The upgrader will now reserve the required diskspace for an upgrade, failing an upgrade early prior to artifact download if it detects that there's insufficient diskspace available.
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/15763
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1784775896
+      file:
+        name: 1784775896-add-upgrade-diskspace-check.yaml
+        checksum: 09e58186370f5677b31184514a4c8b553ca4c7cb
+    - kind: upgrade
+      summary: Local snapshot upgrades now expect an artifact filename with no build ID, matching remote snapshot artifact filename convention.
+      description: When performing a local snapshot upgrade, the upgrade artifact is now expected to named without the build ID, e.g. elastic-agent-9.5.0-SNAPSHOT-linux-x86_64.tar.gz rather than elastic-agent-9.5.0-SNAPSHOT+51bd4cc6-linux-x86_64.tar.gz. This matches the naming convention of the snapshot registry and brings filename expectations in line with the remote upgrade path.
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/15587
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1784842766
+      file:
+        name: 1784842766-change-local-snapshot-upgrade-path.yaml
+        checksum: eac438329804f84cfb5c85ae98b7120aeadbfb88
+    - kind: enhancement
+      summary: Enable heartbeat inputs in FIPS mode
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/15818
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1784916238
+      file:
+        name: 1784916238-add-heartbeat-fips-collector.yaml
+        checksum: 265dc7a9ae4deb9b0ac8211501716fa959dcae1a
+    - kind: feature
+      summary: Add support for multiple upgrade artifact source URIs.
+      description: Adds an ordered agent.download.sources list for multiple upgrade artifact source URIs. The upgrader will try each URI until a valid artifact is retrieved. The existing sourceURI setting is deprecated but remains supported for backward compatibility.
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/16097
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1785994961
+      file:
+        name: 1785994961-support-multiple-upgrade-source-uris.yaml
+        checksum: 4257807a7f7d5bd4793bc2e7013da356914dbf32
+    - kind: enhancement
+      summary: Add Kerberos authentication support for Kafka outputs in the OTel runtime
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/16109
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1786359572
+      file:
+        name: 1786359572-kafka-kerberos.yaml
+        checksum: 03913e8d0896542e168004fd995fcd2ca7d62058
+    - kind: bug-fix
+      summary: Agent no longer ACKs Fleet policy change when state store write fails
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/16120
+      issue:
+        - https://github.com/elastic/elastic-agent/issues/15126
+      impact: ""
+      action: ""
+      timestamp: 1786364798
+      file:
+        name: 1786364798-agent-no-longer-acks-fleet-policy-change-when-state-store-write-fails.yaml
+        checksum: dac6e409267257fb490f2fee9e9e72df29dcdf1b
+    - kind: bug-fix
+      summary: Fix drop path artifacts being overwritten during upgrade.
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/16231
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1787021059
+      file:
+        name: 1787021059-fix-upgrade-drop-path-artifact.yaml
+        checksum: 9ac2449ce001e3b6704a46983441c3f27edd72c9
+    - kind: feature
+      summary: Add support for the Fleet RESTART action.
+      description: |
+        Managed Elastic Agents now handle a dedicated RESTART action from Fleet. The action is persisted, the agent re-executes reusing the upgrade restart machinery, and the action is acknowledged on the next startup once the restart has completed. The acknowledgement is retried until Fleet confirms receipt or the action expires.
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/16332
+      issue:
+        - https://github.com/elastic/elastic-agent/issues/3367
+      impact: ""
+      action: ""
+      timestamp: 1787200000
+      file:
+        name: 1787200000-add-restart-action.yaml
+        checksum: 7bdebe84e36b1c9d3b5079d52435507448d73f71
+    - kind: enhancement
+      summary: Support Oauth2 authentication on Kafka output
+      description: ""
+      component: all
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/16198
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1787219101
+      file:
+        name: 1787219101-introduce-kafka-oauth.yaml
+        checksum: b7ceaccac1841367b56678fdfae7d8fd1ebfee30
+    - kind: enhancement
+      summary: Reduce Elastic Agent resource usage when collecting Kubernetes container logs
+      description: |
+        The Kubernetes integration container logs input, when its `Single input` setting is enabled (the default), is now collected by a single log input watching all container log files, instead of one input per running container. Agent uses noticeably less CPU on busy nodes and no longer reconfigures itself every time a pod starts or stops. Existing read positions are preserved, so no logs are re-read or missed.
+        Disable `Single input` in the integration to keep one input per container. Agent also keeps one input per container, and logs why, when the input references a Kubernetes (or other dynamic provider) variable anywhere other than its id, its paths and the default annotation processors, for example in a condition or in a custom processor.
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/16574
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1788000000
+      file:
+        name: 1788000000-kubernetes-container-logs-glob-input.yaml
+        checksum: fa1ac4af7b13b591cd06fd3a9e1228c911671de4
+    - kind: bug-fix
+      summary: Suppress spurious warn log when live-install symlink is absent on a fresh volume
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/16517
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1788737506
+      file:
+        name: 1788737506-suppress-spurious-warn-absent-symlink-fresh-volume.yaml
+        checksum: 35710144aca2b3fb60c91eab210b0782d9ae3ea3
+    - kind: bug-fix
+      summary: Fix rollback cleaner permanently skipping cleanup on RPM/DEB installs due to absent live-install symlink
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/16561
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1788737507
+      file:
+        name: 1788737507-fix-cleanup-degrade-absent-symlink-rpm.yaml
+        checksum: 3d60a176caf537bb4d8b090e376022f9966895f8
+    - kind: feature
+      summary: Register the `synthetics/api` input so API Journey monitors can run
+      description: |
+        Heartbeat gained an `api` monitor type (elastic/beats#50802) for Synthetics API Journeys, exposed to Fleet policies as the `synthetics/api` input. The Elastic Distribution for OpenTelemetry Collector's component spec only listed `synthetics/browser`, `synthetics/http`, `synthetics/icmp`, and `synthetics/tcp`, so agents rejected `synthetics/api` with "input not supported - ensure you have installed the correct flavor" and API Journey monitors on private locations never ran. This adds `synthetics/api` to the spec alongside the other Heartbeat-backed inputs.
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/16559
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1789031742
+      file:
+        name: 1789031742-register-synthetics-api-input.yaml
+        checksum: ad9fa1892e6b48c16a69993c2523e9b12dfdf457
+    - kind: enhancement
+      summary: Reduce CPU and memory churn when regenerating the component model
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/16709
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1789045475
+      file:
+        name: 1789045475-cache-expected-config-generation.yaml
+        checksum: aa1bb122a440edf05e2c58dc048fa0ca061f2208
+    - kind: enhancement
+      summary: Reuse rendered inputs across component model refreshes
+      description: |
+        Reduces CPU and memory usage during component model refreshes in large Kubernetes deployments.
+        Rendered inputs are cached and reused when variables have not changed, and inputs are only
+        rendered against the dynamic providers they actually reference. In a 100-pod cluster this
+        cuts steady-state refresh time by ~8× and allocations by ~52×.
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/16793
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1789045669
+      file:
+        name: 1789045669-reuse-rendered-inputs-across-refreshes.yaml
+        checksum: 175a3d290e8b0a2c759fe840e1ac22685724768b
+    - kind: feature
+      summary: Add Syslog receiver to EDOT Collector
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/16826
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1790334234
+      file:
+        name: 1790334234-add-syslog-receiver-to-edot-collector.yaml
+        checksum: 5a083effbcd8533d60b5f714e2b4982ea93ebe77
+    - kind: enhancement
+      summary: Allow disabling default metadata processors individually per-output or globally
+      description: |
+        The four default beat metadata processors (add_host_metadata, add_cloud_metadata,
+        add_docker_metadata, add_kubernetes_metadata) can now be disabled individually via
+        agent.features.default_processors or per-output via default_processors in the output
+        configuration (via Advanced YAML configuration in Fleet). Per-output settings can
+        only further restrict the global set.
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/16773
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1790369822
+      file:
+        name: 1790369822-disable-default-processors-per-output.yaml
+        checksum: 5efef4efa36ae16c399b4729de9e94c02d40f704
+    - kind: bug-fix
+      summary: Mark the elastic-agent-wolfi-complete image as complete
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/16841
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1790375775
+      file:
+        name: 1790375775-mark-wolfi-complete-image.yaml
+        checksum: e751cd58d6811344372375bfa9e0671e47ea3a5d
+    - kind: enhancement
+      summary: Use a single glob filestream input for container logs in standalone Kubernetes manifests
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/16897
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1790500000
+      file:
+        name: 1790500000-kubernetes-manifests-single-container-log-input.yaml
+        checksum: 2060e0230108c58e3e5e477bbaee30956e06f20e
+    - kind: enhancement
+      summary: Use a single glob filestream input for container logs in the Helm chart by default
+      description: |
+        The elastic-agent Helm chart now collects container logs with a single filestream
+        input using a glob path (`/var/log/containers/*.log`, or `/var/log/pods/*/*/*.log*` with
+        `rotated_logs`) and enriches events with `add_kubernetes_metadata`, instead of one input
+        per container. The new `kubernetes.containers.logs.single_input` value controls it and
+        defaults to `true`. Set it to `false` to restore one input per container. The single input
+        takes over the state of the previous per-container inputs, so logs are not re-ingested on
+        upgrade. When `agent.presets.perNode.providers.kubernetes.namespace` is set, only the logs
+        of that namespace are collected.
+
+        The chart now fails to render with `single_input: true` if `kubernetes.containers.logs.vars`,
+        `kubernetes.namespace` or `kubernetes.onboardingID` reference a dynamic provider variable
+        (`${kubernetes.*}` or `${docker.*}`). Set `kubernetes.containers.logs.single_input` to `false`
+        in that case.
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/16957
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1790500001
+      file:
+        name: 1790500001-helm-single-container-log-input.yaml
+        checksum: cd6612c8298bcc75de46c847b57795f730ad2538
+    - kind: bug-fix
+      summary: Fix copy concurrency during agent installation to 4
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/16877
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1790623826
+      file:
+        name: 1790623826-Fix-copy-concurrency-during-agent-installation-to-4.yaml
+        checksum: f8f41fc2ba4f4dad20b5ac577b166d7e0fcc94e4
+    - kind: enhancement
+      summary: Enable service.profilesSupport feature gate for all executions
+      description: |
+        The `service.profilesSupport` feature gate can only be applied as a subprocess
+        launch argument. When `profiling_otel` was added to a policy for an already-running
+        fleet-managed agent, the manager was pushing the new config as a live update to the
+        existing collector process, which had not been launched with the gate and would
+        fatally reject the profiles pipeline. The gate is now enabled unconditionally at
+        collector subprocess startup, so it no longer depends on the config present at
+        launch time.
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/16888
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1790673585
+      file:
+        name: 1790673585-fix-otel-profiles-pipeline-hot-update-restart.yaml
+        checksum: 2b71ffdd66547e5cce43b2cd700ee441960553dd
+    - kind: bug-fix
+      summary: fix OTel collector crash when all streams for a component are disabled
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/16900
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1790692621
+      file:
+        name: 1790692621-fix-otel-collector-crash-when-all-linux-metrics-streams-are-disabled.yaml
+        checksum: 86c79ffef84e679cfe03cc9fb50ec6e1e0eb6d53
+    - kind: bug-fix
+      summary: Restore Heartbeat monitor state in OTel mode
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/16902
+      issue:
+        - https://github.com/elastic/elastic-agent/issues/16284
+      impact: ""
+      action: ""
+      timestamp: 1790701465
+      file:
+        name: 1790701465-restore-heartbeat-monitor-state-in-otel-mode.yaml
+        checksum: ca22df823f2b269dbb7f3459ebd860e8431715be
+    - kind: bug-fix
+      summary: Fix service runtime race that left Endpoint tamper-protected after upgrade
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/16917
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1790772292
+      file:
+        name: 1790772292-drosiek-endpoint-upgrade-race.yaml
+        checksum: 85ff008cdcd884b1374f55b139449c38d928cbe7
+    - kind: security
+      summary: Verify the signature of Fleet RESTART actions in the agent.
+      description: |
+        The Elastic Agent now verifies the signature of a received Fleet RESTART action before restarting. When tamper protection configures a signature validation key, a RESTART action with a missing or invalid signature is rejected and the agent is not restarted; when no key is configured an unsigned action is accepted as before. This mirrors the MIGRATE action handling.
+      component: elastic-agent
+      pr: []
+      issue:
+        - https://github.com/elastic/elastic-agent/issues/3367
+      impact: ""
+      action: ""
+      timestamp: 1790773688
+      file:
+        name: 1790773688-verify-restart-action-signature.yaml
+        checksum: d5dc4de69bc32ed68aff74d7e100c88cb65f8c16
+    - kind: bug-fix
+      summary: Notify Endpoint of upgrade before symlink swap even when policy arrives after the upgrade action
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1790777487
+      file:
+        name: 1790777487-sdh-854-upgrade-race.yaml
+        checksum: 4214a1b67317d5a24d520f6eb34fd5ddc7e8c9e1
+    - kind: bug-fix
+      summary: Fix Elasticsearch output parameters sending all data to the first host when running beats as OTel receivers
+      description: |
+        When an Elasticsearch output with several hosts set `parameters`, every exporter endpoint was replaced with the
+        first host, so all data was sent to that host and the others were never used.
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1790837054
+      file:
+        name: 1790837054-fix-elasticsearch-parameters-dropping-all-but-the-first-host.yaml
+        checksum: e51393bf14bad37ac6d9f392992d961999154ef1
+    - kind: enhancement
+      summary: Pass Elastic Agent information to beat receivers in the OTel runtime
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue:
+        - https://github.com/elastic/beats/issues/53390
+      impact: ""
+      action: ""
+      timestamp: 1790843739
+      file:
+        name: 1790843739-pass-elastic-agent-information-to-beat-receivers.yaml
+        checksum: 60d172e5330403f1a71d9de468606e0082d8ff0f
+    - kind: bug-fix
+      summary: Fix variables in Fleet policy inputs and outputs being resolved too early outside of the main agent process
+      description: |
+        When loading the full agent configuration, the Fleet policy was merged without protecting inputs and outputs
+        from go-ucfg variable expansion. Variables referencing values present in the agent's own configuration
+        (`agent.*`, `host.id`, `path.*`, `runtime.*`) were substituted as unquoted text before the transpiler
+        evaluated them. This broke `elastic-agent uninstall`, `elastic-agent inspect`, and switching between
+        privileged and unprivileged mode for policies using such variables, for example the
+        `${agent.id} == '<id>'` input conditions that Synthetics private locations assign to agents.
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1790940000
+      file:
+        name: 1790940000-fix-early-resolution-of-policy-input-variables.yaml
+        checksum: 73c916f2eaf4637a25ecbdb9b9ede3c16770168f
+    - kind: bug-fix
+      summary: Disable rollback cleanup for unupgradable agents
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue:
+        - https://github.com/elastic/elastic-agent/issues/16362
+      impact: ""
+      action: ""
+      timestamp: 1791209347
+      file:
+        name: 1791209347-disable-rollback-cleanup-for-unupgradable-agents.yaml
+        checksum: a9f82b5a6701d78745354d1624cb0cc3e7875f70
+    - kind: bug-fix
+      summary: Fleet client is rebuilt when only TLS/CA settings change in a policy
+      description: |
+        A policy change that only added or rotated a Fleet Server CA
+        (`ssl.agent_certificate_authorities`) with the Fleet hosts list unchanged was
+        silently ignored for already-enrolled agents, which kept trusting only their
+        original enrollment CA. If Fleet Server then rotated its serving certificate
+        to the new CA, those agents went offline with an x509 "certificate signed by
+        unknown authority" error. The Fleet client is now rebuilt whenever the
+        policy's TLS certificate or CAs change, even if the Fleet hosts stay the same.
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1791213566
+      file:
+        name: 1791213566-fleet-client-rebuilt-on-ca-only-policy-change.yaml
+        checksum: 8e858c6e36235be1ac071f2d7bcc3df5c0474854
+    - kind: bug-fix
+      summary: Fix EDOT collector hanging on shutdown when a component fails to start
+      description: |
+        The elasticmonitoring receiver waited on a channel that was only closed by the goroutine launched in `Start` causing it to hang on shutdown when a component failed to start.
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1791267968
+      file:
+        name: 1791267968-fix-elasticmonitoring-receiver-shutdown-hang.yaml
+        checksum: ab7c9c337d2fc8f40090b4c884ee90f3b036b094
+    - kind: bug-fix
+      summary: Fix agent retaining component states that no broadcaster subscriber can receive
+      description: |
+        The coordinator's state Broadcaster kept the last published values alive in its ring buffer even when no subscriber could still receive them. These values are now cleared, which lowers live heap for agents running many units.
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1791400000
+      file:
+        name: 1791400000-release-unreachable-broadcaster-values.yaml
+        checksum: e7d0b22ff0d8981252b0a95b87d7c227cf399d4d
+    - kind: bug-fix
+      summary: Use Fleet Server proxy settings when downloading fallback PGP key from Fleet Server
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1791460060
+      file:
+        name: 1791460060-use-fleet-proxy-for-fallback-pgp.yaml
+        checksum: b67d95699b91ab0b1ef9cef4ff6f0768af599317
+    - kind: feature
+      summary: Add OpenShift support to the Helm chart
+      description: |
+        The elastic-agent Helm chart now supports OpenShift. The chart detects
+        OpenShift and creates the SecurityContextConstraints and RBAC objects that the
+        agent needs to run on OpenShift. The `agent.unprivileged` value can be
+        configured to run the agent with least-privilege permissions.
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1791549397
+      file:
+        name: 1791549397-helm-openshift-support.yaml
+        checksum: 36e62c8339029dfcb8325a865d467db8bcf15961
+    - kind: feature
+      summary: Add OpenShift support to the Kustomize manifests
+      description: |
+        The elastic-agent standalone Kustomize manifests now have an OpenShift overlay
+        in `deploy/kubernetes/elastic-agent-kustomize/openshift/default`. The overlay
+        creates the SecurityContextConstraints and RBAC objects that the agent and
+        kube-state-metrics need to run on OpenShift.
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1791549397
+      file:
+        name: 1791549397-kustomize-openshift-support.yaml
+        checksum: 632cea20e59809903633c97da96fc91e738c1677
+    - kind: bug-fix
+      summary: Fix Ironbank Dockerfile to restore elastic-otel-collector execute permission (0755) after broad 0666 chmod.
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1791560000
+      file:
+        name: 1791560000-ironbank-fix-otel-collector-permissions.yaml
+        checksum: 588c44c461b6783b0686e24b2e8763a4629aba59
+    - kind: feature
+      summary: include MacOS `-fips` artifacts for `amd64` and `aarch64` in `elastic-agent-package`.
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/17099
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1791561816
+      file:
+        name: 1791561816-include-macos-fips-artifacts-for-amd64-and-aarch64-in-elastic-agent-package.yaml
+        checksum: 646687ed9a2b19938552ac38db217bdcb3fd7e93
+    - kind: unknown
+      summary: Keep streams with identical IDs from different inputs separate in the OTel runtime
+      description: |
+        The receiver name now includes the input ID, so two inputs of the same type with identically named streams no longer collapse into a single receiver.
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1791563264
+      file:
+        name: 1791563264-Keep-streams-with-identical-IDs-from-different-inputs-separate-in-the-OTel-runtime.yaml
+        checksum: 4064b0cb4ca3ffb8375da97917926d932683f0a3
+    - kind: bug-fix
+      summary: Fix slow status handling of OTel receivers that run many streams, which delayed policy changes by minutes
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1791600500
+      file:
+        name: 1791600500-otel-status-decode-once.yaml
+        checksum: d6f3067058207e225c1e0a59302e567fab10d5be
+    - kind: enhancement
+      summary: Update Go to 1.26.9
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/17161
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1791837127
+      file:
+        name: 1791837127-update-go-to-1.26.9.yaml
+        checksum: 0f74b42998dc706c5a61bfdbacd462a9afa81de1
+    - kind: bug-fix
+      summary: Guard against malformed health status payload and nil event panic in OTel collector
+      description: |
+        Prevent runtime panics in Elastic Agent's OTel collector manager when receiving empty or malformed health status payloads lacking event data.
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1791989613
+      file:
+        name: 1791989613-fix-otel-malformed-health-status-panic.yaml
+        checksum: 4c4c274a659bb72c36ff14ac216082902552cf4e
+    - kind: feature
+      summary: Add Adaptive Tail Sampling processor to EDOT Collector
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1792065720
+      file:
+        name: 1792065720-Add-the-OpenTelemetry-adaptivetailsamplingprocessor.yaml
+        checksum: a2b2ed06e6d8bf13bc702ec7d5fbca2c326ecc64
+    - kind: bug-fix
+      summary: Fix multi-valued `component.id` in Elastic Agent self-monitoring metrics
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1792079227
+      file:
+        name: 1792079227-fix-multi-valued-component-id-in-self-monitoring-metrics.yaml
+        checksum: 64103fadd0b96c3bc90f7f234902d58394495d6d
+    - kind: enhancement
+      summary: Update OTel Collector components to v0.163.0
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1792145980
+      file:
+        name: 1792145980-update-otel-components-to-v0.163.0.yaml
+        checksum: 461034f4a71ce0728d50cae3553107d72bb2c83b
+    - kind: bug-fix
+      summary: Fix artifact downloader not using Fleet Server URI for PGP fallback
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1792192521
+      file:
+        name: 1792192521-fix-upgrader-fleet-client-uri.yaml
+        checksum: 6f988754d1770f075c95353d356bcba7d8445626
+    - kind: feature
+      summary: Add the Elastic Agent tags to the tags field of events
+      description: Elastic Agent adds its tags from Fleet or from the standalone configuration to the tags field of the events that it collects. The tags that an integration sets stay and the agent tags come after them. To use this feature, enable the agent.features.include_tags_in_events.enabled flag.
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1792488773
+      file:
+        name: 1792488773-add-the-elastic-agent-tags-to-events.yaml
+        checksum: e5cd68bc80cb37fb150b22017d8fab10253d7639
+    - kind: bug-fix
+      summary: Fix data race in the EDOT verifier receiver when emitting logs
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1792504986
+      file:
+        name: 1792504986-Fix-data-race-in-the-EDOT-verifier-receiver-when-emitting-logs.yaml
+        checksum: 094d6ef5694e6dc5b43ea91bb14d3e5ecdfc1e4e
+    - kind: enhancement
+      summary: Size OTel Elasticsearch exporter queue consumers to one per connection plus one
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1792512560
+      file:
+        name: 1792512560-modify-num-consumers-for-elasticsearch-exporter.yaml
+        checksum: b5972bddd21b3b74906347aa76dd6b31ccaab669
+    - kind: security
+      summary: Bump npm to 12.2.1 and Node.js to 22.23.4 (24.22.1 on Wolfi) in the Elastic Agent complete Docker images to remove vulnerable undici copies.
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1792577050
+      file:
+        name: 1792577050-bump-heartbeat-nodejs-22.23.4.yaml
+        checksum: 79bcd65087498f89b44ced7a9b0777b1384c923e
+    - kind: bug-fix
+      summary: Load the EDOT .NET plugin in kube-stack auto-instrumentation
+      description: ""
+      component: edot-collector
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1792652202
+      file:
+        name: 1792652202-Load-the-EDOT-.NET-plugin-in-kube-stack-auto-instrumentation.yaml
+        checksum: 5ed8c8efe7a5036b801f9222d8b3e3644d5015b2
+    - kind: feature
+      summary: Add the OpenTelemetry prometheusremotewriteexporter
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue:
+        - https://github.com/elastic/elastic-agent/issues/14585
+      impact: ""
+      action: ""
+      timestamp: 1792669639
+      file:
+        name: 1792669639-Add-the-OpenTelemetry-prometheusremotewriteexporter.yaml
+        checksum: 63c3d02ec1bf270703ba6d4e88a5ed6ba9b9bc8c
+    - kind: feature
+      summary: Add the Elastic prometheusscrape receiver (Prometheus passthrough)
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue:
+        - https://github.com/elastic/elastic-agent/issues/17450
+      impact: ""
+      action: ""
+      timestamp: 1792929639
+      file:
+        name: 1792929639-Add-the-prometheusscrape-receiver.yaml
+        checksum: 6deb4c200f04f69cf17d6e0b6d79a2a6962dd10f
+    - kind: bug-fix
+      summary: report service component start failures as degraded, and as failed when they persist
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/17524
+      issue:
+        - https://github.com/elastic/elastic-agent/issues/16305
+      impact: ""
+      action: ""
+      timestamp: 1793003532
+      file:
+        name: 1793003532-report-service-component-start-failures-as-failed-while-retrying.yaml
+        checksum: 956413c6f09ebbac012858cc0147c797e697ac96
+    - kind: enhancement
+      summary: Support the Fleet RESTART action for DEB and RPM installations.
+      description: |
+        The RESTART action previously required an agent installed with the install
+        sub-command. It now only requires the agent to run under the control of the
+        system supervisor, so agents installed from DEB or RPM packages (managed by
+        systemd) can be restarted as well. The restart re-executes the agent process
+        in place without touching the installation layout. Containers (where the agent
+        runs as PID 1) and bare, non-supervised binaries remain excluded, and the
+        UPGRADE action still requires the installed layout.
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1793032351
+      file:
+        name: 1793032351-support-restart-action-on-deb-rpm.yaml
+        checksum: fe66650465a4e6885a0c674edd75b54ab5f12ee8
+    - kind: enhancement
+      summary: Reduce the cost of OTel status updates for receivers that run many single-stream units, like Synthetics monitors
+      description: |
+        A status update decoded the input statuses of a receiver once per unit. When
+        one receiver runs many units with one stream each, like Synthetics monitors
+        with single_receiver, every status update was quadratic in the number of
+        monitors: about 3.7s for 1000 monitors.
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1793037812
+      file:
+        name: 1793037812-Decode-receiver-input-statuses-once-per-component-status-update.yaml
+        checksum: 9ef252f64ffa2ae181dbcfa70b76a461de7bb47d
+    - kind: bug-fix
+      summary: Fix the otel collector rejecting its configuration when an input ID contains whitespace or symbols
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue:
+        - https://github.com/elastic/elastic-agent/issues/17590
+      impact: ""
+      action: ""
+      timestamp: 1793094000
+      file:
+        name: 1793094000-Escape-invalid-characters-in-OTel-component-names.yaml
+        checksum: 75b0261362dd56a5caeb6397346c1b27bb55d68c
+    - kind: bug-fix
+      summary: Increase kube-stack cluster collector default memory limit to 256Mi
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1793106015
+      file:
+        name: 1793106015-increase-kube-stack-cluster-collector-default-memory-limit-to-256mi.yaml
+        checksum: c7a4be7708af3d7071d461e1cd4db3df5dfda8c3
+    - kind: bug-fix
+      summary: Fix OTel collector startup delay caused by the Elasticsearch exporter version check.
+      description: |
+        The Elasticsearch exporter in contrib v0.163.0 checks the Elasticsearch version at
+        startup without sending credentials, and retries the 401 response until it times out
+        for Beats based inputs which are configured to retry on 401 by default.
+      component: elastic-agent
+      pr: []
+      issue:
+        - https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52437
+      impact: ""
+      action: ""
+      timestamp: 1793122141
+      file:
+        name: 1793122141-disable-elasticsearch-exporter-version-detection-to-avoid-delayed-otel-collector-startup.yaml
+        checksum: ff00953c05860430e072e9b3a638bfa753c4e3cb
+    - kind: bug-fix
+      summary: Reduce memory used by the computed-config diagnostic for policies with many inputs.
+      description: |
+        The computed-config diagnostic now encodes the rendered policy one input at a time.
+        Encoding the whole policy in one call could get Elastic Agent OOM-killed while
+        collecting diagnostics for very large policies, such as Synthetics private locations
+        with thousands of monitors. The diagnostic output is unchanged.
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1793186864
+      file:
+        name: 1793186864-reduce-memory-used-by-computed-config-diagnostic-for-large-policies.yaml
+        checksum: ba5fb85c36720275993a356deb3d1b0c421452a1
+    - kind: feature
+      summary: Support Packetbeat on Windows ARM64
+      description: The Elastic Agent package for Windows ARM64 includes the Npcap installer and can capture network traffic on Windows ARM64 hosts.
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1793268852
+      file:
+        name: 1793268852-support-packetbeat-on-windows-arm64.yaml
+        checksum: 15f08c92c5bb9236861bde6e825a2d63a2381498
+    - kind: enhancement
+      summary: Update OTel Collector components to v0.164.x
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1793281480
+      file:
+        name: 1793281480-update-otel-components-to-v0.164.x.yaml
+        checksum: ecd9ad6eeb80bad607b84b717ed953d275f5ac42
+    - kind: bug-fix
+      summary: Fix components and units that are removed and quickly re-added by a policy change staying stopped until the agent restarts
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue:
+        - https://github.com/elastic/elastic-agent/issues/17714
+      impact: ""
+      action: ""
+      timestamp: 1793388219
+      file:
+        name: 1793388219-fix-components-readded-by-next-policy-change.yaml
+        checksum: 15db661ed949484a2c1db203f59a53b058a64dce
+    - kind: enhancement
+      summary: Support Kafka timeout configuration in OTel runtime
+      description: ""
+      component: all
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1793687409
+      file:
+        name: 1793687409-support-kafka-timeout.yaml
+        checksum: 3853a6376a6b8f19c81d10a37a07aeca851627cb
+    - kind: upgrade
+      summary: Keep Elastic Agent logs in data/logs/<build> instead of data/elastic-agent-<build>/logs, so they are retained on upgrade failure
+      description: The internal logs of the Agent, which diagnostics collects, are now written to data/logs/<build> instead of the logs directory of the installation directory (data/elastic-agent-<build>/logs). Both are inside the installation directory of the Agent, but the new one is not removed with an old build. The logs of the running build and of the latest previous build are kept. Tools that read the logs from the versioned directory need the new path.
+      component: elastic-agent
+      pr: []
+      issue:
+        - https://github.com/elastic/elastic-agent/issues/17234
+      impact: ""
+      action: ""
+      timestamp: 1793723258
+      file:
+        name: 1793723258-keep-elastic-agent-logs-outside-versioned-installation-directories.yaml
+        checksum: 2994b20cc9e6d218fe9fb183dd0e0ccc4762ca45
+    - kind: bug-fix
+      summary: Override fleet.server.ssl settings from env vars in container mode
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1793892071
+      file:
+        name: 1793892071-override-fleet-server-tls-container-mode.yaml
+        checksum: d2656a696d4700df0c0295591703afc3e2575558
+    - kind: bug-fix
+      summary: Fix the EDOT collector keeping diagnostics hooks of stopped beat receivers in memory
+      description: The elastic_diagnostics extension kept every diagnostics hook a beat receiver registered, so each receiver restart on a config reload left the old receiver in memory and added duplicate files to diagnostics bundles. The extension now drops a component's hooks when the collector reports that it has stopped, and registering a hook again for the same receiver and file replaces the old one.
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1794025530
+      file:
+        name: 1794025530-fix-beat-receiver-diagnostics-hook-leak.yaml
+        checksum: aea53972d527286e54cb917368085c938f407019
+    - kind: bug-fix
+      summary: Fix the timeout setting for Kafka output OAuth authentication when running in the OTel runtime
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1794216455
+      file:
+        name: 1794216455-fix-kafka-oauth-timeout-configuration-in-otel-runtime.yaml
+        checksum: 48d333f29ab96b3849e75c2fd5c4a24535bc7091
+    - kind: bug-fix
+      summary: Fix Kafka output not falling back to the process runtime when ssl.ca_sha256 is configured
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1794216456
+      file:
+        name: 1794216456-fix-kafka-fallback-to-process-runtime-with-ca-sha256.yaml
+        checksum: a11469656652e09fb9c72cea0a280c2f6c788161
+    - kind: bug-fix
+      summary: Fix elastic-agent logs failing on Windows before the event logs directory exists
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1794233182
+      file:
+        name: 1794233182-fix-elastic-agent-logs-failing-when-the-event-logs-directory-does-not-exist-yet.yaml
+        checksum: 998d4a67703d2089335b01f131cedcfc42178aaf
+    - kind: bug-fix
+      summary: Fix component telemetry memory leak with partial config reload enabled
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/17877
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1794244759
+      file:
+        name: 1794244759-Fix-component-telemetry-memory-leak-with-partial-config-reload-enabled.yaml
+        checksum: 9bc315e7d104e3ab37c3bb26695261ef2ee09ee3
+    - kind: enhancement
+      summary: Reduce the memory and CPU used to build the OTel collector configuration for policies with many inputs
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/17915
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1794262531
+      file:
+        name: 1794262531-reduce-otel-config-build-memory.yaml
+        checksum: d4a17093e6f14edad219df63631d9414ff8f062a
+    - kind: other
+      summary: Bump Node.js to 24.22.3 and npm to 12.2.2 in Elastic Agent complete Docker images
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1794327136
+      file:
+        name: 1794327136-bump-npm-to-12.2.2-in-elastic-agent-complete-docker-images.yaml
+        checksum: 67a6a71fd9c07633285e734a16efd516eeef0537
+    - kind: bug-fix
+      summary: Fix upgrade watcher double counting restarts
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1794381974
+      file:
+        name: 1794381974-fix-upgrade-watcher-double-count.yaml
+        checksum: daad4f78951d2920fd2d4f3cf25cf75020c4c9ff
+    - kind: enhancement
+      summary: Update OTel Collector components to v0.165.x
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1794493710
+      file:
+        name: 1794493710-update-otel-components-to-v0.165.x.yaml
+        checksum: a3dbfecb7ade44a3df3d3dd13d979b6034e2c18f
+    - kind: breaking-change
+      summary: The Elasticsearch exporter in the EDOT Collector no longer accepts its deprecated settings
+      description: |
+        The OTel Collector Contrib Elasticsearch exporter removed the following deprecated settings in v0.165.0:
+        `mapping::mode`, `retry::max_requests`, `logs_dynamic_index`, `metrics_dynamic_index` and `traces_dynamic_index`.
+        These settings were already ignored or translated to their replacements.
+        See https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/52027
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: |
+        An EDOT Collector configuration that sets any of the removed settings on an `elasticsearch` exporter fails to load,
+        and the Collector does not start.
+      action: |
+        Remove the settings from your configuration. Use `retry::max_retries` instead of `retry::max_requests`
+        (`max_retries` is `max_requests - 1`). To select a mapping mode other than `otel`, use the `X-Elastic-Mapping-Mode`
+        client metadata key or the `elastic.mapping.mode` scope attribute, and `mapping::allowed_modes` to restrict the
+        modes that can be selected.
+      timestamp: 1794493711
+      file:
+        name: 1794493711-elasticsearch-exporter-removes-deprecated-settings.yaml
+        checksum: dfd7a3faf63fa1a4f8def1665d35a92809254202
+    - kind: breaking-change
+      summary: HTTP client and server settings in the EDOT Collector no longer accept the deprecated keep-alive settings
+      description: |
+        OTel Collector v0.165.0 removed the deprecated top-level keep-alive settings from the shared HTTP
+        configuration used by HTTP-based receivers, exporters and extensions:
+        `idle_conn_timeout`, `max_idle_conns`, `max_idle_conns_per_host` and `disable_keep_alives` for HTTP clients,
+        and `idle_timeout` and `keep_alives_enabled` for HTTP servers.
+        See https://github.com/open-telemetry/opentelemetry-collector/pull/15973
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: |
+        An EDOT Collector configuration that sets any of the removed settings fails to load, and the Collector does not start.
+      action: |
+        Move `idle_conn_timeout`, `max_idle_conns`, `max_idle_conns_per_host` and `idle_timeout` into the `keepalive` section
+        of the same HTTP settings, for example `keepalive::idle_conn_timeout`. Remove `disable_keep_alives` and `keep_alives_enabled`.
+      timestamp: 1794493712
+      file:
+        name: 1794493712-confighttp-removes-deprecated-keepalive-settings.yaml
+        checksum: b96003c49a1a19abb73c8bf32391634f2593b8cc
+    - kind: bug-fix
+      summary: Fix OTel runtime components failing on redaction markers added next to Fleet secrets
+      description: |
+        Elastic Agent adds internal `__mark_redact_*` keys next to each Fleet secret in the policy so
+        diagnostics can redact them. These keys are now removed from the input and output configuration
+        translated for the OTel runtime, since collector components reject unknown keys.
+      component: elastic-agent
+      pr: []
+      issue:
+        - https://github.com/elastic/elastic-agent/issues/17986
+      impact: ""
+      action: ""
+      timestamp: 1794579628
+      file:
+        name: 1794579628-remove-secret-redaction-markers-from-otel-config.yaml
+        checksum: fa8c75f89e9cc39f71755c29aa676abecca5aac0
+    - kind: feature
+      summary: Add the sigv4auth extension to the EDOT Collector
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1794820595
+      file:
+        name: 1794820595-add-sigv4auth-extension.yaml
+        checksum: ed1b87a8de5a6c8556fd7efa8fa2b4b81259d597
+    - kind: bug-fix
+      summary: Apply reader temporality and aggregation configuration to component-scoped internal telemetry metrics
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue:
+        - https://github.com/elastic/elastic-agent/issues/18047
+      impact: ""
+      action: ""
+      timestamp: 1794926014
+      file:
+        name: 1794926014-Apply-reader-temporality-to-component-telemetry.yaml
+        checksum: 33c7d5273efc434ee29627ada91756c71256918b
+    - kind: enhancement
+      summary: Reduce the CPU and memory used to check whether the OTel runtime supports a component
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/18061
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1794936135
+      file:
+        name: 1794936135-cheaper-otel-support-check.yaml
+        checksum: 772f3e4be46c85dc07f76ba78530756601ee47bc
+    - kind: feature
+      summary: Mark the prometheusscrapereceiver as a core EDOT component
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1795099069
+      file:
+        name: 1795099069-Mark-the-prometheusscrapereceiver-as-a-core-EDOT-component.yaml
+        checksum: abca9194a65a221dd20549b7a4403f56604a18a4
+    - kind: feature
+      summary: Add Prometheus remote write v1 receiver to EDOT.
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1795169870
+      file:
+        name: 1795169870-add-prometheus-remote-write-v1-receiver.yaml
+        checksum: 8eabba51d7d55e658a115def42c7c139dac1116c
+    - kind: feature
+      summary: Mark the prometheusremotewriteexporter as a core EDOT component
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1795682532
+      file:
+        name: 1795682532-Mark-the-prometheusremotewriteexporter-as-a-core-EDOT-component.yaml
+        checksum: 008bbcdc1b079e276e769da17032d4ccb422ea15
+    - kind: upgrade
+      summary: Update Go to 1.27.4. Elastic Agent now requires macOS 13 Ventura or later.
+      description: |
+        Go 1.27 drops support for macOS 12 Monterey, so Elastic Agent binaries built
+        with this change no longer run on macOS 12.
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1795692915
+      file:
+        name: 1795692915-Update-Go-to-1.27.4.yaml
+        checksum: 4b120353a587c6f005f783411da60dffb0498921
+    - kind: breaking-change
+      summary: The Elasticsearch exporter in the EDOT Collector now retries with at-least-once delivery by default
+      description: |
+        In OTel Collector Contrib v0.166.0, the `elasticsearch` exporter changed its retry defaults.
+        It now retries requests that fail with a transport error or an HTTP client timeout,
+        `retry::retry_on_status` defaults to `[400, 401, 403, 404, 409, 429, 500, 502, 503, 504]`
+        (previously `[429]`), and `retry::retry_on_document_status` defaults to `[429, 500, 502, 503, 504]`
+        instead of following `retry::retry_on_status`. HTTP client timeouts are always retried.
+        Elasticsearch outputs that Elastic Agent translates for the OTel runtime are not affected,
+        because Elastic Agent sets both lists explicitly.
+        See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52551
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: |
+        EDOT Collector configurations that rely on the exporter's default retry settings retry more failures,
+        which can produce duplicate documents.
+      action: |
+        To restore the earlier status code defaults, set both `retry::retry_on_status` and `retry::retry_on_document_status` to `[429]`.
+        This doesn't stop retries on HTTP client timeouts, which are always retried.
+        If you set `retry::retry_on_status` without `retry::retry_on_document_status`, also set
+        `retry::retry_on_document_status` to the same list.
+      timestamp: 1795776971
+      file:
+        name: 1795776971-otel-elasticsearch-exporter-at-least-once-retries.yaml
+        checksum: 3e65170a539ae769118b6291847fdc7be1e10b44
+    - kind: breaking-change
+      summary: The Azure Monitor receiver in the EDOT Collector now reports metric units in UCUM
+      description: |
+        In OTel Collector Contrib v0.166.0, the `azure_monitor` receiver converts Azure Monitor metric units
+        to UCUM, for example `Bytes` to `By`.
+        See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52325
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: |
+        Dashboards, alerts, queries or processors that match on the previous unit strings no longer match.
+      action: |
+        Update anything that matches on Azure Monitor metric units to use the UCUM units.
+      timestamp: 1795776972
+      file:
+        name: 1795776972-otel-azuremonitor-receiver-ucum-units.yaml
+        checksum: 5eadf1ade58d6db4343e66d94e02ac142792eb62
+    - kind: breaking-change
+      summary: The Azure encoding extension in the EDOT Collector no longer emits the error.message attribute
+      description: |
+        In OTel Collector Contrib v0.166.0, the `extension.azureencoding.EmitV1LogConventions` and
+        `extension.azureencoding.DontEmitV0LogConventions` feature gates of the `azure_encoding` extension
+        are stable and can no longer be disabled. The extension always emits `exception.message` and
+        no longer emits the deprecated `error.message` attribute.
+        See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52858
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: |
+        Dashboards, alerts, queries, ingest pipelines or processors that use `error.message` from Azure logs
+        decoded by the extension no longer find it.
+      action: |
+        Use `exception.message` instead of `error.message`.
+      timestamp: 1795776973
+      file:
+        name: 1795776973-otel-azureencoding-extension-exception-message.yaml
+        checksum: 49cbc7c1961548ac857b10e10fb393a086c95e4e
+    - kind: breaking-change
+      summary: The Prometheus remote write receiver in the EDOT Collector rejects requests that don't follow the protocol
+      description: |
+        In OTel Collector Contrib v0.166.0, the `prometheus_remote_write` receiver enforces the HTTP POST method,
+        `snappy` block-format `Content-Encoding`, `Content-Type` parsing with `mode` validation and `Accept`
+        headers on `415` responses. `compression_algorithms` now defaults to `["snappy"]`, and the `snappy`
+        decoder rejects framed Snappy streams with `400 Bad Request`.
+        See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/53273
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: |
+        Senders that use another encoding or framed Snappy streams have their requests rejected.
+      action: |
+        Configure `compression_algorithms` explicitly for encodings other than `snappy`,
+        or enable `x-snappy-framed` for framed Snappy streams.
+      timestamp: 1795776974
+      file:
+        name: 1795776974-otel-prometheusremotewrite-receiver-stricter-requests.yaml
+        checksum: 9b4d57de32d61f7d366af5e0e0b136f7663f61ac
+    - kind: breaking-change
+      summary: The Kafka receiver in the EDOT Collector no longer accepts partition_processing.max_buffered_batches
+      description: |
+        In OTel Collector Contrib v0.166.0, the deprecated `partition_processing.max_buffered_batches` option
+        of the `kafka` receiver is removed.
+        See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52922
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: |
+        The Collector fails to start if the configuration sets `partition_processing.max_buffered_batches`.
+      action: |
+        Use `partition_processing.max_prefetch.batches` instead.
+      timestamp: 1795776975
+      file:
+        name: 1795776975-otel-kafka-receiver-remove-max-buffered-batches.yaml
+        checksum: 59ed7bdeb2eb6e33d5c8ff50d03284aa80fcee46
+    - kind: breaking-change
+      summary: The AWS S3 receiver in the EDOT Collector limits decompressed objects to 256 MiB by default
+      description: |
+        In OTel Collector Contrib v0.166.0, the `aws_s3` receiver limits the decompressed objects that
+        non-streaming decoders buffer with `s3downloader.max_unmarshal_size`, which defaults to 256 MiB.
+        Streaming decoders are not subject to this limit.
+        See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/53137
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: |
+        Objects larger than the limit that use a non-streaming decoder are no longer processed.
+      action: |
+        Increase `s3downloader.max_unmarshal_size` for larger objects.
+      timestamp: 1795776976
+      file:
+        name: 1795776976-otel-awss3-receiver-max-unmarshal-size.yaml
+        checksum: 6998f49a08631fe46d53976bcaf1fd8d5001f442
+    - kind: breaking-change
+      summary: The resource detection processor in the EDOT Collector reports gcp.cloud_run.job.task_index as an integer
+      description: |
+        In OTel Collector Contrib v0.166.0, the `gcp` detector of the `resource_detection` processor emits
+        `gcp.cloud_run.job.task_index` as an integer instead of a string.
+        See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52807
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: |
+        Mappings, queries or processors that expect `gcp.cloud_run.job.task_index` to be a string can fail
+        or stop matching.
+      action: |
+        Treat `gcp.cloud_run.job.task_index` as an integer.
+      timestamp: 1795776977
+      file:
+        name: 1795776977-otel-resourcedetection-gcp-task-index-int.yaml
+        checksum: fc2e3e27f4e3a6ed6b4a99ad25f1de4c2ba48c90
+    - kind: enhancement
+      summary: Update OTel Collector components to v0.166.0
+      description: ""
+      component: elastic-agent
+      pr: []
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1795998274
+      file:
+        name: 1795998274-update-otel-components-to-v0.166.0.yaml
+        checksum: 03d9af9c3f30fb0eaa52125152e0f03fc91bb73e
