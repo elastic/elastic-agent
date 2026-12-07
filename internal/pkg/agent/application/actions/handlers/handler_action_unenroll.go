@@ -115,6 +115,12 @@ func (h *Unenroll) handle(ctx context.Context, a fleetapi.Action, acker acker.Ac
 		}
 	}
 
+	// remoteUninstall records whether this agent is eligible for a follow-up remote
+	// UNINSTALL (the agent.features.remote_uninstall.enabled flag captured below).
+	// It defaults to true so that, absent a capture function (e.g. in tests), the
+	// legacy "keep the gateway open on a Fleet UNENROLL" behavior is preserved.
+	remoteUninstall := true
+
 	if action.IsDetected {
 		// not from Fleet; so we set it to nil so policyChange doesn't ack it
 		a = nil
@@ -125,7 +131,8 @@ func (h *Unenroll) handle(ctx context.Context, a fleetapi.Action, acker acker.Ac
 		// them, so the follow-up UNINSTALL action can still be signature-verified
 		// and gated even after a restart.
 		if h.captureUninstallContextFn != nil {
-			key, remoteUninstall := h.captureUninstallContextFn()
+			var key []byte
+			key, remoteUninstall = h.captureUninstallContextFn()
 			h.stateStore.SetUninstallContext(key, remoteUninstall)
 		}
 
@@ -163,8 +170,13 @@ func (h *Unenroll) handle(ctx context.Context, a fleetapi.Action, acker acker.Ac
 	//   - an agent that runs its own Fleet Server is excluded from remote uninstall,
 	//     and stopComponents just stopped its local Fleet Server, so keeping the
 	//     gateway open would only retry check-ins against a dead endpoint until the
-	//     process restarts (where managedConfigManager.Run keeps it idle).
-	if action.IsDetected || (h.runningFleetServerFn != nil && h.runningFleetServerFn()) {
+	//     process restarts (where managedConfigManager.Run keeps it idle);
+	//   - the remote uninstall capability is disabled for this agent
+	//     (agent.features.remote_uninstall.enabled: false, captured above before the
+	//     empty policy resets it), so Fleet performed a legacy unenroll that
+	//     invalidates the agent's credentials and no UNINSTALL is coming; keeping the
+	//     gateway open would only retry unauthorized check-ins.
+	if action.IsDetected || (h.runningFleetServerFn != nil && h.runningFleetServerFn()) || !remoteUninstall {
 		for _, c := range h.closers {
 			c()
 		}

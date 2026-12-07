@@ -383,6 +383,35 @@ func TestManagedConfigManager_Run_unenrolledFleetServerHostStaysIdle(t *testing.
 		"Run must return early for an unenrolled Fleet Server host")
 }
 
+func TestManagedConfigManager_Run_unenrolledWithRemoteUninstallDisabledStaysIdle(t *testing.T) {
+	// An agent that was unenrolled while remote uninstall was disabled for it must
+	// return early (stay idle) instead of keeping Fleet communication open. Fleet
+	// performed a legacy unenroll that invalidated the agent's credentials, so no
+	// follow-up UNINSTALL is coming and check-ins would only fail. The flag is read
+	// from the context captured at unenroll time because the empty unenroll policy
+	// has reset the live feature flag.
+	log, _ := loggertest.New("managed")
+
+	ss := newTestStateStore(t)
+	ss.SetAction(&fleetapi.ActionUnenroll{ActionID: "u1", ActionType: fleetapi.ActionTypeUnenroll})
+	ss.SetUninstallContext(nil, false)
+	require.NoError(t, ss.Save())
+
+	m := &managedConfigManager{
+		log:        log,
+		coord:      &coordinator.Coordinator{},
+		stateStore: ss,
+		cfg: &configuration.Configuration{
+			Fleet: &configuration.FleetAgentConfig{},
+		},
+	}
+
+	// Run must return promptly without error (the early return fires before any
+	// dispatcher/gateway/Fleet-Server setup).
+	require.NoError(t, m.Run(t.Context()),
+		"Run must return early for an unenrolled agent with remote uninstall disabled")
+}
+
 func TestManagedConfigManager_ackPendingRestart(t *testing.T) {
 	log, _ := loggertest.New("managed")
 

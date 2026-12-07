@@ -119,14 +119,18 @@ func (m *managedConfigManager) Run(ctx context.Context) error {
 	// component-less until it is uninstalled. An agent-detected unenroll (invalid
 	// API key) persists no action, so it is unaffected.
 	if m.wasUnenrolled() {
-		// An agent that runs its own Fleet Server is excluded from remote uninstall
-		// (it never advertises the capability), so there is no follow-up UNINSTALL
-		// to await. Return early as before so it stays idle, rather than
-		// re-initializing the Fleet Server that the unenroll removed: the policy is
-		// not restored for an unenrolled agent, so the initFleetServer branch below
-		// would otherwise run on every restart and resurrect the fleet-server
-		// component.
-		if m.cfg.Fleet.Server != nil {
+		// Stay idle (return early as before) when this agent is not actually awaiting
+		// a remote uninstall, so a restart does not keep retrying Fleet check-ins or
+		// resurrect components:
+		//   - an agent that runs its own Fleet Server is excluded from remote
+		//     uninstall (it never advertises the capability), and the policy is not
+		//     restored for an unenrolled agent, so the initFleetServer branch below
+		//     would otherwise resurrect the fleet-server component on every restart;
+		//   - the remote uninstall capability is disabled for this agent (the flag
+		//     captured at unenroll time, since the empty policy reset the live flag),
+		//     so Fleet performed a legacy unenroll that invalidated the agent's
+		//     credentials and no UNINSTALL is coming.
+		if m.cfg.Fleet.Server != nil || !m.remoteUninstallEnabled() {
 			m.log.Warnf("Elastic Agent was previously unenrolled. To reactivate please reconfigure or enroll again.")
 			return nil
 		}

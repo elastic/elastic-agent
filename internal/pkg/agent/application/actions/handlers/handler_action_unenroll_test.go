@@ -290,6 +290,17 @@ func TestActionUnenrollHandlerGateway(t *testing.T) {
 		require.NoError(t, handler.handle(ctx, a, acker, 100*time.Millisecond))
 		require.True(t, closed.Load(), "an agent running its own Fleet Server must close the gateway on UNENROLL (no follow-up UNINSTALL is coming)")
 	})
+
+	t.Run("fleet unenroll with remote uninstall disabled closes the gateway", func(t *testing.T) {
+		closed.Store(false)
+		// The captured remote-uninstall flag is false: Fleet did a legacy unenroll
+		// and no UNINSTALL is coming, so the gateway must be closed.
+		handler.SetCaptureUninstallContextFn(func() ([]byte, bool) { return nil, false })
+		defer handler.SetCaptureUninstallContextFn(nil)
+		a := &fleetapi.ActionUnenroll{ActionID: "u4", ActionType: "UNENROLL"}
+		require.NoError(t, handler.handle(ctx, a, acker, 100*time.Millisecond))
+		require.True(t, closed.Load(), "an agent with remote uninstall disabled must close the gateway on UNENROLL")
+	})
 }
 
 // TestActionUnenrollHandlerCapturesUninstallContext verifies that a
