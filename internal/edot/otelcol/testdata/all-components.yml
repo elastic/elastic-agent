@@ -40,6 +40,8 @@ extensions:
     client_id: someclientid
     client_secret: someclientsecret
     token_url: https://example.com/oauth2/default/v1/token
+  bearertokenauth:
+    token: sometoken
   sigv4auth:
     region: us-east-1
     service: aps
@@ -154,6 +156,8 @@ receivers:
           metric_name: Invocations
   prometheus_remote_write:
     endpoint: 0.0.0.0:9090
+  prometheusremotewritev1:
+    endpoint: 0.0.0.0:9091
   statsd:
     endpoint: localhost:8125
   syslog:
@@ -263,6 +267,7 @@ service:
     - azure_auth
     - azure_encoding
     - oauth2client
+    - bearertokenauth
     - awscredentialsprovider
     - sigv4auth
   pipelines:
@@ -331,6 +336,7 @@ service:
         - mysql
         - postgresql
         - prometheus_remote_write
+        - prometheusremotewritev1
         - snmp
         - azure_monitor
         - kafka_metrics
