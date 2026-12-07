@@ -284,7 +284,7 @@ steps:
       automatic:
         limit: 1
     agents:
-      image: "docker.elastic.co/ci-agent-images/platform-ingest/buildkite-agent-beats-ci-with-hooks:0.5"
+      image: "docker.elastic.co/ci-agent-images/platform-ingest/buildkite-agent-beats-ci-with-hooks:0.8"
       useCustomGlobalHooks: true
     plugins:
       - *google_oidc_observability_plugin
@@ -1399,7 +1399,7 @@ steps:
     command: |
       .buildkite/scripts/steps/ess_cleanup_all.sh
     agents:
-      image: "docker.elastic.co/ci-agent-images/platform-ingest/buildkite-agent-beats-ci-with-hooks:0.5"
+      image: "docker.elastic.co/ci-agent-images/platform-ingest/buildkite-agent-beats-ci-with-hooks:0.8"
       useCustomGlobalHooks: true
     plugins:
       - *google_oidc_observability_plugin
@@ -1425,7 +1425,7 @@ steps:
     command: |
       buildkite-agent artifact download "build/*.xml" .
     agents:
-      image: "docker.elastic.co/ci-agent-images/platform-ingest/buildkite-agent-beats-ci-with-hooks:0.5"
+      image: "docker.elastic.co/ci-agent-images/platform-ingest/buildkite-agent-beats-ci-with-hooks:0.8"
       useCustomGlobalHooks: true
     soft_fail:
       - exit_status: "*"
