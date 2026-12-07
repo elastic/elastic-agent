@@ -669,6 +669,63 @@ func TestKubernetesAgentHelm(t *testing.T) {
 			},
 		},
 		{
+			name: "helm managed agent unprivileged with restrictive config",
+			steps: []k8sTestStep{
+				k8sStepCreateNamespace(),
+				k8sStepHelmDeploy(AgentHelmChartPath, "helm-agent", map[string]any{
+					"agent": map[string]any{
+						"unprivileged": true,
+						"image": map[string]any{
+							"repository": kCtx.agentImageRepo,
+							"tag":        kCtx.agentImageTag,
+							"pullPolicy": "Never",
+						},
+						"presets": map[string]any{
+							"perNode": map[string]any{
+								"statePersistence": "EmptyDir",
+								"args":             []any{"-c", "/etc/restricted-config/agent.yml", "-e"},
+								"extraVolumes": []any{map[string]any{
+									"name": "restricted-config",
+									"secret": map[string]any{ //nolint:gosec // Kubernetes Secret volume reference.
+										"secretName": "agent-pernode-helm-agent",
+										// Require DAC_READ_SEARCH even when the image includes group 0.
+										"defaultMode": 0o400,
+									},
+								}},
+								"extraVolumeMounts": []any{map[string]any{
+									"name": "restricted-config", "mountPath": "/etc/restricted-config", "readOnly": true,
+								}},
+							},
+						},
+						"fleet": map[string]any{
+							"enabled": true,
+							"url":     kCtx.enrollParams.FleetURL,
+							"token":   kCtx.enrollParams.EnrollmentToken,
+							"preset":  "perNode",
+						},
+					},
+				}),
+				k8sStepCheckAgentStatus("name=agent-pernode-helm-agent", schedulableNodeCount, "agent", nil),
+				func(t *testing.T, ctx context.Context, kCtx k8sContext, namespace string) {
+					pods := &corev1.PodList{}
+					require.NoError(t, kCtx.client.Resources(namespace).List(ctx, pods, func(opts *metav1.ListOptions) {
+						opts.LabelSelector = "name=agent-pernode-helm-agent"
+					}))
+					require.Equal(t, schedulableNodeCount, len(pods.Items))
+					for _, pod := range pods.Items {
+						var stdout, stderr bytes.Buffer
+						execCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+						err := kCtx.client.Resources().ExecInPod(execCtx, namespace, pod.Name, "agent",
+							[]string{"cat", "/etc/restricted-config/agent.yml"}, &stdout, &stderr)
+						cancel()
+						require.Error(t, err, "config must require DAC_READ_SEARCH")
+						require.Contains(t, stderr.String(), "Permission denied")
+					}
+				},
+				k8sStepRunInnerTests("name=agent-pernode-helm-agent", schedulableNodeCount, "agent"),
+			},
+		},
+		{
 			name: "helm managed agent fleet credentials from secret",
 			steps: []k8sTestStep{
 				k8sStepCreateNamespace(),
