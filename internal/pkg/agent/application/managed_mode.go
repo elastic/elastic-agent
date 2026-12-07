@@ -473,6 +473,21 @@ func (m *managedConfigManager) uninstallSignatureValidationKey() []byte {
 	return m.coord.Protection().SignatureValidationKey
 }
 
+// captureUninstallContext returns the security context (signature validation key
+// and remote-uninstall flag) that the UNENROLL handler persists so a follow-up
+// remote UNINSTALL can be validated after the empty unenroll policy resets the
+// live values. It intentionally goes through the retained-context helpers rather
+// than reading the live values directly: on the first UNENROLL the agent is not
+// yet awaiting uninstall, so the helpers return the live values (captured before
+// the empty policy applies); on a redelivered UNENROLL the agent is already
+// awaiting uninstall, so the helpers return the originally captured values. This
+// prevents a replayed UNENROLL (allowed for crash recovery) from overwriting the
+// retained signing key with the now-empty live key, which would let unsigned
+// UNINSTALL actions pass verification.
+func (m *managedConfigManager) captureUninstallContext() ([]byte, bool) {
+	return m.uninstallSignatureValidationKey(), m.remoteUninstallEnabled()
+}
+
 // remoteUninstallEnabled reports whether the remote-uninstall capability is
 // enabled. While the agent is awaiting the uninstall, the empty unenroll policy
 // has reset the live feature flags, so the flag captured at unenroll time and
@@ -578,9 +593,7 @@ func (m *managedConfigManager) initDispatcher(canceller context.CancelFunc) *han
 	)
 	// Capture the security context before the empty unenroll policy resets it, so
 	// a follow-up remote UNINSTALL can still be validated (see UninstallContext).
-	unenrollHandler.SetCaptureUninstallContextFn(func() ([]byte, bool) {
-		return m.coord.Protection().SignatureValidationKey, features.RemoteUninstall()
-	})
+	unenrollHandler.SetCaptureUninstallContextFn(m.captureUninstallContext)
 	// An agent that runs its own Fleet Server is excluded from remote uninstall, so
 	// it closes the gateway on UNENROLL instead of keeping it open (its local Fleet
 	// Server is stopped by the unenroll).

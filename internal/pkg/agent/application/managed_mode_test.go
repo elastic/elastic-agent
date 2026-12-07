@@ -27,6 +27,7 @@ import (
 	"github.com/elastic/elastic-agent/pkg/component"
 	"github.com/elastic/elastic-agent/pkg/core/logger"
 	"github.com/elastic/elastic-agent/pkg/core/logger/loggertest"
+	"github.com/elastic/elastic-agent/pkg/features"
 	"github.com/elastic/elastic-agent/pkg/fleetapi"
 	"github.com/elastic/elastic-agent/pkg/upgrade/details"
 
@@ -351,6 +352,41 @@ func TestManagedConfigManager_uninstallContextHelpers(t *testing.T) {
 			"must verify with the signing key captured at unenroll time")
 		assert.False(t, m.remoteUninstallEnabled(),
 			"must gate on the remote-uninstall flag captured at unenroll time")
+	})
+}
+
+func TestManagedConfigManager_captureUninstallContext(t *testing.T) {
+	log, _ := loggertest.New("managed")
+
+	t.Run("first unenroll captures the live context", func(t *testing.T) {
+		// Not yet awaiting uninstall: the helpers return the live values, which the
+		// handler then persists before the empty policy resets them.
+		ss := newTestStateStore(t)
+		m := &managedConfigManager{log: log, coord: &coordinator.Coordinator{}, stateStore: ss}
+
+		key, remoteUninstall := m.captureUninstallContext()
+		assert.Nil(t, key, "a fresh agent has no live signing key in this fixture")
+		assert.Equal(t, features.RemoteUninstall(), remoteUninstall,
+			"the live remote-uninstall flag is captured on the first unenroll")
+	})
+
+	t.Run("redelivered unenroll preserves the retained context", func(t *testing.T) {
+		// Already awaiting uninstall (the empty policy reset the live key to empty).
+		// A replayed UNENROLL must capture the originally retained key and flag, not
+		// overwrite them with the now-empty live values, otherwise an unsigned
+		// UNINSTALL would later pass verification.
+		ss := newTestStateStore(t)
+		ss.SetAction(&fleetapi.ActionUnenroll{ActionID: "u1", ActionType: fleetapi.ActionTypeUnenroll})
+		ss.SetUninstallContext([]byte("captured-key"), true)
+		require.NoError(t, ss.Save())
+
+		m := &managedConfigManager{log: log, coord: &coordinator.Coordinator{}, stateStore: ss}
+
+		key, remoteUninstall := m.captureUninstallContext()
+		assert.Equal(t, []byte("captured-key"), key,
+			"a redelivered UNENROLL must preserve the originally captured signing key")
+		assert.True(t, remoteUninstall,
+			"a redelivered UNENROLL must preserve the originally captured remote-uninstall flag")
 	})
 }
 
