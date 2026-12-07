@@ -114,7 +114,7 @@ func (m *managedConfigManager) Run(ctx context.Context) error {
 	// A persisted UNENROLL means the agent was unenrolled as the first step of a
 	// remote uninstall (Endpoint removed) and is awaiting the follow-up UNINSTALL.
 	// Keep Fleet communication open so it can still receive the UNINSTALL action
-	// (and its grace-period CANCEL) across restarts. The policy is deliberately
+	// (and its CANCEL) across restarts. The policy is deliberately
 	// not restored (see the wasUnenrolled() guard below), so the agent stays
 	// component-less until it is uninstalled. An agent-detected unenroll (invalid
 	// API key) persists no action, so it is unaffected.
@@ -170,7 +170,7 @@ func (m *managedConfigManager) Run(ctx context.Context) error {
 	m.dispatcher.SetRemoteUninstallEnabled(m.remoteUninstallEnabled)
 
 	// Surface a visible "Uninstall pending" state while an UNINSTALL action waits
-	// out its grace period in the queue, and clear it once the action executes,
+	// out its start_time in the queue, and clear it once the action executes,
 	// is cancelled, or expires. Runs on the single dispatcher goroutine, so the
 	// uninstallPendingSet flag needs no synchronization.
 	uninstallPendingSet := false

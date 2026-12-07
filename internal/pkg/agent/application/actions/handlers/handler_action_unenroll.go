@@ -158,7 +158,7 @@ func (h *Unenroll) handle(ctx context.Context, a fleetapi.Action, acker acker.Ac
 
 	// A Fleet-delivered UNENROLL is the first step of the remote-uninstall flow:
 	// keep the Fleet gateway open so the agent keeps checking in and can still
-	// receive the follow-up UNINSTALL action (and its grace-period CANCEL). Fleet
+	// receive the follow-up UNINSTALL action (and its CANCEL). Fleet
 	// Server keeps the agent's access key valid while it is pending uninstall; the
 	// agent itself enforces that it only acts on UNINSTALL/CANCEL/REQUEST_DIAGNOSTICS
 	// while awaiting the uninstall (see the dispatcher's uninstall gate).

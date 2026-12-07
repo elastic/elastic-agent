@@ -29,8 +29,9 @@ type uninstallCoordinator interface {
 
 // Uninstall is a handler for the UNINSTALL action. It verifies the action
 // signature and, when it passes, hands off to the coordinator which spawns a
-// detached uninstaller. Expiry and grace-period are enforced by the dispatcher
-// on receipt, not here: reaching the handler is the point of no return.
+// detached uninstaller. The UNINSTALL is a regular scheduled action honoring its
+// start_time; expiry is enforced by the dispatcher (on receipt and while queued),
+// not here: reaching the handler is the point of no return.
 //
 // The success path is NOT acknowledged here: the uninstall is terminal, so the
 // detached uninstaller acknowledges the action to Fleet at the point of no

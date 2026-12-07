@@ -157,8 +157,8 @@ func TestFleetUninstallAction(t *testing.T) {
 }
 
 // TestFleetUninstallActionCancelled validates that a Fleet CANCEL action delivered
-// during the UNINSTALL grace period cancels the pending uninstall: the agent keeps
-// running and is never removed.
+// while the UNINSTALL waits out its start_time in the queue cancels the pending
+// uninstall: the agent keeps running and is never removed.
 func TestFleetUninstallActionCancelled(t *testing.T) {
 	_ = define.Require(t, define.Requirements{
 		Group: integration.Fleet,
@@ -205,7 +205,7 @@ func TestFleetUninstallActionCancelled(t *testing.T) {
 	require.NoError(t, err, "failed to create uninstall action")
 	checkinWithAcker.AddCheckin("token", 1*time.Second, uninstallAction)
 
-	// While the uninstall waits out its grace period in the queue, the agent
+	// While the uninstall waits out its start_time in the queue, the agent
 	// surfaces an "Uninstall pending" state. Wait for it so we know the action was
 	// received and queued before we cancel it. (CANCEL actions are not
 	// acknowledged by the agent, so cancellation is verified via this observable
@@ -217,7 +217,7 @@ func TestFleetUninstallActionCancelled(t *testing.T) {
 			"agent did not report the uninstall as pending")
 	}, 3*time.Minute, 1*time.Second, "agent never reported the uninstall as pending")
 
-	// Cancel it before the grace period elapses by targeting the uninstall action
+	// Cancel it before the start_time elapses by targeting the uninstall action
 	// id. The CANCEL delivery is itself a checkin that returns an action, which
 	// re-runs the dispatcher and removes the still-queued uninstall from the queue
 	// (dispatchCancelActions runs before queued actions are dequeued, so the

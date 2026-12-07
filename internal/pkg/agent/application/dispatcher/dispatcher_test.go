@@ -1315,7 +1315,7 @@ func TestMergeWithQueuedActionsExpiredUninstall(t *testing.T) {
 	rfc := func(ts time.Time) string { return ts.Format(time.RFC3339) }
 
 	// An UNINSTALL that was valid when queued but has since expired (e.g. the host
-	// was stopped during the grace period) must be routed to its handler with an
+	// was stopped while it waited out its start_time) must be routed to its handler with an
 	// error so the handler fail-acks it, not silently dropped like other expired
 	// queued actions: the uninstall is terminal and Fleet needs the result.
 	expiredUninstall := &fleetapi.ActionUninstall{

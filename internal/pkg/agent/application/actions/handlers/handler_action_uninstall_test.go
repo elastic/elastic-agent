@@ -59,8 +59,8 @@ func TestActionUninstallHandler(t *testing.T) {
 
 	t.Run("expired action still uninstalls once the handler is invoked", func(t *testing.T) {
 		// Reaching the handler is the point of no return: expiry is enforced by the
-		// dispatcher on receipt, so an action that only expired while awaiting its
-		// grace period (e.g. the host hibernated) must still uninstall here.
+		// dispatcher on receipt, so an action that only expired while waiting out its
+		// start_time in the queue (e.g. the host hibernated) must still uninstall here.
 		exp := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
 		action := &fleetapi.ActionUninstall{
 			ActionID:         "u-expired",
@@ -103,7 +103,7 @@ func TestActionUninstallHandler(t *testing.T) {
 		action := &fleetapi.ActionUninstall{
 			ActionID:   "u-prerejected",
 			ActionType: fleetapi.ActionTypeUninstall,
-			Err:        errors.New("grace period ends after expiration"),
+			Err:        errors.New("uninstall action already expired"),
 		}
 
 		coord := &fakeUninstallCoordinator{}

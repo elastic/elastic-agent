@@ -53,14 +53,14 @@ type ActionDispatcher struct {
 	// lastUpgradeDetailsIsSet is necessary to differentiate if lastUpgradeDetails is set to nil or is never set
 	lastUpgradeDetailsIsSet bool
 	// uninstallPendingObserver, when set, is notified after each dispatch with the
-	// UNINSTALL action currently held in the queue for its grace period (or nil
-	// when none is pending) so the coordinator can surface an "Uninstall pending"
-	// state that is visible in Fleet.
+	// UNINSTALL action currently pending in the queue, waiting out its start_time
+	// (or nil when none is pending), so the coordinator can surface an "Uninstall
+	// pending" state that is visible in Fleet.
 	uninstallPendingObserver func(pending *fleetapi.ActionUninstall)
 	// verifyUninstallSignature, when set, verifies an UNINSTALL action's signature
 	// on receipt. An action that fails verification is not scheduled, so it is
-	// dispatched (and rejected by the handler) immediately rather than after its
-	// grace period.
+	// dispatched (and rejected by the handler) immediately rather than waiting out
+	// its start_time in the queue.
 	verifyUninstallSignature func(action *fleetapi.ActionUninstall) error
 	// wasUnenrolled, when set, reports whether the agent has been unenrolled and
 	// is therefore awaiting a remote uninstall. The agent is the authoritative
@@ -75,15 +75,15 @@ type ActionDispatcher struct {
 }
 
 // SetUninstallPendingObserver registers a callback that is notified, after every
-// dispatch cycle, of the UNINSTALL action pending in the grace-period queue (or
-// nil when none is pending). It is used to report an "Uninstall pending" state.
+// dispatch cycle, of the UNINSTALL action pending in the queue (or nil when none
+// is pending). It is used to report an "Uninstall pending" state.
 func (ad *ActionDispatcher) SetUninstallPendingObserver(fn func(pending *fleetapi.ActionUninstall)) {
 	ad.uninstallPendingObserver = fn
 }
 
 // SetUninstallSignatureVerifier registers a callback used to verify an UNINSTALL
 // action's signature on receipt, so an action with a missing or invalid signature
-// is rejected immediately instead of waiting out its grace period.
+// is rejected immediately instead of waiting out its start_time in the queue.
 func (ad *ActionDispatcher) SetUninstallSignatureVerifier(fn func(action *fleetapi.ActionUninstall) error) {
 	ad.verifyUninstallSignature = fn
 }
@@ -525,7 +525,8 @@ func (ad *ActionDispatcher) queueContainsActionID(id string) bool {
 }
 
 // reportUninstallPending notifies the registered observer of the UNINSTALL action
-// currently held in the queue for its grace period, or nil when none is pending.
+// currently pending in the queue (waiting out its start_time), or nil when none
+// is pending.
 func (ad *ActionDispatcher) reportUninstallPending() {
 	if ad.uninstallPendingObserver == nil {
 		return
