@@ -119,12 +119,11 @@ func (m *managedConfigManager) Run(ctx context.Context) error {
 	// component-less until it is uninstalled. An agent-detected unenroll (invalid
 	// API key) persists no action, so it is unaffected.
 	if m.wasUnenrolled() {
-		// An agent not awaiting a remote uninstall must stay idle (return early as
-		// before) instead of keeping Fleet communication open: Fleet performed a
-		// legacy unenroll that invalidated its credentials, so check-ins would only
-		// fail, and the policy is not restored for an unenrolled agent, so the
-		// initFleetServer branch below would otherwise resurrect a fleet-server
-		// component on every restart.
+		// An agent not awaiting a remote uninstall stays idle instead of keeping
+		// Fleet communication open: Fleet performed a legacy unenroll that
+		// invalidated its credentials, so check-ins would only fail, and the policy
+		// is not restored for an unenrolled agent, so the initFleetServer branch
+		// below would otherwise resurrect a fleet-server component on every restart.
 		if !m.eligibleForRemoteUninstall() {
 			m.log.Warnf("Elastic Agent was previously unenrolled. To reactivate please reconfigure or enroll again.")
 			return nil
@@ -471,14 +470,11 @@ func (m *managedConfigManager) uninstallSignatureValidationKey() []byte {
 // captureUninstallContext returns the security context (signature validation key
 // and remote-uninstall flag) that the UNENROLL handler persists so a follow-up
 // remote UNINSTALL can be validated after the empty unenroll policy resets the
-// live values. It intentionally goes through the retained-context helpers rather
-// than reading the live values directly: on the first UNENROLL the agent is not
-// yet awaiting uninstall, so the helpers return the live values (captured before
-// the empty policy applies); on a redelivered UNENROLL the agent is already
-// awaiting uninstall, so the helpers return the originally captured values. This
-// prevents a replayed UNENROLL (allowed for crash recovery) from overwriting the
-// retained signing key with the now-empty live key, which would let unsigned
-// UNINSTALL actions pass verification.
+// live values. It goes through the retained-context helpers rather than reading
+// the live values directly, so a repeated UNENROLL (the agent is already awaiting
+// uninstall) preserves the originally captured key and flag instead of
+// overwriting them with the now-empty live key, which would let an unsigned
+// UNINSTALL pass verification.
 func (m *managedConfigManager) captureUninstallContext() ([]byte, bool) {
 	return m.uninstallSignatureValidationKey(), m.remoteUninstallEnabled()
 }

@@ -24,10 +24,9 @@ type AgentECSMeta struct {
 	BuildOriginal string `json:"build.original"`
 	Upgradeable   bool   `json:"upgradeable"`
 	// Uninstallable reports whether this agent supports the Fleet remote
-	// UNINSTALL action. Fleet Server reads it on UNENROLL to decide whether to
-	// keep the agent's credentials (new behavior, so the follow-up UNINSTALL can
-	// reach the agent) or invalidate them immediately (legacy behavior for agents
-	// that don't advertise support).
+	// UNINSTALL action. On UNENROLL Fleet Server keeps the agent's credentials so
+	// the follow-up UNINSTALL can reach it; when the agent does not advertise
+	// support, Fleet Server invalidates the credentials immediately.
 	Uninstallable bool   `json:"uninstallable"`
 	LogLevel      string `json:"log_level"`
 	Complete      bool   `json:"complete"`

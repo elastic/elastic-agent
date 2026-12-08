@@ -386,13 +386,12 @@ func (ad *ActionDispatcher) uninstallGateError(a fleetapi.Action) error {
 // re-persists the same marker and re-publishes the empty policy), so letting it
 // through finishes the unenroll rather than rejecting it as "already unenrolled".
 //
-// POLICY_CHANGE is intentionally rejected: a bare policy change is not a reliable
-// signal of an operator's intent to re-enroll (a stray or buggy policy change
-// could otherwise silently take the agent out of the awaiting-uninstall state and
-// abort a pending uninstall). A dedicated re-enroll mechanism is tracked
-// separately; until it exists an agent awaiting a remote uninstall stays in that
-// state until it is uninstalled, the uninstall is cancelled, or it is re-enrolled
-// out of band (for example by re-running the enroll command).
+// POLICY_CHANGE is rejected: a bare policy change is not a reliable signal of an
+// operator's intent to re-enroll (a stray or buggy policy change could otherwise
+// silently take the agent out of the awaiting-uninstall state and abort a pending
+// uninstall). An agent awaiting a remote uninstall leaves that state only when it
+// is uninstalled, the uninstall is cancelled, or it is re-enrolled out of band
+// (for example by re-running the enroll command).
 func isAllowedWhileAwaitingUninstall(actionType string) bool {
 	switch actionType {
 	case fleetapi.ActionTypeUninstall, fleetapi.ActionTypeCancel,
@@ -440,13 +439,12 @@ func detectTypes(actions []fleetapi.Action) []string {
 // scheduleUninstallActions performs the receipt-time handling of freshly received
 // UNINSTALL actions before they are queued or dispatched.
 //
-// An UNINSTALL is treated like any other scheduled action: its Fleet-provided
-// start_time is honored as-is, with no agent-enforced grace-period window. An
-// action with a future start_time is moved into the cancellable, persisted queue
-// by queueScheduledActions (giving operators a window to cancel it); one without
-// a start_time is dispatched immediately. The protection against an accidental
-// (especially bulk) uninstall is the two-step flow itself — the agent only acts
-// on an UNINSTALL after it has been unenrolled — not any timing constraint.
+// An UNINSTALL is a regular scheduled action: its Fleet-provided start_time is
+// honored as-is. An action with a future start_time is moved into the cancellable,
+// persisted queue by queueScheduledActions (giving operators a window to cancel
+// it); one without a start_time is dispatched immediately. Accidental uninstalls
+// are prevented by the two-step flow — the agent only acts on an UNINSTALL after
+// it has been unenrolled — rather than by any timing constraint.
 //
 // It returns the actions to continue processing with and:
 //   - drops an UNINSTALL whose id is already pending in the queue (a Fleet
@@ -455,11 +453,10 @@ func detectTypes(actions []fleetapi.Action) []string {
 //   - verifies the signature on receipt so a missing/invalid signature is rejected
 //     immediately and a tampered action is never scheduled;
 //   - rejects an action that is already expired (or has a malformed expiration) on
-//     receipt so it is fail-acked rather than executed. This is not a grace-period
-//     window — it honors the standard action expiration — and covers the immediate
-//     (no start_time) case, which bypasses the queue's expiration check; a queued
-//     action that expires before it is due is still fail-acked by
-//     mergeWithQueuedActions.
+//     receipt so it is fail-acked rather than executed. This honors the standard
+//     action expiration and covers the immediate (no start_time) case, which
+//     bypasses the queue's expiration check; a queued action that expires before it
+//     is due is still fail-acked by mergeWithQueuedActions.
 func (ad *ActionDispatcher) scheduleUninstallActions(now time.Time, input []fleetapi.Action) []fleetapi.Action {
 	actions := make([]fleetapi.Action, 0, len(input))
 	for _, action := range input {
