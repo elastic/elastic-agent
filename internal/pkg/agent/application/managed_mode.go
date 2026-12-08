@@ -119,18 +119,13 @@ func (m *managedConfigManager) Run(ctx context.Context) error {
 	// component-less until it is uninstalled. An agent-detected unenroll (invalid
 	// API key) persists no action, so it is unaffected.
 	if m.wasUnenrolled() {
-		// Stay idle (return early as before) when this agent is not actually awaiting
-		// a remote uninstall, so a restart does not keep retrying Fleet check-ins or
-		// resurrect components:
-		//   - an agent that runs its own Fleet Server is excluded from remote
-		//     uninstall (it never advertises the capability), and the policy is not
-		//     restored for an unenrolled agent, so the initFleetServer branch below
-		//     would otherwise resurrect the fleet-server component on every restart;
-		//   - the remote uninstall capability is disabled for this agent (the flag
-		//     captured at unenroll time, since the empty policy reset the live flag),
-		//     so Fleet performed a legacy unenroll that invalidated the agent's
-		//     credentials and no UNINSTALL is coming.
-		if m.cfg.Fleet.Server != nil || !m.remoteUninstallEnabled() {
+		// An agent not awaiting a remote uninstall must stay idle (return early as
+		// before) instead of keeping Fleet communication open: Fleet performed a
+		// legacy unenroll that invalidated its credentials, so check-ins would only
+		// fail, and the policy is not restored for an unenrolled agent, so the
+		// initFleetServer branch below would otherwise resurrect a fleet-server
+		// component on every restart.
+		if !m.eligibleForRemoteUninstall() {
 			m.log.Warnf("Elastic Agent was previously unenrolled. To reactivate please reconfigure or enroll again.")
 			return nil
 		}
@@ -501,6 +496,18 @@ func (m *managedConfigManager) remoteUninstallEnabled() bool {
 	return features.RemoteUninstall()
 }
 
+// eligibleForRemoteUninstall reports whether the agent is awaiting a follow-up
+// remote UNINSTALL after an UNENROLL, i.e. it advertised the uninstallable
+// capability: the remote-uninstall flag is on (the value captured at unenroll
+// time while awaiting, see remoteUninstallEnabled) and the agent meets the
+// execution preconditions (see info.RemoteUninstallEligible). When it is not
+// eligible, Fleet performed a legacy unenroll that invalidates the agent's
+// credentials, so the agent keeps no Fleet gateway open for an UNINSTALL that is
+// not coming.
+func (m *managedConfigManager) eligibleForRemoteUninstall() bool {
+	return m.remoteUninstallEnabled() && info.RemoteUninstallEligible(m.agentInfo)
+}
+
 func (m *managedConfigManager) initFleetServer(ctx context.Context) error {
 	if m.fleetInitTimeout == 0 {
 		m.fleetInitTimeout = 30 * time.Second
@@ -594,10 +601,10 @@ func (m *managedConfigManager) initDispatcher(canceller context.CancelFunc) *han
 	// Capture the security context before the empty unenroll policy resets it, so
 	// a follow-up remote UNINSTALL can still be validated (see UninstallContext).
 	unenrollHandler.SetCaptureUninstallContextFn(m.captureUninstallContext)
-	// An agent that runs its own Fleet Server is excluded from remote uninstall, so
-	// it closes the gateway on UNENROLL instead of keeping it open (its local Fleet
-	// Server is stopped by the unenroll).
-	unenrollHandler.SetRunningFleetServerFn(m.agentInfo.RunningFleetServer)
+	// Keep the Fleet gateway open after an UNENROLL only for an agent eligible for
+	// a follow-up remote uninstall; otherwise close it (Fleet did a legacy unenroll
+	// that invalidated the agent's credentials).
+	unenrollHandler.SetEligibleForRemoteUninstallFn(m.eligibleForRemoteUninstall)
 	m.dispatcher.MustRegister(
 		&fleetapi.ActionUnenroll{},
 		unenrollHandler,

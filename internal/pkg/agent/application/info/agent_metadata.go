@@ -49,25 +49,11 @@ func NewECSMetadata(agent Agent, host hostinfo.Info) *ecsmeta.ECSMeta {
 				// control of the system supervisor (or built specifically with upgrading enabled)
 				Upgradeable: release.Upgradeable() || (paths.RunningInstalled() && RunningUnderSupervisor()),
 				// Uninstallable via the Fleet remote UNINSTALL action only when the
-				// agent can actually execute it. This mirrors Coordinator.Uninstall's
-				// preconditions so the agent never advertises support it cannot honor
-				// (which would strand it in Fleet's pending-uninstall state):
-				//   - it must be installed and supervised, and privileged — an
-				//     unprivileged agent's service runs as a non-root user and cannot
-				//     remove its own service. Requiring RunningInstalled also excludes
-				//     containers (not installed via the install command);
-				//   - it must not run its own Fleet Server — the unenroll that starts
-				//     the remote uninstall stops the local Fleet Server, cutting off
-				//     the agent's own check-in endpoint so the follow-up UNINSTALL could
-				//     never arrive.
-				// Older agents that don't support UNINSTALL omit this flag, which
-				// signals Fleet Server to keep the legacy unenroll behavior.
-				//
-				// The capability can also be disabled per-agent from Fleet via the
-				// policy feature flag agent.features.remote_uninstall.enabled: false,
-				// in which case the agent advertises uninstallable=false and Fleet keeps
-				// the legacy unenroll behavior for it.
-				Uninstallable: features.RemoteUninstall() && !agent.Unprivileged() && paths.RunningInstalled() && RunningUnderSupervisor() && !agent.RunningFleetServer(),
+				// capability is enabled and the agent meets the preconditions to
+				// execute it (see RemoteUninstallEligible). Older agents that don't
+				// support UNINSTALL omit this flag, signaling Fleet Server to keep the
+				// legacy unenroll behavior.
+				Uninstallable: features.RemoteUninstall() && RemoteUninstallEligible(agent),
 				LogLevel:      agent.GetLogLevelRuntime(),
 				Unprivileged:  agent.Unprivileged(),
 				FIPS:          release.FIPSDistribution(),
@@ -93,6 +79,25 @@ func NewECSMetadata(agent Agent, host hostinfo.Info) *ecsmeta.ECSMeta {
 			FullName: getFullOSName(host.OS),
 		},
 	}
+}
+
+// RemoteUninstallEligible reports whether the agent meets the preconditions to
+// execute a Fleet remote UNINSTALL action, independent of the
+// agent.features.remote_uninstall.enabled flag. It mirrors Coordinator.Uninstall's
+// requirements so the agent never advertises support it cannot honor (which would
+// strand it in Fleet's pending-uninstall state):
+//   - it must be installed and supervised, and privileged — an unprivileged
+//     agent's service runs as a non-root user and cannot remove its own service.
+//     Requiring RunningInstalled also excludes containers (not installed via the
+//     install command);
+//   - it must not run its own Fleet Server — the unenroll that starts the remote
+//     uninstall stops the local Fleet Server, cutting off the agent's own check-in
+//     endpoint so the follow-up UNINSTALL could never arrive.
+func RemoteUninstallEligible(agent Agent) bool {
+	return !agent.Unprivileged() &&
+		paths.RunningInstalled() &&
+		RunningUnderSupervisor() &&
+		!agent.RunningFleetServer()
 }
 
 func getFullOSName(os types.OSInfo) string {

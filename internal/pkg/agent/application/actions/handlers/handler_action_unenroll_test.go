@@ -268,38 +268,40 @@ func TestActionUnenrollHandlerGateway(t *testing.T) {
 	handler := NewUnenroll(log, coord, ch, []context.CancelFunc{func() { closed.Store(true) }}, st)
 	handler.tamperProtectionFn = func() bool { return false }
 
-	t.Run("fleet unenroll keeps the gateway open", func(t *testing.T) {
+	t.Run("fleet unenroll keeps the gateway open by default", func(t *testing.T) {
 		closed.Store(false)
 		a := &fleetapi.ActionUnenroll{ActionID: "u1", ActionType: "UNENROLL"}
 		require.NoError(t, handler.handle(ctx, a, acker, 100*time.Millisecond))
-		require.False(t, closed.Load(), "a Fleet-delivered UNENROLL must keep the gateway open for the follow-up UNINSTALL")
+		require.False(t, closed.Load(), "without an eligibility predicate a Fleet-delivered UNENROLL must keep the gateway open")
+	})
+
+	t.Run("eligible agent keeps the gateway open", func(t *testing.T) {
+		closed.Store(false)
+		handler.SetEligibleForRemoteUninstallFn(func() bool { return true })
+		defer handler.SetEligibleForRemoteUninstallFn(nil)
+		a := &fleetapi.ActionUnenroll{ActionID: "u2", ActionType: "UNENROLL"}
+		require.NoError(t, handler.handle(ctx, a, acker, 100*time.Millisecond))
+		require.False(t, closed.Load(), "an agent awaiting a remote uninstall must keep the gateway open for the follow-up UNINSTALL")
 	})
 
 	t.Run("agent-detected unenroll closes the gateway", func(t *testing.T) {
 		closed.Store(false)
-		a := &fleetapi.ActionUnenroll{ActionID: "u2", ActionType: "UNENROLL", IsDetected: true}
+		handler.SetEligibleForRemoteUninstallFn(func() bool { return true })
+		defer handler.SetEligibleForRemoteUninstallFn(nil)
+		a := &fleetapi.ActionUnenroll{ActionID: "u3", ActionType: "UNENROLL", IsDetected: true}
 		require.NoError(t, handler.handle(ctx, a, acker, 100*time.Millisecond))
-		require.True(t, closed.Load(), "an agent-detected unenroll must close the gateway")
+		require.True(t, closed.Load(), "an agent-detected unenroll must close the gateway even when otherwise eligible")
 	})
 
-	t.Run("fleet unenroll on a Fleet Server host closes the gateway", func(t *testing.T) {
+	t.Run("ineligible agent closes the gateway", func(t *testing.T) {
 		closed.Store(false)
-		handler.SetRunningFleetServerFn(func() bool { return true })
-		defer handler.SetRunningFleetServerFn(nil)
-		a := &fleetapi.ActionUnenroll{ActionID: "u3", ActionType: "UNENROLL"}
-		require.NoError(t, handler.handle(ctx, a, acker, 100*time.Millisecond))
-		require.True(t, closed.Load(), "an agent running its own Fleet Server must close the gateway on UNENROLL (no follow-up UNINSTALL is coming)")
-	})
-
-	t.Run("fleet unenroll with remote uninstall disabled closes the gateway", func(t *testing.T) {
-		closed.Store(false)
-		// The captured remote-uninstall flag is false: Fleet did a legacy unenroll
-		// and no UNINSTALL is coming, so the gateway must be closed.
-		handler.SetCaptureUninstallContextFn(func() ([]byte, bool) { return nil, false })
-		defer handler.SetCaptureUninstallContextFn(nil)
+		// Not eligible for remote uninstall (e.g. unprivileged, a container, or a
+		// Fleet Server host): Fleet did a legacy unenroll and no UNINSTALL is coming.
+		handler.SetEligibleForRemoteUninstallFn(func() bool { return false })
+		defer handler.SetEligibleForRemoteUninstallFn(nil)
 		a := &fleetapi.ActionUnenroll{ActionID: "u4", ActionType: "UNENROLL"}
 		require.NoError(t, handler.handle(ctx, a, acker, 100*time.Millisecond))
-		require.True(t, closed.Load(), "an agent with remote uninstall disabled must close the gateway on UNENROLL")
+		require.True(t, closed.Load(), "an agent not eligible for remote uninstall must close the gateway on UNENROLL")
 	})
 }
 

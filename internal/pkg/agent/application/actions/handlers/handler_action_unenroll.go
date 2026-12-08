@@ -48,11 +48,13 @@ type Unenroll struct {
 	// when nil (e.g. in tests or standalone mode) no context is captured.
 	captureUninstallContextFn func() (signatureValidationKey []byte, remoteUninstall bool)
 
-	// runningFleetServerFn reports whether this agent hosts its own Fleet Server.
-	// Such an agent is excluded from remote uninstall, so on UNENROLL the gateway
-	// is closed rather than kept open for a follow-up UNINSTALL. When nil it is
-	// treated as false.
-	runningFleetServerFn func() bool
+	// eligibleForRemoteUninstallFn reports whether the agent is awaiting a follow-up
+	// remote UNINSTALL after this unenroll (it advertised the uninstallable
+	// capability). When it reports false the gateway is closed on UNENROLL rather
+	// than kept open, because Fleet performed a legacy unenroll that invalidated the
+	// agent's credentials. It is wired by managed mode; when nil the gateway is kept
+	// open for a Fleet-delivered UNENROLL (the default used in standalone/tests).
+	eligibleForRemoteUninstallFn func() bool
 }
 
 // NewUnenroll creates a new Unenroll handler.
@@ -81,10 +83,11 @@ func (h *Unenroll) SetCaptureUninstallContextFn(fn func() (signatureValidationKe
 	h.captureUninstallContextFn = fn
 }
 
-// SetRunningFleetServerFn wires the predicate reporting whether the agent hosts
-// its own Fleet Server. See the runningFleetServerFn field.
-func (h *Unenroll) SetRunningFleetServerFn(fn func() bool) {
-	h.runningFleetServerFn = fn
+// SetEligibleForRemoteUninstallFn wires the predicate reporting whether the agent
+// is awaiting a follow-up remote UNINSTALL after this unenroll. See the
+// eligibleForRemoteUninstallFn field.
+func (h *Unenroll) SetEligibleForRemoteUninstallFn(fn func() bool) {
+	h.eligibleForRemoteUninstallFn = fn
 }
 
 // Handle handles UNENROLL action.
@@ -115,12 +118,6 @@ func (h *Unenroll) handle(ctx context.Context, a fleetapi.Action, acker acker.Ac
 		}
 	}
 
-	// remoteUninstall records whether this agent is eligible for a follow-up remote
-	// UNINSTALL (the agent.features.remote_uninstall.enabled flag captured below).
-	// It defaults to true so that, absent a capture function (e.g. in tests), the
-	// legacy "keep the gateway open on a Fleet UNENROLL" behavior is preserved.
-	remoteUninstall := true
-
 	if action.IsDetected {
 		// not from Fleet; so we set it to nil so policyChange doesn't ack it
 		a = nil
@@ -131,8 +128,7 @@ func (h *Unenroll) handle(ctx context.Context, a fleetapi.Action, acker acker.Ac
 		// them, so the follow-up UNINSTALL action can still be signature-verified
 		// and gated even after a restart.
 		if h.captureUninstallContextFn != nil {
-			var key []byte
-			key, remoteUninstall = h.captureUninstallContextFn()
+			key, remoteUninstall := h.captureUninstallContextFn()
 			h.stateStore.SetUninstallContext(key, remoteUninstall)
 		}
 
@@ -156,27 +152,18 @@ func (h *Unenroll) handle(ctx context.Context, a fleetapi.Action, acker acker.Ac
 	// Generate empty policy change, this removing all the running components
 	stopComponents(ctx, h.ch, a, acker)
 
-	// A Fleet-delivered UNENROLL is the first step of the remote-uninstall flow:
-	// keep the Fleet gateway open so the agent keeps checking in and can still
-	// receive the follow-up UNINSTALL action (and its CANCEL). Fleet
-	// Server keeps the agent's access key valid while it is pending uninstall; the
-	// agent itself enforces that it only acts on UNINSTALL/CANCEL/REQUEST_DIAGNOSTICS
-	// while awaiting the uninstall (see the dispatcher's uninstall gate).
+	// A Fleet-delivered UNENROLL from an agent awaiting a remote uninstall keeps the
+	// Fleet gateway open so the agent keeps checking in and can still receive the
+	// follow-up UNINSTALL action (and its CANCEL). Fleet Server keeps the agent's
+	// access key valid while it is pending uninstall; the agent itself enforces that
+	// it only acts on UNINSTALL/CANCEL/REQUEST_DIAGNOSTICS while awaiting the
+	// uninstall (see the dispatcher's uninstall gate).
 	//
-	// Close the gateway loop instead when the agent will not (or cannot) wait for a
-	// follow-up UNINSTALL:
-	//   - an agent-detected unenroll (IsDetected, e.g. an invalid API key) is not
-	//     part of the flow and cannot keep communicating;
-	//   - an agent that runs its own Fleet Server is excluded from remote uninstall,
-	//     and stopComponents just stopped its local Fleet Server, so keeping the
-	//     gateway open would only retry check-ins against a dead endpoint until the
-	//     process restarts (where managedConfigManager.Run keeps it idle);
-	//   - the remote uninstall capability is disabled for this agent
-	//     (agent.features.remote_uninstall.enabled: false, captured above before the
-	//     empty policy resets it), so Fleet performed a legacy unenroll that
-	//     invalidates the agent's credentials and no UNINSTALL is coming; keeping the
-	//     gateway open would only retry unauthorized check-ins.
-	if action.IsDetected || (h.runningFleetServerFn != nil && h.runningFleetServerFn()) || !remoteUninstall {
+	// Otherwise close the gateway: an agent-detected unenroll (IsDetected, e.g. an
+	// invalid API key) cannot keep communicating, and an agent not eligible for
+	// remote uninstall got a legacy unenroll from Fleet that invalidated its
+	// credentials, so keeping the gateway open would only retry check-ins that fail.
+	if action.IsDetected || (h.eligibleForRemoteUninstallFn != nil && !h.eligibleForRemoteUninstallFn()) {
 		for _, c := range h.closers {
 			c()
 		}
