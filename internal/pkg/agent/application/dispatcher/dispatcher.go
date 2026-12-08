@@ -415,6 +415,8 @@ func markActionError(a fleetapi.Action, err error) {
 		act.Err = err
 	case *fleetapi.ActionUninstall:
 		act.Err = err
+	case *fleetapi.ActionPolicyChange:
+		act.Err = err
 	case *fleetapi.ActionMigrate:
 		act.Err = err
 	case *fleetapi.ActionPrivilegeLevelChange:

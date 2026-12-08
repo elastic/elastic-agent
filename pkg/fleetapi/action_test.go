@@ -6,6 +6,7 @@ package fleetapi
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -13,6 +14,25 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestActionPolicyChangeAckEvent(t *testing.T) {
+	ts := time.Now().UTC()
+
+	t.Run("no error acks as acknowledged", func(t *testing.T) {
+		a := &ActionPolicyChange{ActionID: "p1", ActionType: ActionTypePolicyChange}
+		event, err := a.AckEvent("agent-1", ts).AsGenericEvent()
+		require.NoError(t, err)
+		assert.Nil(t, event.Error, "a successful policy change must not carry an error")
+	})
+
+	t.Run("error is reported in the ack", func(t *testing.T) {
+		a := &ActionPolicyChange{ActionID: "p1", ActionType: ActionTypePolicyChange, Err: errors.New("rejected")}
+		event, err := a.AckEvent("agent-1", ts).AsGenericEvent()
+		require.NoError(t, err)
+		require.NotNil(t, event.Error, "a rejected policy change must carry the error so Fleet does not treat it as applied")
+		assert.Equal(t, "rejected", *event.Error)
+	})
+}
 
 func TestActionSerialization(t *testing.T) {
 	a := ActionApp{

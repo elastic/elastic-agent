@@ -234,6 +234,8 @@ type ActionPolicyChange struct {
 	ActionID   string                 `json:"id" yaml:"id"`
 	ActionType string                 `json:"type" yaml:"type"`
 	Data       ActionPolicyChangeData `json:"data,omitempty" yaml:"data,omitempty"`
+
+	Err error `json:"-" yaml:"-"`
 }
 
 type ActionPolicyChangeData struct {
@@ -260,7 +262,12 @@ func (a *ActionPolicyChange) ID() string {
 }
 
 func (a *ActionPolicyChange) AckEvent(agentID string, ts time.Time) api.AckRequest_Events_Item {
-	return newAckEvent(a.ActionID, a.ActionType, agentID, ts)
+	event := newGenericEvent(a.ActionID, a.ActionType, agentID, ts)
+	if a.Err != nil {
+		errStr := a.Err.Error()
+		event.Error = &errStr
+	}
+	return toGenericAckEvent(event)
 }
 
 // PolicyID returns the policy ID from the action's policy data, or "" if

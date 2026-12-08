@@ -95,6 +95,8 @@ func TestGateUninstallActions(t *testing.T) {
 		assert.Equal(t, []string{"u1", "c1", "d1", "ue1"}, ids(kept), "allowed actions pass through")
 		assert.Equal(t, []string{"up1", "p1"}, ids(acker.acked), "the disallowed actions are rejected and acked")
 		assert.ErrorIs(t, upgrade.Err, errActionWhileAwaitingUninstall)
+		assert.ErrorIs(t, policy.Err, errActionWhileAwaitingUninstall,
+			"a rejected POLICY_CHANGE must record the error so Fleet does not treat it as applied")
 		assert.Equal(t, 1, acker.committed)
 	})
 
