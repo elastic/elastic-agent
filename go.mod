@@ -22,9 +22,9 @@ require (
 	github.com/elastic/elastic-agent-client/v7 v7.20.0
 	github.com/elastic/elastic-transport-go/v8 v8.11.0
 	github.com/elastic/fleet-server/pkg/api v0.0.0-20260515154942-99dc973fd52e
-	github.com/elastic/go-elasticsearch/v9 v9.5.2
-	github.com/elastic/go-sysinfo v1.15.5
-	github.com/elastic/go-ucfg v0.9.2
+	github.com/elastic/go-elasticsearch/v9 v9.6.0
+	github.com/elastic/go-sysinfo v1.16.0
+	github.com/elastic/go-ucfg v0.9.3
 	github.com/elastic/mock-es v0.0.0-20260210135402-3276c233eeeb
 	github.com/elastic/sarama v1.19.1-0.20261105163725-10d0ecc585be
 	github.com/fatih/color v1.19.0
