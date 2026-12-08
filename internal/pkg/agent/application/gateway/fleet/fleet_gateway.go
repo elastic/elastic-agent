@@ -20,6 +20,7 @@ import (
 
 	eaclient "github.com/elastic/elastic-agent-client/v7/pkg/client"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/coordinator"
+	"github.com/elastic/elastic-agent/internal/pkg/agent/application/cpulimit"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/info"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/configuration"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/errors"
@@ -30,6 +31,7 @@ import (
 	"github.com/elastic/elastic-agent/pkg/backoff"
 	"github.com/elastic/elastic-agent/pkg/component/runtime"
 	"github.com/elastic/elastic-agent/pkg/core/logger"
+	"github.com/elastic/elastic-agent/pkg/ecsmeta"
 	fleetapi "github.com/elastic/elastic-agent/pkg/fleetapi"
 	"github.com/elastic/elastic-agent/pkg/scheduler"
 )
@@ -416,6 +418,9 @@ func (f *FleetGateway) execute(ctx context.Context) (*fleetapi.CheckinResponse, 
 	f.log.Debugf("correcting agent loglevel from %s to %s using coordinator state", ecsMeta.Elastic.Agent.LogLevel, state.LogLevel.String())
 	// Fix loglevel with the current log level used by coordinator
 	ecsMeta.Elastic.Agent.LogLevel = state.LogLevel.String()
+	if state.CPULimit != nil {
+		ecsMeta.Elastic.Agent.Limits = &ecsmeta.LimitsECSMeta{CPU: cpuLimitMetadata(*state.CPULimit)}
+	}
 
 	var (
 		agentPolicyID     string
@@ -497,6 +502,20 @@ func (f *FleetGateway) execute(ctx context.Context) (*fleetapi.CheckinResponse, 
 	}
 
 	return resp, took, nil
+}
+
+// cpuLimitMetadata returns the CPU limit metadata for s. It has no error text.
+func cpuLimitMetadata(s cpulimit.Snapshot) ecsmeta.CPULimitECSMeta {
+	return ecsmeta.CPULimitECSMeta{
+		State:              string(s.State),
+		ConfiguredPercent:  s.Configured.Percent(),
+		TargetCPUs:         s.TargetQuota.CPUsOrZero(),
+		ActiveQuota:        s.ActiveQuota.Kind.Name(),
+		ActiveQuotaCPUs:    s.ActiveQuota.CPUsOrZero(),
+		EffectiveQuota:     s.EffectiveQuota.Kind.Name(),
+		EffectiveQuotaCPUs: s.EffectiveQuota.CPUsOrZero(),
+		Reason:             s.Reason,
+	}
 }
 
 // shouldUseLongSched checks if the max number of trying an invalid key is reached
