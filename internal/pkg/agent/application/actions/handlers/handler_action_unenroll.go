@@ -141,13 +141,13 @@ func (h *Unenroll) handle(ctx context.Context, a fleetapi.Action, acker acker.Ac
 		// the UNENROLL to Fleet, so the agent must first durably record that it is
 		// awaiting the uninstall. Otherwise a crash or a failed save would leave
 		// Fleet expecting an uninstall while the restarted agent restores its old
-		// policy and rejects the follow-up UNINSTALL. On a persistence error, return
-		// without unenrolling so the action is not acked and Fleet retries.
+		// policy and rejects the follow-up UNINSTALL.
 		//
-		// SaveAction writes to disk first and only updates the in-memory action on
-		// success, so a failed save leaves wasUnenrolled() false and the action
-		// retriable, rather than marking the agent unenrolled in memory while
-		// stopComponents never ran (which would then wedge the dispatcher gate).
+		// SaveAction writes to disk first and only marks the agent unenrolled in
+		// memory on success, so a failed save leaves the agent cleanly enrolled and
+		// functional rather than stuck half-unenrolled (awaiting-uninstall in memory
+		// while stopComponents never ran). On error, return before publishing the
+		// empty policy so the UNENROLL is not acknowledged; the agent stays enrolled.
 		if err := h.stateStore.SaveAction(a); err != nil {
 			return fmt.Errorf("failed to persist unenroll state before stopping components: %w", err)
 		}
