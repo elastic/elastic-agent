@@ -245,7 +245,8 @@ type logsParams struct {
 // stop the other one, and the errors of both are returned.
 //
 // With follow both parts run at the same time and write whole lines through one shared writer. An event logs
-// directory that does not exist yet is polled until it appears or ctx is done. A failure of one part stops the other.
+// directory that does not exist yet, or has no log files yet, is polled until a file appears or ctx is done. A failure
+// of one part stops the other, a cancellation of ctx is returned once.
 func runLogs(ctx context.Context, w io.Writer, p logsParams) error {
 	if !p.follow {
 		err := printLogs(ctx, w, p.logsDir, p.lines, false, p.filter, p.modifier)
@@ -262,7 +263,8 @@ func runLogs(ctx context.Context, w io.Writer, p logsParams) error {
 		return err
 	}
 
-	ctx, cancel := context.WithCancel(ctx)
+	parent := ctx
+	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 
 	out := &lockedWriter{w: w}
@@ -271,43 +273,45 @@ func runLogs(ctx context.Context, w io.Writer, p logsParams) error {
 		logsErr, eventErr error
 	)
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		defer cancel()
+	// A part never ends on its own while following, it only returns when ctx is done or on a failure. The
+	// shared context is cancelled only on a failure, so that the other part stops too.
+	wg.Go(func() {
 		lw := &lineWriter{out: out}
 		defer lw.Flush()
 		if err := printLogs(ctx, lw, p.logsDir, p.lines, true, p.filter, p.modifier); err != nil {
 			logsErr = fmt.Errorf("failed to get logs: %w", err)
+			cancel()
 		}
-	}()
+	})
 
 	if !p.excludeEvents {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			defer cancel()
+		wg.Go(func() {
 			lw := &lineWriter{out: out}
 			defer lw.Flush()
 			if err := followEventLogs(ctx, lw, p); err != nil {
 				eventErr = fmt.Errorf("failed to get event logs: %w", err)
+				cancel()
 			}
-		}()
+		})
 	}
 
 	wg.Wait()
 
-	// A part that was only stopped because the other one failed reports the cancellation, which is not
-	// a failure of its own.
-	if logsErr != nil && eventErr != nil {
-		switch {
-		case errors.Is(eventErr, context.Canceled) && !errors.Is(logsErr, context.Canceled):
-			eventErr = nil
-		case errors.Is(logsErr, context.Canceled) && !errors.Is(eventErr, context.Canceled):
-			logsErr = nil
+	// A part that was only stopped because of a cancellation, from the other part failing or from the caller,
+	// is not a failure of its own. Cancellation of the caller is reported once, not once per part.
+	var errs []error
+	for _, err := range []error{logsErr, eventErr} {
+		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+			errs = append(errs, err)
 		}
 	}
-	return errors.Join(logsErr, eventErr)
+	if len(errs) > 0 {
+		return errors.Join(errs...)
+	}
+	if err := parent.Err(); err != nil {
+		return fmt.Errorf("stopped following the logs: %w", err)
+	}
+	return nil
 }
 
 // followEventLogs follows the event logs. The directory is created by the Agent when it logs its first event, so
@@ -389,7 +393,15 @@ func printLogs(ctx context.Context, w io.Writer, dir string, lines int, follow b
 		return fmt.Errorf("failed to fetch log filenames: %w", err)
 	}
 	if len(files) == 0 {
-		return nil
+		if !follow {
+			return nil
+		}
+		// nothing to print yet, wait for the first log file to be created and follow it from its start
+		first, err := waitForLogFile(ctx, dir)
+		if err != nil {
+			return err
+		}
+		return watchLogsDir(ctx, dir, first, 0, followOutput(ctx, w, filter, modifier))
 	}
 
 	stackWriter := &stackWriter{
@@ -441,18 +453,42 @@ func printLogs(ctx context.Context, w io.Writer, dir string, lines int, follow b
 	}
 
 	if follow {
-		output := w
-
-		if filter != nil || modifier != nil {
-			output = newWrappedWriter(ctx, w, filter, modifier)
-		}
-		err = watchLogsDir(ctx, dir, fileToFollow, followOffset, output)
+		err = watchLogsDir(ctx, dir, fileToFollow, followOffset, followOutput(ctx, w, filter, modifier))
 		if err != nil {
 			return fmt.Errorf("failed to follow the logs: %w", err)
 		}
 	}
 
 	return nil
+}
+
+// followOutput returns the writer used for the lines written after the initial output.
+func followOutput(ctx context.Context, w io.Writer, filter filterFunc, modifier modifierFunc) io.Writer {
+	if filter != nil || modifier != nil {
+		return newWrappedWriter(ctx, w, filter, modifier)
+	}
+	return w
+}
+
+// waitForLogFile polls `dir` every `watchInterval` until it contains a log file and returns the oldest one, or
+// until `ctx` is done.
+func waitForLogFile(ctx context.Context, dir string) (string, error) {
+	ticker := time.NewTicker(watchInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return "", fmt.Errorf("waiting for log files in %s interrupted: %w", dir, ctx.Err())
+		case <-ticker.C:
+			files, err := getLogFilenames(dir)
+			if err != nil {
+				return "", fmt.Errorf("failed to wait for log files: %w", err)
+			}
+			if len(files) > 0 {
+				return files[0], nil
+			}
+		}
+	}
 }
 
 // printLogFile reads the target file defined by the absolute path `filename` backwards in chunks

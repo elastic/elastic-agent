@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -1002,6 +1003,126 @@ func TestLogsCmdFollowStopsWhenAPartFails(t *testing.T) {
 	err := logsCmd(streams, cmd, logsDir, filepath.Join(logsDir, "events"))
 	require.ErrorContains(t, err, "failed to get event logs")
 	assert.NotErrorIs(t, err, context.Canceled)
+}
+
+// startFollowing runs runLogs in the background and returns what it returned once it is done.
+func startFollowing(t *testing.T, ctx context.Context, w io.Writer, p logsParams) <-chan error {
+	t.Helper()
+	p.follow = true
+	done := make(chan error, 1)
+	go func() { done <- runLogs(ctx, w, p) }()
+	return done
+}
+
+// syncBuffer is a bytes.Buffer safe for concurrent use.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// TestRunLogsFollowWaitsForLogFileInExistingDirectory checks that an existing but empty events directory is
+// followed until a log file shows up in it.
+func TestRunLogsFollowWaitsForLogFileInExistingDirectory(t *testing.T) {
+	prev := eventLogsRetryInterval
+	eventLogsRetryInterval = 10 * time.Millisecond
+	t.Cleanup(func() { eventLogsRetryInterval = prev })
+
+	logsDir := t.TempDir()
+	eventLogsDir := filepath.Join(logsDir, "events")
+	require.NoError(t, os.Mkdir(eventLogsDir, 0o750))
+	createFileContent(t, logsDir, "elastic-agent-20260101.ndjson", bytes.NewBufferString("agent-line\n"))
+
+	out := &syncBuffer{}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := startFollowing(t, ctx, out, logsParams{logsDir: logsDir, eventLogsDir: eventLogsDir, lines: 10})
+
+	require.Eventually(t, func() bool { return strings.Contains(out.String(), "agent-line") },
+		30*time.Second, 10*time.Millisecond)
+	time.Sleep(2 * watchInterval)
+	select {
+	case err := <-done:
+		t.Fatalf("returned while the events directory was empty: %v", err)
+	default:
+	}
+
+	createFileContent(t, eventLogsDir, "elastic-agent-event-log-20260101.ndjson", bytes.NewBufferString("event-line\n"))
+	require.Eventually(t, func() bool { return strings.Contains(out.String(), "event-line") },
+		30*time.Second, 10*time.Millisecond, "the event log file created later was not printed")
+}
+
+// TestRunLogsFollowEarlyReturnOfOnePartDoesNotStopTheOther checks that a part that finds nothing to print does
+// not end the other one: the Agent logs directory is empty at first and the event logs are still followed.
+func TestRunLogsFollowEarlyReturnOfOnePartDoesNotStopTheOther(t *testing.T) {
+	logsDir := t.TempDir()
+	eventLogsDir := filepath.Join(t.TempDir(), "events")
+	require.NoError(t, os.Mkdir(eventLogsDir, 0o750))
+	createFileContent(t, eventLogsDir, "elastic-agent-event-log-20260101.ndjson", bytes.NewBufferString("event-1\n"))
+
+	out := &syncBuffer{}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := startFollowing(t, ctx, out, logsParams{logsDir: logsDir, eventLogsDir: eventLogsDir, lines: 10})
+
+	require.Eventually(t, func() bool { return strings.Contains(out.String(), "event-1") },
+		30*time.Second, 10*time.Millisecond)
+	time.Sleep(2 * watchInterval)
+	select {
+	case err := <-done:
+		t.Fatalf("returned while the event logs were still followed: %v", err)
+	default:
+	}
+
+	f, err := os.OpenFile(filepath.Join(eventLogsDir, "elastic-agent-event-log-20260101.ndjson"), os.O_APPEND|os.O_WRONLY, 0o600)
+	require.NoError(t, err)
+	_, err = f.WriteString("event-2\n")
+	require.NoError(t, err)
+	require.NoError(t, f.Close())
+	createFileContent(t, logsDir, "elastic-agent-20260101.ndjson", bytes.NewBufferString("agent-late\n"))
+
+	require.Eventually(t, func() bool {
+		return strings.Contains(out.String(), "event-2") && strings.Contains(out.String(), "agent-late")
+	}, 30*time.Second, 10*time.Millisecond, "output: %q", out.String())
+}
+
+// TestRunLogsFollowCancellationReportedOnce checks that stopping a follow run returns a single cancellation error.
+func TestRunLogsFollowCancellationReportedOnce(t *testing.T) {
+	logsDir := t.TempDir()
+	eventLogsDir := filepath.Join(t.TempDir(), "events")
+	require.NoError(t, os.Mkdir(eventLogsDir, 0o750))
+	createFileContent(t, logsDir, "elastic-agent-20260101.ndjson", bytes.NewBufferString("agent-line\n"))
+	createFileContent(t, eventLogsDir, "elastic-agent-event-log-20260101.ndjson", bytes.NewBufferString("event-line\n"))
+
+	out := &syncBuffer{}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := startFollowing(t, ctx, out, logsParams{logsDir: logsDir, eventLogsDir: eventLogsDir, lines: 10})
+
+	require.Eventually(t, func() bool {
+		return strings.Contains(out.String(), "agent-line") && strings.Contains(out.String(), "event-line")
+	}, 30*time.Second, 10*time.Millisecond)
+	cancel()
+
+	select {
+	case err := <-done:
+		require.ErrorIs(t, err, context.Canceled)
+		assert.Equal(t, 1, strings.Count(err.Error(), "context canceled"), "error: %v", err)
+		assert.NotContains(t, err.Error(), "failed to get")
+	case <-time.After(30 * time.Second):
+		t.Fatal("runLogs did not return after the cancellation")
+	}
 }
 
 func TestLineWriter(t *testing.T) {
