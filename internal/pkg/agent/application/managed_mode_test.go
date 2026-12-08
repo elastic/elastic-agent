@@ -406,6 +406,23 @@ func TestManagedConfigManager_eligibleForRemoteUninstall(t *testing.T) {
 		assert.False(t, m.eligibleForRemoteUninstall(),
 			"an agent unenrolled with the remote-uninstall flag off must not be eligible")
 	})
+
+	t.Run("awaiting without a captured context is not eligible", func(t *testing.T) {
+		// An agent unenrolled without a captured uninstall context (e.g. by an older
+		// version) was unenrolled through the legacy path that invalidated its
+		// credentials. It must not fall back to the default-on live flag and reopen
+		// the gateway.
+		ss := newTestStateStore(t)
+		ss.SetAction(&fleetapi.ActionUnenroll{ActionID: "u1", ActionType: fleetapi.ActionTypeUnenroll})
+		require.NoError(t, ss.Save())
+
+		m := &managedConfigManager{log: log, stateStore: ss}
+
+		assert.False(t, m.remoteUninstallEnabled(),
+			"an unenrolled agent without a captured context must not be treated as remote-uninstall enabled")
+		assert.False(t, m.eligibleForRemoteUninstall(),
+			"an unenrolled agent without a captured context must not be eligible")
+	})
 }
 
 func TestManagedConfigManager_Run_ineligibleUnenrolledStaysIdle(t *testing.T) {

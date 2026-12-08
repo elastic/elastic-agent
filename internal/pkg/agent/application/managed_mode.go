@@ -483,11 +483,15 @@ func (m *managedConfigManager) captureUninstallContext() ([]byte, bool) {
 // enabled. While the agent is awaiting the uninstall, the empty unenroll policy
 // has reset the live feature flags, so the flag captured at unenroll time and
 // persisted in the state store is used instead; otherwise the live flag is used.
+//
+// An unenrolled agent with no captured context was not unenrolled through the
+// remote-uninstall flow (for example it was unenrolled by a version that did not
+// capture the context, so Fleet invalidated its credentials), so it is reported
+// as disabled rather than falling back to the live flag.
 func (m *managedConfigManager) remoteUninstallEnabled() bool {
 	if m.wasUnenrolled() {
-		if _, remoteUninstall, ok := m.stateStore.UninstallContext(); ok {
-			return remoteUninstall
-		}
+		_, remoteUninstall, ok := m.stateStore.UninstallContext()
+		return ok && remoteUninstall
 	}
 	return features.RemoteUninstall()
 }
