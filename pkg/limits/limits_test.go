@@ -14,7 +14,11 @@ import (
 )
 
 func TestApply(t *testing.T) {
-	cpuCount := runtime.NumCPU()
+	t.Cleanup(runtime.SetDefaultGOMAXPROCS)
+
+	runtime.SetDefaultGOMAXPROCS() // reset before the tests in case changed elsewhere
+	defaultGOMAXPROCS := runtime.GOMAXPROCS(0)
+
 	cases := []struct {
 		name                string
 		c                   *config.Config
@@ -25,13 +29,13 @@ func TestApply(t *testing.T) {
 			name:                "does not set GOMAXPROCS if there is no section",
 			c:                   config.MustNewConfigFrom(``),
 			expGoMaxProcsStored: 0,
-			expGoMaxProcsReal:   cpuCount,
+			expGoMaxProcsReal:   defaultGOMAXPROCS,
 		},
 		{
 			name:                "does not set GOMAXPROCS if there is no limits",
 			c:                   config.MustNewConfigFrom(`agent.limits:`),
 			expGoMaxProcsStored: 0,
-			expGoMaxProcsReal:   cpuCount,
+			expGoMaxProcsReal:   defaultGOMAXPROCS,
 		},
 		{
 			name:                "sets GOMAXPROCS if set in the config",
@@ -43,11 +47,9 @@ func TestApply(t *testing.T) {
 			name:                "resets GOMAXPROCS if there is no value",
 			c:                   config.MustNewConfigFrom(``),
 			expGoMaxProcsStored: 0,
-			expGoMaxProcsReal:   cpuCount,
+			expGoMaxProcsReal:   defaultGOMAXPROCS,
 		},
 	}
-
-	_ = runtime.GOMAXPROCS(cpuCount) // reset before the tests in case changed elsewhere
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -95,4 +97,28 @@ func TestAddLimitsOnChangeCallback(t *testing.T) {
 		require.NoError(t, err)
 		require.False(t, called, "callback must not be called")
 	})
+}
+
+func TestResetRestoresTheRuntimeDefault(t *testing.T) {
+	t.Cleanup(runtime.SetDefaultGOMAXPROCS)
+
+	original := setRuntimeDefaultGOMAXPROCS
+	t.Cleanup(func() { setRuntimeDefaultGOMAXPROCS = original })
+
+	runtime.SetDefaultGOMAXPROCS()
+	defaultGOMAXPROCS := runtime.GOMAXPROCS(0)
+
+	calls := 0
+	setRuntimeDefaultGOMAXPROCS = func() {
+		calls++
+		original()
+	}
+
+	require.NoError(t, Apply(config.MustNewConfigFrom(`agent.limits.go_max_procs: 3`)))
+	require.Equal(t, 3, runtime.GOMAXPROCS(0))
+	require.Zero(t, calls, "setting a positive limit must not restore the runtime default")
+
+	require.NoError(t, Apply(config.MustNewConfigFrom(``)))
+	require.Equal(t, 1, calls, "resetting the limit must restore the runtime default")
+	require.Equal(t, defaultGOMAXPROCS, runtime.GOMAXPROCS(0), "GOMAXPROCS must be back to the runtime default")
 }
