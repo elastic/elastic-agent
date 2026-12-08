@@ -757,21 +757,23 @@ func TestEffectiveUninstallable(t *testing.T) {
 		assert.True(t, effectiveUninstallable(true, st))
 	})
 
-	t.Run("forced false while awaiting uninstall when the retained flag is disabled", func(t *testing.T) {
+	t.Run("forced false while awaiting uninstall when the retained eligibility is false", func(t *testing.T) {
 		st := newStateStore(t, log)
 		st.SetAction(&fleetapi.ActionUnenroll{ActionID: "u1", ActionType: fleetapi.ActionTypeUnenroll})
 		st.SetUninstallContext(nil, false)
 		assert.False(t, effectiveUninstallable(true, st),
-			"an agent that opted out of remote uninstall must keep advertising uninstallable=false after unenroll")
+			"an agent that did not advertise uninstallable must keep advertising uninstallable=false after unenroll")
 	})
 
-	t.Run("preserved while awaiting uninstall when the retained flag is enabled", func(t *testing.T) {
+	t.Run("retained eligibility wins over the live value while awaiting uninstall", func(t *testing.T) {
 		st := newStateStore(t, log)
 		st.SetAction(&fleetapi.ActionUnenroll{ActionID: "u1", ActionType: fleetapi.ActionTypeUnenroll})
 		st.SetUninstallContext(nil, true)
+		// The value advertised at unenroll time is honored regardless of the live
+		// recomputed value, so a precondition that changed after unenroll does not
+		// flip Fleet's pending-uninstall decision.
 		assert.True(t, effectiveUninstallable(true, st))
-		// Never advertises a capability the base preconditions already denied.
-		assert.False(t, effectiveUninstallable(false, st))
+		assert.True(t, effectiveUninstallable(false, st))
 	})
 }
 

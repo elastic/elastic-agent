@@ -27,7 +27,7 @@ type stateStore interface {
 	Save() error
 	Action() fleetapi.Action
 	SaveAction(fleetapi.Action) error
-	SetUninstallContext(signatureValidationKey []byte, remoteUninstall bool)
+	SetUninstallContext(signatureValidationKey []byte, eligible bool)
 }
 
 // Unenroll results in  running agent entering idle state, non managed non standalone.
@@ -41,12 +41,12 @@ type Unenroll struct {
 
 	tamperProtectionFn func() bool // allows to inject the flag for tests, defaults to features.TamperProtection
 
-	// captureUninstallContextFn returns the security context (signature
-	// validation key and remote-uninstall feature flag) in effect at unenroll
-	// time, captured before stopComponents applies the empty policy that resets
-	// them. It is wired by managed mode (where the full coordinator is available);
-	// when nil (e.g. in tests or standalone mode) no context is captured.
-	captureUninstallContextFn func() (signatureValidationKey []byte, remoteUninstall bool)
+	// captureUninstallContextFn returns the security context (signature validation
+	// key and the uninstallable capability the agent advertises) in effect at
+	// unenroll time, captured before stopComponents applies the empty policy that
+	// resets them. It is wired by managed mode (where the full coordinator is
+	// available); when nil (e.g. in tests or standalone mode) no context is captured.
+	captureUninstallContextFn func() (signatureValidationKey []byte, eligible bool)
 
 	// eligibleForRemoteUninstallFn reports whether the agent is awaiting a follow-up
 	// remote UNINSTALL after this unenroll (it advertised the uninstallable
@@ -79,7 +79,7 @@ func NewUnenroll(
 // context (signature validation key and remote-uninstall feature flag) at
 // unenroll time so a follow-up remote UNINSTALL can still be validated. See the
 // captureUninstallContextFn field.
-func (h *Unenroll) SetCaptureUninstallContextFn(fn func() (signatureValidationKey []byte, remoteUninstall bool)) {
+func (h *Unenroll) SetCaptureUninstallContextFn(fn func() (signatureValidationKey []byte, eligible bool)) {
 	h.captureUninstallContextFn = fn
 }
 
@@ -123,13 +123,13 @@ func (h *Unenroll) handle(ctx context.Context, a fleetapi.Action, acker acker.Ac
 		a = nil
 	} else {
 		// A Fleet-delivered UNENROLL is the first step of the remote-uninstall
-		// flow. Capture the signature validation key and remote-uninstall feature
-		// flag now, before stopComponents applies the empty policy that resets
-		// them, so the follow-up UNINSTALL action can still be signature-verified
-		// and gated even after a restart.
+		// flow. Capture the signature validation key and the advertised
+		// uninstallable capability now, before stopComponents applies the empty
+		// policy that resets them, so the follow-up UNINSTALL action can still be
+		// signature-verified and gated even after a restart.
 		if h.captureUninstallContextFn != nil {
-			key, remoteUninstall := h.captureUninstallContextFn()
-			h.stateStore.SetUninstallContext(key, remoteUninstall)
+			key, eligible := h.captureUninstallContextFn()
+			h.stateStore.SetUninstallContext(key, eligible)
 		}
 
 		// Persist the unenroll marker and the captured context before stopComponents

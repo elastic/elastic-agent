@@ -59,8 +59,8 @@ type state struct {
 	// unenrolled as the first step of a remote uninstall. The unenroll applies an
 	// empty policy that resets the live protection config and feature flags, so
 	// the follow-up UNINSTALL could no longer be signature-verified or gated
-	// against the remote-uninstall feature flag without this. Persisting it lets
-	// those checks survive a restart while the agent awaits the UNINSTALL.
+	// without this. Persisting it lets those checks survive a restart while the
+	// agent awaits the UNINSTALL.
 	UninstallContext *uninstallContext `json:"uninstall_context,omitempty"`
 }
 
@@ -71,9 +71,13 @@ type uninstallContext struct {
 	// effect at unenroll time, used to verify the UNINSTALL action's signature.
 	// Empty means no key was configured (unsigned actions are accepted).
 	SignatureValidationKey []byte `json:"signature_validation_key,omitempty"`
-	// RemoteUninstall is the value of the remote-uninstall feature flag in effect
-	// at unenroll time, used to gate the follow-up UNINSTALL action.
-	RemoteUninstall bool `json:"remote_uninstall"`
+	// Eligible is the uninstallable capability the agent advertised at unenroll
+	// time (the remote-uninstall feature flag combined with the execution
+	// preconditions). It is used to gate the follow-up UNINSTALL and to decide
+	// whether the agent keeps Fleet communication open. Persisting the advertised
+	// value keeps the decision stable even if a precondition (for example running
+	// under the service supervisor) changes before a later start.
+	Eligible bool `json:"eligible"`
 }
 
 // actionSerializer is JSON Marshaler/Unmarshaler for fleetapi.Action.
@@ -275,23 +279,24 @@ func (s *StateStore) ClearPendingAckAction() {
 
 // SetUninstallContext stores the security context captured when the agent is
 // unenrolled as the first step of a remote uninstall, so the follow-up UNINSTALL
-// action can still be signature-verified and gated against the remote-uninstall
-// feature flag after the empty unenroll policy has reset the live values,
-// including across a restart. See state.UninstallContext.
-func (s *StateStore) SetUninstallContext(signatureValidationKey []byte, remoteUninstall bool) {
+// action can still be signature-verified and gated after the empty unenroll
+// policy has reset the live values, including across a restart. eligible is the
+// uninstallable capability the agent advertised at unenroll time. See
+// state.UninstallContext.
+func (s *StateStore) SetUninstallContext(signatureValidationKey []byte, eligible bool) {
 	s.mx.Lock()
 	defer s.mx.Unlock()
 
 	s.dirty = true
 	s.state.UninstallContext = &uninstallContext{
 		SignatureValidationKey: signatureValidationKey,
-		RemoteUninstall:        remoteUninstall,
+		Eligible:               eligible,
 	}
 }
 
 // UninstallContext returns the security context captured at unenroll time. ok is
 // false when no context has been stored. See SetUninstallContext.
-func (s *StateStore) UninstallContext() (signatureValidationKey []byte, remoteUninstall bool, ok bool) {
+func (s *StateStore) UninstallContext() (signatureValidationKey []byte, eligible bool, ok bool) {
 	s.mx.RLock()
 	defer s.mx.RUnlock()
 
@@ -299,7 +304,7 @@ func (s *StateStore) UninstallContext() (signatureValidationKey []byte, remoteUn
 		return nil, false, false
 	}
 	return s.state.UninstallContext.SignatureValidationKey,
-		s.state.UninstallContext.RemoteUninstall,
+		s.state.UninstallContext.Eligible,
 		true
 }
 

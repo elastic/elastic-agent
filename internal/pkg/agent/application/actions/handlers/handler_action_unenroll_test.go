@@ -307,7 +307,7 @@ func TestActionUnenrollHandlerGateway(t *testing.T) {
 
 // TestActionUnenrollHandlerCapturesUninstallContext verifies that a
 // Fleet-delivered UNENROLL captures and persists the signature validation key
-// and remote-uninstall flag before the empty unenroll policy resets them, so a
+// and advertised eligibility before the empty unenroll policy resets them, so a
 // follow-up remote UNINSTALL can still be validated, while an agent-detected
 // unenroll captures nothing.
 func TestActionUnenrollHandlerCapturesUninstallContext(t *testing.T) {
@@ -348,10 +348,10 @@ func TestActionUnenrollHandlerCapturesUninstallContext(t *testing.T) {
 		a := &fleetapi.ActionUnenroll{ActionID: "u1", ActionType: "UNENROLL"}
 		require.NoError(t, h.handle(ctx, a, acker, 100*time.Millisecond))
 
-		gotKey, gotRemoteUninstall, ok := st.UninstallContext()
+		gotKey, gotEligible, ok := st.UninstallContext()
 		require.True(t, ok, "a Fleet UNENROLL must capture the uninstall context")
 		require.Equal(t, key, gotKey)
-		require.False(t, gotRemoteUninstall, "the captured remote-uninstall flag must be preserved")
+		require.False(t, gotEligible, "the captured eligibility must be preserved")
 	})
 
 	t.Run("agent-detected unenroll captures nothing", func(t *testing.T) {

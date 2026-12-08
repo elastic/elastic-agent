@@ -82,9 +82,9 @@ type stateStore interface {
 	Action() fleetapi.Action
 	// UninstallContext returns the security context captured when the agent was
 	// unenrolled as the first step of a remote uninstall (the signature validation
-	// key and the remote-uninstall feature flag in effect at that time), or ok
-	// false when none was stored.
-	UninstallContext() (signatureValidationKey []byte, remoteUninstall bool, ok bool)
+	// key and the uninstallable capability advertised at that time), or ok false
+	// when none was stored.
+	UninstallContext() (signatureValidationKey []byte, eligible bool, ok bool)
 }
 
 type FleetGateway struct {
@@ -403,28 +403,24 @@ func convertToCheckinComponents(logger *logp.Logger, components []runtime.Compon
 // value the agent will actually honor while it is awaiting a remote uninstall.
 //
 // While the agent is awaiting the uninstall (it was unenrolled as the first step),
-// the empty unenroll policy has reset the live remote_uninstall feature flag back
-// to its default, but the dispatcher still gates the follow-up UNINSTALL on the
-// flag captured at unenroll time. info.Metadata computes the advertised value from
-// the live (reset) flag, so it is corrected to the retained value here. This keeps
-// the advertised capability consistent with what the agent will actually honor, so
-// Fleet's choice between the pending-uninstall and legacy-unenroll flows stays
-// correct even if the UNENROLL acknowledgement is delayed or retried. Outside the
-// awaiting-uninstall state the advertised value is returned unchanged.
-//
-// The other preconditions (installed/supervised/privileged, the remote_uninstall
-// feature flag, and not running its own Fleet Server) are applied upstream in
-// NewECSMetadata, not here.
+// the empty unenroll policy has reset the live feature flag and the preconditions
+// may differ from a later start, but the agent honors the capability it advertised
+// at unenroll time (captured in the uninstall context). info.Metadata recomputes
+// the advertised value live, so it is replaced with the retained value here. This
+// keeps the advertised capability consistent with what the agent will actually
+// honor, so Fleet's choice between the pending-uninstall and legacy-unenroll flows
+// stays correct even if the UNENROLL acknowledgement is delayed or retried. Outside
+// the awaiting-uninstall state the advertised value is returned unchanged.
 func effectiveUninstallable(advertised bool, st stateStore) bool {
 	action := st.Action()
 	if action == nil || action.Type() != fleetapi.ActionTypeUnenroll {
 		return advertised
 	}
-	_, remoteUninstall, ok := st.UninstallContext()
+	_, eligible, ok := st.UninstallContext()
 	if !ok {
 		return advertised
 	}
-	return advertised && remoteUninstall
+	return eligible
 }
 
 func (f *FleetGateway) execute(ctx context.Context) (*fleetapi.CheckinResponse, time.Duration, error) {

@@ -812,7 +812,7 @@ func TestStateStoreUninstallContext(t *testing.T) {
 		assert.False(t, ok, "no uninstall context should be stored by default")
 	})
 
-	t.Run("round-trips the signing key and remote-uninstall flag", func(t *testing.T) {
+	t.Run("round-trips the signing key and eligibility", func(t *testing.T) {
 		path := filepath.Join(t.TempDir(), "state.json")
 		store := newStore(t, path)
 
@@ -821,10 +821,10 @@ func TestStateStoreUninstallContext(t *testing.T) {
 		require.NoError(t, store.Save())
 
 		reloaded := newStore(t, path)
-		gotKey, gotRemoteUninstall, ok := reloaded.UninstallContext()
+		gotKey, gotEligible, ok := reloaded.UninstallContext()
 		require.True(t, ok, "the uninstall context must be preserved across reloads")
 		assert.Equal(t, key, gotKey)
-		assert.False(t, gotRemoteUninstall)
+		assert.False(t, gotEligible)
 	})
 
 	t.Run("round-trips an empty key (unsigned actions)", func(t *testing.T) {
@@ -835,10 +835,10 @@ func TestStateStoreUninstallContext(t *testing.T) {
 		require.NoError(t, store.Save())
 
 		reloaded := newStore(t, path)
-		gotKey, gotRemoteUninstall, ok := reloaded.UninstallContext()
+		gotKey, gotEligible, ok := reloaded.UninstallContext()
 		require.True(t, ok, "an uninstall context with no key must still be preserved")
 		assert.Empty(t, gotKey)
-		assert.True(t, gotRemoteUninstall)
+		assert.True(t, gotEligible)
 	})
 
 	t.Run("does not clobber the main action", func(t *testing.T) {

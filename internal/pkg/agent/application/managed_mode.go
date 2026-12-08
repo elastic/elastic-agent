@@ -468,44 +468,47 @@ func (m *managedConfigManager) uninstallSignatureValidationKey() []byte {
 }
 
 // captureUninstallContext returns the security context (signature validation key
-// and remote-uninstall flag) that the UNENROLL handler persists so a follow-up
-// remote UNINSTALL can be validated after the empty unenroll policy resets the
-// live values. It goes through the retained-context helpers rather than reading
-// the live values directly, so a repeated UNENROLL (the agent is already awaiting
-// uninstall) preserves the originally captured key and flag instead of
-// overwriting them with the now-empty live key, which would let an unsigned
-// UNINSTALL pass verification.
+// and advertised uninstallable capability) that the UNENROLL handler persists so
+// a follow-up remote UNINSTALL can be validated and the keep-open decision made
+// after the empty unenroll policy resets the live values. It goes through the
+// retained-context helpers rather than reading the live values directly, so a
+// repeated UNENROLL (the agent is already awaiting uninstall) preserves the
+// originally captured key and eligibility instead of overwriting them with the
+// now-reset live values, which would let an unsigned UNINSTALL pass verification.
 func (m *managedConfigManager) captureUninstallContext() ([]byte, bool) {
-	return m.uninstallSignatureValidationKey(), m.remoteUninstallEnabled()
+	return m.uninstallSignatureValidationKey(), m.eligibleForRemoteUninstall()
 }
 
 // remoteUninstallEnabled reports whether the remote-uninstall capability is
-// enabled. While the agent is awaiting the uninstall, the empty unenroll policy
-// has reset the live feature flags, so the flag captured at unenroll time and
-// persisted in the state store is used instead; otherwise the live flag is used.
-//
-// An unenrolled agent with no captured context was not unenrolled through the
-// remote-uninstall flow (for example it was unenrolled by a version that did not
-// capture the context, so Fleet invalidated its credentials), so it is reported
-// as disabled rather than falling back to the live flag.
+// enabled. While the agent is awaiting the uninstall it returns the uninstallable
+// capability advertised at unenroll time (captured in the uninstall context),
+// because the empty unenroll policy has reset the live flag and preconditions can
+// change before a later start; otherwise it returns the live flag. An unenrolled
+// agent with no captured context was not unenrolled through the remote-uninstall
+// flow, so it is reported as disabled.
 func (m *managedConfigManager) remoteUninstallEnabled() bool {
 	if m.wasUnenrolled() {
-		_, remoteUninstall, ok := m.stateStore.UninstallContext()
-		return ok && remoteUninstall
+		_, eligible, ok := m.stateStore.UninstallContext()
+		return ok && eligible
 	}
 	return features.RemoteUninstall()
 }
 
 // eligibleForRemoteUninstall reports whether the agent is awaiting a follow-up
 // remote UNINSTALL after an UNENROLL, i.e. it advertised the uninstallable
-// capability: the remote-uninstall flag is on (the value captured at unenroll
-// time while awaiting, see remoteUninstallEnabled) and the agent meets the
-// execution preconditions (see info.RemoteUninstallEligible). When it is not
-// eligible, Fleet performed a legacy unenroll that invalidates the agent's
-// credentials, so the agent keeps no Fleet gateway open for an UNINSTALL that is
-// not coming.
+// capability. While awaiting it returns the value captured at unenroll time, so
+// the decision matches what the agent advertised to Fleet (which chose the
+// pending-uninstall over the legacy unenroll) even if a precondition such as
+// running under the service supervisor changes before a later start; otherwise it
+// computes the live value. When not eligible, Fleet performed a legacy unenroll
+// that invalidates the agent's credentials, so no Fleet gateway is kept open for
+// an UNINSTALL that is not coming.
 func (m *managedConfigManager) eligibleForRemoteUninstall() bool {
-	return m.remoteUninstallEnabled() && info.RemoteUninstallEligible(m.agentInfo)
+	if m.wasUnenrolled() {
+		_, eligible, ok := m.stateStore.UninstallContext()
+		return ok && eligible
+	}
+	return features.RemoteUninstall() && info.RemoteUninstallEligible(m.agentInfo)
 }
 
 func (m *managedConfigManager) initFleetServer(ctx context.Context) error {

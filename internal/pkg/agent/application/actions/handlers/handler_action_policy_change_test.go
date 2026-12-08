@@ -1885,8 +1885,8 @@ func (m *mockStateStore) SaveAction(a fleetapi.Action) error {
 	return args.Error(0)
 }
 
-func (m *mockStateStore) SetUninstallContext(signatureValidationKey []byte, remoteUninstall bool) {
-	m.Called(signatureValidationKey, remoteUninstall)
+func (m *mockStateStore) SetUninstallContext(signatureValidationKey []byte, eligible bool) {
+	m.Called(signatureValidationKey, eligible)
 }
 
 func newStateStoreMock() *mockStateStore {

@@ -27,7 +27,6 @@ import (
 	"github.com/elastic/elastic-agent/pkg/component"
 	"github.com/elastic/elastic-agent/pkg/core/logger"
 	"github.com/elastic/elastic-agent/pkg/core/logger/loggertest"
-	"github.com/elastic/elastic-agent/pkg/features"
 	"github.com/elastic/elastic-agent/pkg/fleetapi"
 	"github.com/elastic/elastic-agent/pkg/upgrade/details"
 
@@ -339,7 +338,7 @@ func TestManagedConfigManager_uninstallContextHelpers(t *testing.T) {
 
 	// While the agent is awaiting a remote uninstall, both helpers must use the
 	// values captured at unenroll time rather than the live ones, because the empty
-	// unenroll policy has reset the live protection key and feature flags.
+	// unenroll policy has reset the live protection key and eligibility.
 	t.Run("uses the retained context while awaiting uninstall", func(t *testing.T) {
 		ss := newTestStateStore(t)
 		ss.SetAction(&fleetapi.ActionUnenroll{ActionID: "u1", ActionType: fleetapi.ActionTypeUnenroll})
@@ -351,7 +350,7 @@ func TestManagedConfigManager_uninstallContextHelpers(t *testing.T) {
 		assert.Equal(t, []byte("captured-key"), m.uninstallSignatureValidationKey(),
 			"must verify with the signing key captured at unenroll time")
 		assert.False(t, m.remoteUninstallEnabled(),
-			"must gate on the remote-uninstall flag captured at unenroll time")
+			"must gate on the eligibility captured at unenroll time")
 	})
 }
 
@@ -360,20 +359,24 @@ func TestManagedConfigManager_captureUninstallContext(t *testing.T) {
 
 	t.Run("first unenroll captures the live context", func(t *testing.T) {
 		// Not yet awaiting uninstall: the helpers return the live values, which the
-		// handler then persists before the empty policy resets them.
-		ss := newTestStateStore(t)
-		m := &managedConfigManager{log: log, coord: &coordinator.Coordinator{}, stateStore: ss}
+		// handler then persists before the empty policy resets them. Unit tests do
+		// not run installed/supervised, so the live eligibility is false.
+		agentInfo := info.NewMockAgent(t)
+		agentInfo.EXPECT().Unprivileged().Return(false).Maybe()
 
-		key, remoteUninstall := m.captureUninstallContext()
+		ss := newTestStateStore(t)
+		m := &managedConfigManager{log: log, coord: &coordinator.Coordinator{}, agentInfo: agentInfo, stateStore: ss}
+
+		key, eligible := m.captureUninstallContext()
 		assert.Nil(t, key, "a fresh agent has no live signing key in this fixture")
-		assert.Equal(t, features.RemoteUninstall(), remoteUninstall,
-			"the live remote-uninstall flag is captured on the first unenroll")
+		assert.False(t, eligible,
+			"the live eligibility is captured on the first unenroll (not installed/supervised in tests)")
 	})
 
 	t.Run("redelivered unenroll preserves the retained context", func(t *testing.T) {
 		// Already awaiting uninstall (the empty policy reset the live key to empty).
-		// A replayed UNENROLL must capture the originally retained key and flag, not
-		// overwrite them with the now-empty live values, otherwise an unsigned
+		// A replayed UNENROLL must capture the originally retained key and eligibility,
+		// not overwrite them with the now-reset live values, otherwise an unsigned
 		// UNINSTALL would later pass verification.
 		ss := newTestStateStore(t)
 		ss.SetAction(&fleetapi.ActionUnenroll{ActionID: "u1", ActionType: fleetapi.ActionTypeUnenroll})
@@ -382,20 +385,20 @@ func TestManagedConfigManager_captureUninstallContext(t *testing.T) {
 
 		m := &managedConfigManager{log: log, coord: &coordinator.Coordinator{}, stateStore: ss}
 
-		key, remoteUninstall := m.captureUninstallContext()
+		key, eligible := m.captureUninstallContext()
 		assert.Equal(t, []byte("captured-key"), key,
 			"a redelivered UNENROLL must preserve the originally captured signing key")
-		assert.True(t, remoteUninstall,
-			"a redelivered UNENROLL must preserve the originally captured remote-uninstall flag")
+		assert.True(t, eligible,
+			"a redelivered UNENROLL must preserve the originally captured eligibility")
 	})
 }
 
 func TestManagedConfigManager_eligibleForRemoteUninstall(t *testing.T) {
 	log, _ := loggertest.New("managed")
 
-	t.Run("disabled flag while awaiting is not eligible", func(t *testing.T) {
-		// The remote-uninstall flag captured at unenroll time is false, so the agent
-		// is not awaiting a remote uninstall regardless of its other preconditions.
+	t.Run("ineligible while awaiting is not eligible", func(t *testing.T) {
+		// The eligibility captured at unenroll time is false, so the agent is not
+		// awaiting a remote uninstall.
 		ss := newTestStateStore(t)
 		ss.SetAction(&fleetapi.ActionUnenroll{ActionID: "u1", ActionType: fleetapi.ActionTypeUnenroll})
 		ss.SetUninstallContext(nil, false)
@@ -404,7 +407,7 @@ func TestManagedConfigManager_eligibleForRemoteUninstall(t *testing.T) {
 		m := &managedConfigManager{log: log, stateStore: ss}
 
 		assert.False(t, m.eligibleForRemoteUninstall(),
-			"an agent unenrolled with the remote-uninstall flag off must not be eligible")
+			"an agent that advertised uninstallable=false must not be eligible")
 	})
 
 	t.Run("awaiting without a captured context is not eligible", func(t *testing.T) {
