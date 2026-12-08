@@ -43,7 +43,7 @@ func TestLimitsLog(t *testing.T) {
 
 	rollbackSrc := ttl.NewMockSource(t)
 
-	_, _, _, err := New(
+	coord, _, _, err := New(
 		ctx,
 		log,
 		log,
@@ -61,6 +61,7 @@ func TestLimitsLog(t *testing.T) {
 		rollbackSrc,
 	)
 	require.NoError(t, err)
+	require.NotNil(t, coord.State().CPULimit)
 
 	old := limits.LimitsConfig{
 		GoMaxProcs: 0,
