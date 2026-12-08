@@ -2,11 +2,12 @@
 // or more contributor license agreements. Licensed under the Elastic License 2.0;
 // you may not use this file except in compliance with the Elastic License 2.0.
 
-// Package cpulimit models the state of the CPU cap shared by the Agent and its components.
+// Package cpulimit enforces one CPU cap for the Agent and its components. It also reports the cap state.
 package cpulimit
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/elastic/elastic-agent/pkg/limits"
 )
@@ -15,8 +16,8 @@ import (
 type State string
 
 const (
-	// StateDisabled means no cap is requested and the controller has nothing to remove: no cap was requested in this
-	// process, or the removal has ended.
+	// StateDisabled means no cap is requested and no quota removal is needed: no pass for a cap has seen or written a
+	// quota in this process, or a removal has succeeded.
 	StateDisabled State = "disabled"
 	// StatePending means one of these is waiting or in progress: a first check, a change of the quota, or the first
 	// try to remove the quota after the cap is turned off. A failed removal shows StateDegraded while it is retried.
@@ -27,7 +28,7 @@ const (
 	// StateUnsupported means a cap is requested but this host cannot enforce it by design.
 	StateUnsupported State = "unsupported"
 	// StateDegraded means an unexpected failure is not fixed yet. This includes a failed removal of the quota after the
-	// cap is turned off.
+	// cap is turned off, even when the removal reports an unsupported host.
 	StateDegraded State = "degraded"
 )
 
@@ -81,16 +82,21 @@ func (q Quota) mismatchErr(target float64) error {
 	}
 }
 
+// validCPUs reports whether CPUs is valid. A set quota needs a finite number above 0.
+func (q Quota) validCPUs() bool {
+	return q.Kind != QuotaSet || (q.CPUs > 0 && !math.IsInf(q.CPUs, 1))
+}
+
 // Snapshot is one consistent view of the CPU cap.
 type Snapshot struct {
 	State State
 	// Configured is the accepted CPU setting.
 	Configured limits.CPULimit
-	// TargetQuota is the quota the cap asks for, after the floor. It uses the CPU count that the last finished pass
+	// TargetQuota is the quota the cap asks for, after the floor. It uses the CPU count that the last recorded pass
 	// read. It is none when no cap is requested. It is unknown when the CPU count was never read, because then it
-	// cannot be computed.
+	// cannot be computed. The active quota can differ from the target by less than half a percent.
 	TargetQuota Quota
-	// ActiveQuota is the quota on the Agent's own service, as the last finished pass read it. It is unknown before the
+	// ActiveQuota is the quota set on the Agent, as the last recorded pass read it. It is unknown before the
 	// first check, after a pass that did not read it (a failed check or a removal), and when the State is
 	// StateDisabled.
 	ActiveQuota Quota
