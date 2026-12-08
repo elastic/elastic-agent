@@ -200,6 +200,8 @@ type ActionPolicyReassign struct {
 	ActionID   string                   `json:"id" yaml:"id"`
 	ActionType string                   `json:"type" yaml:"type"`
 	Data       ActionPolicyReassignData `json:"data,omitempty"`
+
+	Err error `json:"-" yaml:"-"`
 }
 
 type ActionPolicyReassignData struct {
@@ -226,7 +228,12 @@ func (a *ActionPolicyReassign) ID() string {
 }
 
 func (a *ActionPolicyReassign) AckEvent(agentID string, ts time.Time) api.AckRequest_Events_Item {
-	return newAckEvent(a.ActionID, a.ActionType, agentID, ts)
+	event := newGenericEvent(a.ActionID, a.ActionType, agentID, ts)
+	if a.Err != nil {
+		errStr := a.Err.Error()
+		event.Error = &errStr
+	}
+	return toGenericAckEvent(event)
 }
 
 // ActionPolicyChange is a request to apply a new
@@ -671,6 +678,8 @@ type ActionSettings struct {
 	ActionID   string             `json:"id" yaml:"id"`
 	ActionType string             `json:"type" yaml:"type"`
 	Data       ActionSettingsData `json:"data,omitempty"`
+
+	Err error `json:"-" yaml:"-"`
 }
 
 type ActionSettingsData struct {
@@ -762,7 +771,12 @@ type ActionMigrateData struct {
 }
 
 func (a *ActionSettings) AckEvent(agentID string, ts time.Time) api.AckRequest_Events_Item {
-	return newAckEvent(a.ActionID, a.ActionType, agentID, ts)
+	event := newGenericEvent(a.ActionID, a.ActionType, agentID, ts)
+	if a.Err != nil {
+		errStr := a.Err.Error()
+		event.Error = &errStr
+	}
+	return toGenericAckEvent(event)
 }
 
 // ActionCancel is a request to cancel an action.

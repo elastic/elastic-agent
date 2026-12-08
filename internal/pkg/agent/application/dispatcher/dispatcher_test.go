@@ -84,19 +84,25 @@ func TestGateUninstallActions(t *testing.T) {
 		// finish an unenroll interrupted by a crash (Fleet keeps resending it until
 		// it is acked; re-running is idempotent).
 		unenroll := &fleetapi.ActionUnenroll{ActionID: "ue1", ActionType: fleetapi.ActionTypeUnenroll}
-		// POLICY_CHANGE is rejected while awaiting uninstall: a bare policy change
-		// is not a reliable re-enroll signal and must not silently take the agent
-		// out of the awaiting-uninstall state.
+		// POLICY_CHANGE, SETTINGS and POLICY_REASSIGN are rejected while awaiting
+		// uninstall and must record the error so Fleet does not treat them as
+		// successfully applied.
 		policy := &fleetapi.ActionPolicyChange{ActionID: "p1", ActionType: fleetapi.ActionTypePolicyChange}
+		settings := &fleetapi.ActionSettings{ActionID: "s1", ActionType: fleetapi.ActionTypeSettings}
+		reassign := &fleetapi.ActionPolicyReassign{ActionID: "pr1", ActionType: fleetapi.ActionTypePolicyReassign}
 		acker := &recordingAcker{}
 
-		kept := d.gateUninstallActions(ctx, []fleetapi.Action{upgrade, uninstall, cancel, diag, unenroll, policy}, acker)
+		kept := d.gateUninstallActions(ctx, []fleetapi.Action{upgrade, uninstall, cancel, diag, unenroll, policy, settings, reassign}, acker)
 
 		assert.Equal(t, []string{"u1", "c1", "d1", "ue1"}, ids(kept), "allowed actions pass through")
-		assert.Equal(t, []string{"up1", "p1"}, ids(acker.acked), "the disallowed actions are rejected and acked")
+		assert.Equal(t, []string{"up1", "p1", "s1", "pr1"}, ids(acker.acked), "the disallowed actions are rejected and acked")
 		assert.ErrorIs(t, upgrade.Err, errActionWhileAwaitingUninstall)
 		assert.ErrorIs(t, policy.Err, errActionWhileAwaitingUninstall,
 			"a rejected POLICY_CHANGE must record the error so Fleet does not treat it as applied")
+		assert.ErrorIs(t, settings.Err, errActionWhileAwaitingUninstall,
+			"a rejected SETTINGS must record the error so Fleet does not treat it as applied")
+		assert.ErrorIs(t, reassign.Err, errActionWhileAwaitingUninstall,
+			"a rejected POLICY_REASSIGN must record the error so Fleet does not treat it as applied")
 		assert.Equal(t, 1, acker.committed)
 	})
 

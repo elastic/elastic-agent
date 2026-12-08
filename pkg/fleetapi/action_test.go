@@ -34,6 +34,25 @@ func TestActionPolicyChangeAckEvent(t *testing.T) {
 	})
 }
 
+func TestActionErrorAckEvents(t *testing.T) {
+	ts := time.Now().UTC()
+
+	// Action types that can be rejected by the uninstall gate must report the
+	// rejection in their ack, otherwise Fleet treats them as successfully applied.
+	cases := map[string]Action{
+		"SETTINGS":        &ActionSettings{ActionID: "s1", ActionType: ActionTypeSettings, Err: errors.New("rejected")},
+		"POLICY_REASSIGN": &ActionPolicyReassign{ActionID: "pr1", ActionType: ActionTypePolicyReassign, Err: errors.New("rejected")},
+	}
+	for name, a := range cases {
+		t.Run(name, func(t *testing.T) {
+			event, err := a.AckEvent("agent-1", ts).AsGenericEvent()
+			require.NoError(t, err)
+			require.NotNil(t, event.Error, "a rejected action must carry the error")
+			assert.Equal(t, "rejected", *event.Error)
+		})
+	}
+}
+
 func TestActionSerialization(t *testing.T) {
 	a := ActionApp{
 		ActionID:   "1231232",
