@@ -10,8 +10,8 @@ env:
 
   # The following images are defined here and their values will be updated by updatecli
   # Please do not change them manually.
-  IMAGE_UBUNTU_2404_X86_64: "platform-ingest-elastic-agent-ubuntu-2404-1794704524"
-  IMAGE_UBUNTU_2404_ARM_64: "platform-ingest-elastic-agent-ubuntu-2404-aarch64-1794704524"
+  IMAGE_UBUNTU_2404_X86_64: "platform-ingest-elastic-agent-ubuntu-2404-1796086887"
+  IMAGE_UBUNTU_2404_ARM_64: "platform-ingest-elastic-agent-ubuntu-2404-aarch64-1796086887"
 
 # This section is used to define the plugins that will be used in the pipeline.
 # See https://buildkite.com/docs/pipelines/integrations/plugins/using#using-yaml-anchors-with-plugins
@@ -280,6 +280,10 @@ steps:
 
   - label: ":wastebasket: Delete build artifacts"
     key: "delete_build_artifacts"
+    # Same condition as dra-publish: when dra-publish is skipped (IAR staging), Buildkite treats the
+    # dependency as satisfied and this step would delete artifacts while packaging and the IAR publish
+    # step still need them. IAR also downloads them back from this build afterwards.
+    if: build.env("BUILDKITE_TRIGGERED_FROM_BUILD_PIPELINE_SLUG") == null || build.env("BUILDKITE_TRIGGERED_FROM_BUILD_PIPELINE_SLUG") != "independent-agent-release-staging"
     depends_on: dra-publish
     command: "true"
     plugins:
