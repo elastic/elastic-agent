@@ -1,0 +1,144 @@
+name: poc-macos-timing
+
+# Measurement-only workflow: compares macOS runner sizes and the race detector
+# for the root module unit tests. Not meant to be merged.
+# Tracked in https://github.com/elastic/observability-robots/issues/5553
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/poc-macos-timing.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  timing:
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-15 is also the name of the org larger runner (intel-12-core);
+        # the "Hardware" step shows which runner actually picked the job up.
+        runner: [macos-15, macos-15-intel]
+        race: ['true', 'false']
+    name: timing (${{ matrix.runner }}, race=${{ matrix.race }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    env:
+      RACE: ${{ matrix.race }}
+      RUNNER_LABEL: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v7
+        id: go
+        with:
+          go-version-file: .go-version
+          cache: false
+
+      - name: Hardware
+        run: |
+          {
+            echo "### ${RUNNER_LABEL} race=${RACE}"
+            echo '```'
+            echo "arch: $(uname -m)  runner: ${RUNNER_NAME}  image: ${ImageOS:-n/a}"
+            echo "ncpu: $(sysctl -n hw.ncpu)  mem: $(( $(sysctl -n hw.memsize) / 1073741824 )) GiB"
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Install make
+        run: brew install make
+
+      - name: Install mage
+        run: make mage
+
+      - name: Start CPU sampler
+        run: |
+          nohup bash -c 'while true; do top -l 2 -n 0 -s 5 | grep "CPU usage" | tail -1 | sed "s/^/$(date +%s) /"; done' > cpu.log 2>&1 &
+          echo $! > sampler.pid
+
+      - name: Download modules
+        run: |
+          start=$(date +%s)
+          go mod download
+          (cd internal/edot && go mod download)
+          echo "MOD_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+
+      - name: Compile test binaries
+        run: |
+          flag=""
+          if [ "$RACE" = "true" ]; then flag="-race"; fi
+          start=$(date +%s)
+          go test $flag -run '^$' -debug-actiongraph="$PWD/actiongraph.json" ./...
+          echo "COMPILE_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+
+      - name: mage test:unit
+        run: |
+          start=$(date +%s)
+          RACE_DETECTOR="$RACE" mage test:unit
+          echo "TEST_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+
+      - name: Summarize
+        if: always()
+        run: |
+          kill "$(cat sampler.pid)" 2>/dev/null || true
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, os, re
+          from datetime import datetime
+
+          def ts(s):
+              return datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+          print(f"#### Phases ({os.environ['RUNNER_LABEL']}, race={os.environ['RACE']})")
+          print("| phase | seconds |\n|---|---|")
+          for k in ("MOD", "COMPILE", "TEST"):
+              print(f"| {k.lower()} | {os.environ.get(k + '_SECONDS', 'n/a')} |")
+
+          idle = []
+          try:
+              for line in open("cpu.log"):
+                  m = re.search(r"([\d.]+)% idle", line)
+                  if m:
+                      idle.append(float(m.group(1)))
+          except FileNotFoundError:
+              pass
+          if idle:
+              busy = [100 - i for i in idle]
+              print(f"\nCPU busy: avg {sum(busy)/len(busy):.0f}%, max {max(busy):.0f}% over {len(busy)} samples")
+
+          try:
+              acts = json.load(open("actiongraph.json"))
+          except (FileNotFoundError, ValueError):
+              acts = []
+          rows = []
+          for a in acts:
+              if a.get("TimeStart") and a.get("TimeDone"):
+                  d = (ts(a["TimeDone"]) - ts(a["TimeStart"])).total_seconds()
+                  rows.append((d, a.get("Mode", ""), a.get("Package", "")))
+          if rows:
+              wall = float(os.environ.get("COMPILE_SECONDS", 0)) or 1
+              total = sum(r[0] for r in rows)
+              print(f"\nAction graph: {len(rows)} actions, {total:.0f}s summed, effective parallelism {total/wall:.1f}")
+              by_mode = {}
+              for d, m, _ in rows:
+                  by_mode[m] = by_mode.get(m, 0) + d
+              print("\n| mode | summed seconds |\n|---|---|")
+              for m, d in sorted(by_mode.items(), key=lambda x: -x[1]):
+                  print(f"| {m} | {d:.0f} |")
+              print("\n| slowest actions | seconds |\n|---|---|")
+              for d, m, p in sorted(rows, reverse=True)[:15]:
+                  print(f"| {m} {p} | {d:.1f} |")
+          PY
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: timing-${{ matrix.runner }}-race-${{ matrix.race }}
+          path: |
+            cpu.log
+            actiongraph.json
+          if-no-files-found: ignore
