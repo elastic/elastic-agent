@@ -34,6 +34,17 @@ function Checkout-Merge {
         git merge --abort
         exit $mergeResult
     }
+
+    # The merge moves the beats gitlink to the merged commit, but leaves the
+    # submodule working tree at the PR's commit. Check it out at the merged
+    # commit so the build uses the beats it would be merged with.
+    if (Test-Path beats/.git) {
+        git submodule update --init --recursive -- beats
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "Updating the beats submodule failed: $LASTEXITCODE"
+            exit $LASTEXITCODE
+        }
+    }
 }
 
 $pullRequest = $env:BUILDKITE_PULL_REQUEST
