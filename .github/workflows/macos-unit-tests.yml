@@ -5,15 +5,13 @@ on:
   pull_request:
   push:
     branches:
-      - main
       - '8.19'
-      - 9.*
+      - '9.[0-9]+'
 
 permissions:
   contents: read
 
-## Concurrency only allowed in the main branch.
-## So old builds running for old commits within the same Pull Request are cancelled
+# Cancel superseded runs on release branches and other non-main refs.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
@@ -37,8 +35,24 @@ jobs:
           fetch-depth: 0
 
       - uses: actions/setup-go@v7
+        id: go
         with:
           go-version-file: .go-version
+          cache: false
+
+      - name: Cache Go build outputs on release branches
+        if: github.event_name == 'push'
+        uses: actions/cache@v5
+        with: &go-build-cache
+          path: ${{ steps.go.outputs.GOCACHE }}
+          # macOS lint restores the root module cache using the test:unit key.
+          key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ matrix.mage_target }}-${{ hashFiles('go.sum', 'internal/edot/go.sum') }}
+          restore-keys: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ matrix.mage_target }}-
+
+      - name: Restore Go build cache on pull requests
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@v5
+        with: *go-build-cache
 
       - name: Install make
         run: |

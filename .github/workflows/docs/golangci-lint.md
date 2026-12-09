@@ -1,6 +1,6 @@
 # Run golangci-lint
 
-Runs golangci-lint across three operating systems and two build-tag sets for Go changes.
+Runs golangci-lint across three operating systems for Go changes.
 
 ## At a glance
 
@@ -12,29 +12,31 @@ Runs golangci-lint across three operating systems and two build-tag sets for Go 
 
 ## Purpose
 
-The workflow lints changed Go-related code and establishes a base cache on branch pushes to speed up pull-request runs. The two tag sets cover the default build and selected custom build constraints.
+The workflow lints changed Go-related code.
 
 ## When it runs
 
-Pushes to `main`, `8.19`, or `9.*` and pull requests run only when Go files, module files, lint configuration/version, or this workflow changes. The matrix combines Ubuntu, macOS, and Windows with `default` and `define` build-tag sets.
+Pushes to `main`, `8.19`, and numbered `9.x` release branches and pull requests run when Go files, module files, lint configuration/version, or this workflow changes. Ubuntu, macOS, and Windows run on all matching events.
 
 ## Execution flow
 
 | Job or step | Runs when | Depends on | What it does |
 | --- | --- | --- | --- |
-| `golangci` | Each OS/tag-set matrix entry | None | Checks out submodules, installs Go, and runs the pinned golangci-lint action with whole-file linting and a 60-minute timeout (90 minutes on macOS). |
+| `golangci` | Each OS matrix entry | None | Checks out the repository, installs Go, and runs the pinned golangci-lint action with whole-file linting and a 60-minute timeout (90 minutes on macOS). |
 
 ## Inputs, outputs, and access
 
 | Item | Details |
 | --- | --- |
-| Inputs | Go toolchain from `.go-version`; linter version from `.golangci-lint-version`; matrix build tags. |
+| Inputs | Go toolchain from `.go-version`; linter version from `.golangci-lint-version`. |
 | Permissions | `contents: read`, `pull-requests: read`. |
 | Outputs | Lint annotations; the action is configured to show only new issues on pull requests. |
 
 ## Operational notes
 
-The workflow notes that a third `local` build-tag variant is intentionally not included in the matrix.
+Push jobs on `main` and numbered release branches can save the golangci-lint cache after lint succeeds. Only pull-request jobs restore the golangci-lint cache, using entries from their base branch or the default branch.
+
+On macOS, lint also attempts to restore `GOCACHE` from a previous root-module unit-test run for the same architecture and Go version. Unit tests publish the Go build cache independently of the linter cache. Linux and Windows unit tests run in Buildkite, so these GitHub Actions lint jobs have no corresponding Go build cache producer.
 
 ## Sources
 

@@ -37,11 +37,13 @@ type CustomPGP struct {
 type UpgradeOpts struct {
 	sourceURI *string
 
-	unprivileged     *bool
-	skipVerify       bool
-	skipDefaultPgp   bool
-	customPgp        *CustomPGP
-	customWatcherCfg string
+	unprivileged   *bool
+	skipVerify     bool
+	skipDefaultPgp bool
+	customPgp      *CustomPGP
+
+	// CustomWatcherCfg is the watcher configuration used during upgrade.
+	CustomWatcherCfg string
 
 	// Used to disable upgrade details checks for versions that don't support them, like 7.17.x.
 	// See also WithDisableUpgradeWatcherUpgradeDetailsCheck.
@@ -139,7 +141,7 @@ func WithPostWatcherSuccessHook(hook func(context.Context, *atesting.Fixture) er
 // WithCustomWatcherConfig sets a custom watcher configuration to use.
 func WithCustomWatcherConfig(cfg string) UpgradeOpt {
 	return func(opts *UpgradeOpts) {
-		opts.customWatcherCfg = cfg
+		opts.CustomWatcherCfg = cfg
 	}
 }
 
@@ -196,8 +198,8 @@ func PerformUpgrade(
 	}
 
 	// start fixture gets the agent configured to use a faster watcher
-	if upgradeOpts.customWatcherCfg != "" {
-		err = startFixture.Configure(ctx, []byte(upgradeOpts.customWatcherCfg))
+	if upgradeOpts.CustomWatcherCfg != "" {
+		err = startFixture.Configure(ctx, []byte(upgradeOpts.CustomWatcherCfg))
 	} else {
 		err = ConfigureFastWatcher(ctx, startFixture)
 	}

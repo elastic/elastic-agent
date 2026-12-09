@@ -1,9 +1,9 @@
 {
-  "version": "8.19.26-SNAPSHOT",
-  "build_id": "8.19.26-f3ddc7f7",
-  "manifest_url": "https://snapshots.elastic.co/8.19.26-f3ddc7f7/manifest-8.19.26-SNAPSHOT.json",
-  "summary_url": "https://snapshots.elastic.co/8.19.26-f3ddc7f7/summary-8.19.26-SNAPSHOT.html",
-  "core_version": "8.19.26",
-  "stack_version": "8.19.26-SNAPSHOT",
-  "stack_build_id": "8.19.26-f3ddc7f7-SNAPSHOT"
+  "version": "8.19.27-SNAPSHOT",
+  "build_id": "8.19.27-7e32928a",
+  "manifest_url": "https://snapshots.elastic.co/8.19.27-7e32928a/manifest-8.19.27-SNAPSHOT.json",
+  "summary_url": "https://snapshots.elastic.co/8.19.27-7e32928a/summary-8.19.27-SNAPSHOT.html",
+  "core_version": "8.19.27",
+  "stack_version": "8.19.27-SNAPSHOT",
+  "stack_build_id": "8.19.27-7e32928a-SNAPSHOT"
 }
