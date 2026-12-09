@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	goruntime "runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -842,17 +843,18 @@ func TestCheckinClearsMissedCheckins(t *testing.T) {
 }
 
 // If the server stops serving unexpectedly, it starts again in the next
-// check-in period.
+// check-in period, without leaving goroutines behind.
 func TestServerRestartsAfterServingFails(t *testing.T) {
 	log, _ := loggertest.New("unitserver")
 	address := testAddress(t)
 	s, err := New(log, address, &info.AgentInfo{}, 1024, WithCheckinPeriod(50*time.Millisecond))
 	require.NoError(t, err)
+	const failures = 3
 	var listeners atomic.Int32
 	s.createListener = func(log *logger.Logger, address string) (net.Listener, error) {
 		listener, err := ipc.CreateListener(log, address)
-		if listeners.Add(1) == 1 && err == nil {
-			// the first listener fails as soon as the server accepts connections
+		if listeners.Add(1) <= failures && err == nil {
+			// the first listeners fail as soon as the server accepts connections
 			return failingListener{listener}, nil
 		}
 		return listener, err
@@ -862,7 +864,7 @@ func TestServerRestartsAfterServingFails(t *testing.T) {
 	require.Eventually(t, func() bool {
 		s.mx.Lock()
 		defer s.mx.Unlock()
-		return listeners.Load() >= 2 && s.serving
+		return listeners.Load() > failures && s.serving
 	}, 10*time.Second, 10*time.Millisecond, "the server should start serving again")
 	require.Eventually(t, func() bool {
 		conn, err := v2client.Dialer(t.Context(), address)
@@ -871,6 +873,32 @@ func TestServerRestartsAfterServingFails(t *testing.T) {
 		}
 		return conn.Close() == nil
 	}, 10*time.Second, 10*time.Millisecond, "the server should accept connections again")
+
+	// Only the goroutines of the server that is serving are left: the one
+	// serving, and the one stopping it when ctx is done.
+	assert.Eventually(t, func() bool {
+		return serveGoroutines() == 2
+	}, 10*time.Second, 10*time.Millisecond, "the goroutines of servers that stopped should end, %d are left", serveGoroutines())
+}
+
+// serveGoroutines returns how many goroutines started by serve are running.
+func serveGoroutines() int {
+	buf := make([]byte, 1<<20)
+	for {
+		n := goruntime.Stack(buf, true)
+		if n < len(buf) {
+			buf = buf[:n]
+			break
+		}
+		buf = make([]byte, 2*len(buf))
+	}
+	count := 0
+	for _, stack := range strings.Split(string(buf), "\n\n") {
+		if strings.Contains(stack, "unitserver.(*Server).serve.func") {
+			count++
+		}
+	}
+	return count
 }
 
 // failingListener is a listener that fails to accept connections.

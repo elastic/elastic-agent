@@ -249,11 +249,16 @@ func (s *Server) serve(ctx context.Context) error {
 		return err
 	}
 
+	// The server stops when ctx is done. If it stops serving on its own, its
+	// context is cancelled too, so the goroutine stopping it doesn't stay
+	// behind when the server is started again.
+	serveCtx, stopServing := context.WithCancel(ctx)
 	go func() {
-		<-ctx.Done()
+		<-serveCtx.Done()
 		server.Stop()
 	}()
 	go func() {
+		defer stopServing()
 		err := server.Serve(listener)
 		ipc.CleanupListener(s.logger, s.address)
 		if err != nil && !errors.Is(err, grpc.ErrServerStopped) && ctx.Err() == nil {
