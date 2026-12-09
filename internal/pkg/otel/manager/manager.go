@@ -437,9 +437,8 @@ func (m *OTelManager) registerWithUnitServer(ctx context.Context, components []c
 	}
 	components = controlProtocolComponents(components)
 	if !m.unitServerStarted && len(components) > 0 {
-		if err := m.unitServer.Start(ctx); err != nil {
-			m.managerLogger.Errorf("failed to start the unit server, will retry: %v", err)
-		}
+		// If the server can't start listening, it logs that and keeps trying.
+		m.unitServer.Start(ctx)
 		m.unitServerStarted = true
 	}
 	// The components are registered even if the server isn't running, as the
