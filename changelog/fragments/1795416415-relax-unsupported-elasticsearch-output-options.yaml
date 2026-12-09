@@ -9,16 +9,20 @@
 # - security: impacts on the security of a product or a user’s deployment.
 # - upgrade: important information for someone upgrading from a prior version
 # - other: does not fit into any of the other categories
-kind: bug-fix
+kind: enhancement
 
 # REQUIRED for all kinds
 # Change summary; a 80ish characters long description of the change.
-summary: Use Fleet Server proxy settings when downloading fallback PGP key from Fleet Server
+summary: Accept more Elasticsearch output settings when running Beats as OTel receivers.
 
 # REQUIRED for breaking-change, deprecation, known-issue
 # Long description; in case the summary is not enough to describe the change
 # this field accommodate a description without length limits.
-# description:
+description: |
+  The Elasticsearch output no longer prevents components from running as OTel receivers when it sets
+  indices, allow_older_versions, non_indexable_policy or a negative max_retries. A negative max_retries
+  retries until the events are published, as it does for Beats. allow_older_versions and
+  non_indexable_policy are deprecated and log a warning.
 
 # REQUIRED for breaking-change, deprecation, known-issue
 # impact:
