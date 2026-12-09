@@ -15,18 +15,20 @@ function Checkout-Merge {
     }
 
     git fetch -v origin $targetBranch
-    git checkout FETCH_HEAD
-    Write-Host "Current branch: $(git rev-parse --abbrev-ref HEAD)"
 
-    # Create a temporary branch to merge the PR with the target branch
-    git checkout -b $mergeBranch
+    # Merge the target branch into the PR commit rather than the other way
+    # around. The tree is the same, but Windows can't replace this script
+    # while it runs, so checking out the target branch first fails whenever
+    # the PR changes this file. This way it's only rewritten if the target
+    # branch changed it too.
+    git checkout -b $mergeBranch $prCommit
     Write-Host "New branch created: $(git rev-parse --abbrev-ref HEAD)"
 
     # Set author identity so it can be used for git merge
     git config user.name "github-merged-pr-post-checkout"
     git config user.email "auto-merge@buildkite"
 
-    git merge --no-edit $prCommit
+    git merge --no-edit FETCH_HEAD
 
     if ($LASTEXITCODE -ne 0) {
         $mergeResult = $LASTEXITCODE
