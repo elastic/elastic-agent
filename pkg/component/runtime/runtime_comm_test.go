@@ -24,11 +24,12 @@ import (
 )
 
 type agentInfoMock struct {
-	agentID      string
-	snapshot     bool
-	version      string
-	unprivileged bool
-	isStandalone bool
+	agentID            string
+	snapshot           bool
+	version            string
+	unprivileged       bool
+	isStandalone       bool
+	runningFleetServer bool
 }
 
 func (a agentInfoMock) AgentID() string {
@@ -48,6 +49,10 @@ func (a agentInfoMock) Unprivileged() bool {
 
 func (a agentInfoMock) IsStandalone() bool {
 	return a.isStandalone
+}
+
+func (a agentInfoMock) RunningFleetServer() bool {
+	return a.runningFleetServer
 }
 
 func (a agentInfoMock) Headers() map[string]string         { panic("implement me") }

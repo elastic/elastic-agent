@@ -740,6 +740,43 @@ func newStateStore(t *testing.T, log *logger.Logger) *store.StateStore {
 	return stateStore
 }
 
+func TestEffectiveUninstallable(t *testing.T) {
+	log, _ := loggertest.New("effective_uninstallable")
+
+	t.Run("unchanged when not awaiting uninstall", func(t *testing.T) {
+		st := newStateStore(t, log)
+		st.SetAction(&fleetapi.ActionPolicyChange{ActionID: "p1", ActionType: fleetapi.ActionTypePolicyChange})
+		st.SetUninstallContext(nil, false) // stale context, must be ignored while not awaiting
+		assert.True(t, effectiveUninstallable(true, st))
+		assert.False(t, effectiveUninstallable(false, st))
+	})
+
+	t.Run("unchanged when awaiting uninstall but no context stored", func(t *testing.T) {
+		st := newStateStore(t, log)
+		st.SetAction(&fleetapi.ActionUnenroll{ActionID: "u1", ActionType: fleetapi.ActionTypeUnenroll})
+		assert.True(t, effectiveUninstallable(true, st))
+	})
+
+	t.Run("forced false while awaiting uninstall when the retained eligibility is false", func(t *testing.T) {
+		st := newStateStore(t, log)
+		st.SetAction(&fleetapi.ActionUnenroll{ActionID: "u1", ActionType: fleetapi.ActionTypeUnenroll})
+		st.SetUninstallContext(nil, false)
+		assert.False(t, effectiveUninstallable(true, st),
+			"an agent that did not advertise uninstallable must keep advertising uninstallable=false after unenroll")
+	})
+
+	t.Run("retained eligibility wins over the live value while awaiting uninstall", func(t *testing.T) {
+		st := newStateStore(t, log)
+		st.SetAction(&fleetapi.ActionUnenroll{ActionID: "u1", ActionType: fleetapi.ActionTypeUnenroll})
+		st.SetUninstallContext(nil, true)
+		// The value advertised at unenroll time is honored regardless of the live
+		// recomputed value, so a precondition that changed after unenroll does not
+		// flip Fleet's pending-uninstall decision.
+		assert.True(t, effectiveUninstallable(true, st))
+		assert.True(t, effectiveUninstallable(false, st))
+	})
+}
+
 func TestAgentStateToString(t *testing.T) {
 	testcases := []struct {
 		agentState         agentclient.State

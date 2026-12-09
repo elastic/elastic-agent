@@ -795,6 +795,78 @@ func TestStateStorePendingAckAction(t *testing.T) {
 	})
 }
 
+func TestStateStoreUninstallContext(t *testing.T) {
+	log, _ := loggertest.New("state_store_uninstall_context")
+
+	newStore := func(t *testing.T, path string) *StateStore {
+		s, err := storage.NewDiskStore(path)
+		require.NoError(t, err, "failed creating DiskStore")
+		store, err := NewStateStore(log, s)
+		require.NoError(t, err)
+		return store
+	}
+
+	t.Run("is absent by default", func(t *testing.T) {
+		store := newStore(t, filepath.Join(t.TempDir(), "state.json"))
+		_, _, ok := store.UninstallContext()
+		assert.False(t, ok, "no uninstall context should be stored by default")
+	})
+
+	t.Run("round-trips the signing key and eligibility", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "state.json")
+		store := newStore(t, path)
+
+		key := []byte("signing-key")
+		store.SetUninstallContext(key, false)
+		require.NoError(t, store.Save())
+
+		reloaded := newStore(t, path)
+		gotKey, gotEligible, ok := reloaded.UninstallContext()
+		require.True(t, ok, "the uninstall context must be preserved across reloads")
+		assert.Equal(t, key, gotKey)
+		assert.False(t, gotEligible)
+	})
+
+	t.Run("round-trips an empty key (unsigned actions)", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "state.json")
+		store := newStore(t, path)
+
+		store.SetUninstallContext(nil, true)
+		require.NoError(t, store.Save())
+
+		reloaded := newStore(t, path)
+		gotKey, gotEligible, ok := reloaded.UninstallContext()
+		require.True(t, ok, "an uninstall context with no key must still be preserved")
+		assert.Empty(t, gotKey)
+		assert.True(t, gotEligible)
+	})
+
+	t.Run("does not clobber the main action", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "state.json")
+		store := newStore(t, path)
+
+		unenroll := &fleetapi.ActionUnenroll{ActionID: "u1", ActionType: fleetapi.ActionTypeUnenroll}
+		store.SetAction(unenroll)
+		store.SetUninstallContext([]byte("k"), true)
+		require.NoError(t, store.Save())
+
+		reloaded := newStore(t, path)
+		assert.Equal(t, unenroll, reloaded.Action(), "the main action must be preserved alongside the uninstall context")
+		_, _, ok := reloaded.UninstallContext()
+		assert.True(t, ok)
+	})
+
+	t.Run("loads a store written without the uninstall-context field", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "state.json")
+		require.NoError(t, os.WriteFile(path, []byte(`{"version":"1","ack_token":"tok"}`), 0o600))
+
+		store := newStore(t, path)
+		_, _, ok := store.UninstallContext()
+		assert.False(t, ok)
+		assert.Equal(t, "tok", store.AckToken())
+	})
+}
+
 // hasEmptyFields will check if action has any empty fields. It returns a string
 // slice with any empty field, the field value is the zero value for its type.
 // If the json tag of the field is "-", the field is ignored.
