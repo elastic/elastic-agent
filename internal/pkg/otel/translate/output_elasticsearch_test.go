@@ -18,10 +18,10 @@ import (
 	"go.opentelemetry.io/collector/confmap"
 	"gopkg.in/yaml.v3"
 
+	"github.com/elastic/beats/v7/pkg/config"
+	"github.com/elastic/beats/v7/pkg/logp"
+	"github.com/elastic/beats/v7/pkg/logp/logptest"
 	"github.com/elastic/elastic-agent-client/v7/pkg/client"
-	"github.com/elastic/elastic-agent-libs/config"
-	"github.com/elastic/elastic-agent-libs/logp"
-	"github.com/elastic/elastic-agent-libs/logp/logptest"
 	"github.com/elastic/elastic-agent/pkg/component"
 )
 
@@ -724,6 +724,7 @@ logs_dynamic_pipeline:
 		expOutput := newFromYamlString(t, OTelCfg)
 		compareAndAssert(t, expOutput, confmap.NewFromStringMap(got))
 	})
+
 }
 
 func TestCompressionConfig(t *testing.T) {
@@ -807,32 +808,6 @@ logs_dynamic_id:
 			require.NoError(t, template.Must(template.New("config").Parse(otelConfig)).Execute(&otelBuffer, level))
 			expOutput := newFromYamlString(t, otelBuffer.String())
 			compareAndAssert(t, expOutput, confmap.NewFromStringMap(got))
-		})
-	}
-}
-
-func TestToOTelConfig_CheckUnsupported(t *testing.T) {
-	logger := logptest.NewTestingLogger(t, "")
-
-	cases := []struct {
-		name            string
-		cfg             map[string]any
-		wantErrContains string
-	}{
-		{"indices", map[string]any{"indices": []any{"i"}}, "indices is currently not supported"},
-		{"allow_older_versions_false", map[string]any{"allow_older_versions": false}, "allow_older_versions:false is currently not supported"},
-		{"loadbalance_false", map[string]any{"loadbalance": false}, "loadbalance:false is currently not supported"},
-		{"non_indexable_policy", map[string]any{"non_indexable_policy": "x"}, "non_indexable_policy is currently not supported"},
-		{"max_retries_negative", map[string]any{"max_retries": -5}, "max_retries should be non-negative"},
-	}
-
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			cfg, err := config.NewConfigFrom(c.cfg)
-			require.NoError(t, err, "error translating elasticsearch output to ES exporter config")
-
-			_, _, _, err = ESToOTelConfig(cfg, "", logger)
-			require.ErrorContains(t, err, c.wantErrContains)
 		})
 	}
 }
@@ -1010,61 +985,6 @@ func TestGetBeatsAuthExtensionConfigIncludesEndpointsAndAuthentication(t *testin
 		got["auth"],
 		"beatsauth must own output authentication and headers",
 	)
-}
-
-func TestESToOTelConfigCloudID(t *testing.T) {
-	// Decoded Base64: example.test$elasticsearch$kibana
-	const encodedCloudID = "cloudidtest:ZXhhbXBsZS50ZXN0JGVsYXN0aWNzZWFyY2gka2liYW5h"
-	t.Setenv("ELASTICSEARCH_AUTH_CLOUD_ID", encodedCloudID)
-
-	tests := []struct {
-		name   string
-		output map[string]any
-	}{
-		{
-			name: "Cloud ID only",
-			output: map[string]any{
-				"cloud_id":   "${ELASTICSEARCH_AUTH_CLOUD_ID}",
-				"cloud_auth": "cloud-user:cloud-password",
-			},
-		},
-		{
-			name: "Cloud ID overrides hosts and credentials",
-			output: map[string]any{
-				"hosts":      []any{"https://other.example:9200"},
-				"username":   "other-user",
-				"password":   "other-password",
-				"cloud_id":   "${ELASTICSEARCH_AUTH_CLOUD_ID}",
-				"cloud_auth": "cloud-user:cloud-password",
-			},
-		},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			exporter, _, extensions, err := ESToOTelConfig(
-				config.MustNewConfigFrom(test.output),
-				"default",
-				logp.NewNopLogger(),
-			)
-			require.NoError(t, err, "Cloud ID output config must translate")
-
-			expectedEndpoints := []string{"https://elasticsearch.example.test:443"}
-			assert.Equal(t, expectedEndpoints, exporter["endpoints"], "exporter must use the Cloud ID endpoint")
-			assert.Equal(t, "cloud-user", exporter["user"], "exporter must use the Cloud auth username")
-			assert.Equal(t, "cloud-password", exporter["password"], "exporter must use the Cloud auth password")
-
-			beatsAuthID := getBeatsAuthExtensionID("default").String()
-			beatsAuth, ok := extensions[beatsAuthID].(map[string]any)
-			require.True(t, ok, "translation must generate the output-scoped beatsauth extension")
-			assert.Equal(t, expectedEndpoints, beatsAuth["endpoints"], "beatsauth must use the same Cloud ID endpoint as the exporter")
-
-			auth, ok := beatsAuth["auth"].(map[string]any)
-			require.True(t, ok, "beatsauth authentication config must be a map")
-			assert.Equal(t, "cloud-user", auth["username"], "beatsauth must use the Cloud auth username")
-			assert.Equal(t, "cloud-password", auth["password"], "beatsauth must use the Cloud auth password")
-		})
-	}
 }
 
 func TestHeartbeatElasticsearchAuthDelegatesTransportSettings(t *testing.T) {

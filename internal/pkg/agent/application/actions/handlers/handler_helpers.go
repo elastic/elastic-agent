@@ -10,8 +10,8 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/elastic/beats/v7/pkg/logp"
 	"github.com/elastic/elastic-agent-client/v7/pkg/client"
-	"github.com/elastic/elastic-agent-libs/logp"
 
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/coordinator"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/errors"
@@ -45,13 +45,9 @@ type unitWithComponent struct {
 	component component.Component
 }
 
-func stopComponents(ctx context.Context, ch chan coordinator.ConfigChange, a fleetapi.Action, acker acker.Acker, backupCallback func()) {
+func stopComponents(ctx context.Context, ch chan coordinator.ConfigChange, a fleetapi.Action, acker acker.Acker) {
 	unenrollPolicy := newPolicyChange(ctx, nil, config.New(), a, acker, true, false)
 	ch <- unenrollPolicy
-
-	if backupCallback != nil {
-		backupCallback()
-	}
 
 	unenrollCtx, cancel := context.WithTimeout(ctx, unenrollTimeout)
 	defer cancel()

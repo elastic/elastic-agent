@@ -17,7 +17,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 
-	"github.com/elastic/elastic-agent-libs/logp"
+	"github.com/elastic/beats/v7/pkg/logp"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/filelock"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/install"
@@ -263,7 +263,7 @@ func installCmd(streams *cli.IOStreams, cmd *cobra.Command) error {
 				return err
 			}
 		} else {
-			err := install.Uninstall(cmd.Context(), cfgFile, topPath, "", log, progBar, false)
+			err := install.Uninstall(cmd.Context(), cfgFile, topPath, "", log, progBar, false, "")
 			if err != nil {
 				progBar.Describe("Uninstall from binary failed")
 				return err
@@ -289,7 +289,7 @@ func installCmd(streams *cli.IOStreams, cmd *cobra.Command) error {
 		defer func() {
 			if err != nil {
 				progBar.Describe("Uninstalling")
-				innerErr := install.Uninstall(cmd.Context(), cfgFile, topPath, "", log, progBar, false)
+				innerErr := install.Uninstall(cmd.Context(), cfgFile, topPath, "", log, progBar, false, "")
 				if innerErr != nil {
 					progBar.Describe("Failed to Uninstall")
 				} else {

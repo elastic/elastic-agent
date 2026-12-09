@@ -13,7 +13,7 @@ import (
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/status"
 
-	"github.com/elastic/elastic-agent-libs/logp"
+	"github.com/elastic/beats/v7/pkg/logp"
 
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/upgrade/ttl"
 	agentclient "github.com/elastic/elastic-agent/pkg/control/v2/client"
@@ -25,6 +25,7 @@ import (
 	"github.com/elastic/elastic-agent/internal/pkg/agent/errors"
 	"github.com/elastic/elastic-agent/internal/pkg/fleetapi/acker"
 	"github.com/elastic/elastic-agent/internal/pkg/fleetapi/client"
+	"github.com/elastic/elastic-agent/internal/pkg/hostinfo"
 	"github.com/elastic/elastic-agent/internal/pkg/otel/translate"
 	"github.com/elastic/elastic-agent/pkg/backoff"
 	"github.com/elastic/elastic-agent/pkg/component/runtime"
@@ -79,6 +80,11 @@ type stateStore interface {
 	SetAckToken(ackToken string)
 	Save() error
 	Action() fleetapi.Action
+	// UninstallContext returns the security context captured when the agent was
+	// unenrolled as the first step of a remote uninstall (the signature validation
+	// key and the uninstallable capability advertised at that time), or ok false
+	// when none was stored.
+	UninstallContext() (signatureValidationKey []byte, eligible bool, ok bool)
 }
 
 type FleetGateway struct {
@@ -96,6 +102,8 @@ type FleetGateway struct {
 	actionCh           chan []fleetapi.Action
 	rollbackSource     ttl.ReadOnlySource
 	compression        string
+	// hostInfo provides the host information sent on check-in.
+	hostInfo hostinfo.Source
 }
 
 // New creates a new fleet gateway
@@ -108,6 +116,7 @@ func New(
 	stateFetcher StateFetcher,
 	cfg *configuration.FleetCheckin,
 	source ttl.ReadOnlySource,
+	hostInfo hostinfo.Source,
 ) (*FleetGateway, error) {
 	scheduler := scheduler.NewPeriodicJitter(defaultGatewaySettings.Duration, defaultGatewaySettings.Jitter)
 	st := defaultGatewaySettings
@@ -122,6 +131,7 @@ func New(
 		stateStore,
 		stateFetcher,
 		source,
+		hostInfo,
 	)
 	if err != nil {
 		return nil, err
@@ -140,6 +150,7 @@ func newFleetGatewayWithScheduler(
 	stateStore stateStore,
 	stateFetcher StateFetcher,
 	source ttl.ReadOnlySource,
+	hostInfo hostinfo.Source,
 ) (*FleetGateway, error) {
 	return &FleetGateway{
 		log:            log,
@@ -153,6 +164,7 @@ func newFleetGatewayWithScheduler(
 		errCh:          make(chan error),
 		actionCh:       make(chan []fleetapi.Action, 1),
 		rollbackSource: source,
+		hostInfo:       hostInfo,
 	}, nil
 }
 
@@ -387,8 +399,32 @@ func convertToCheckinComponents(logger *logp.Logger, components []runtime.Compon
 	return checkinComponents
 }
 
+// effectiveUninstallable adjusts the advertised uninstallable capability to the
+// value the agent will actually honor while it is awaiting a remote uninstall.
+//
+// While the agent is awaiting the uninstall (it was unenrolled as the first step),
+// the empty unenroll policy has reset the live feature flag and the preconditions
+// may differ from a later start, but the agent honors the capability it advertised
+// at unenroll time (captured in the uninstall context). info.Metadata recomputes
+// the advertised value live, so it is replaced with the retained value here. This
+// keeps the advertised capability consistent with what the agent will actually
+// honor, so Fleet's choice between the pending-uninstall and legacy-unenroll flows
+// stays correct even if the UNENROLL acknowledgement is delayed or retried. Outside
+// the awaiting-uninstall state the advertised value is returned unchanged.
+func effectiveUninstallable(advertised bool, st stateStore) bool {
+	action := st.Action()
+	if action == nil || action.Type() != fleetapi.ActionTypeUnenroll {
+		return advertised
+	}
+	_, eligible, ok := st.UninstallContext()
+	if !ok {
+		return advertised
+	}
+	return eligible
+}
+
 func (f *FleetGateway) execute(ctx context.Context) (*fleetapi.CheckinResponse, time.Duration, error) {
-	ecsMeta, err := info.Metadata(ctx, f.log)
+	ecsMeta, err := info.Metadata(ctx, f.hostInfo)
 	if err != nil {
 		f.log.Error(errors.New("failed to load metadata", err))
 		return nil, 0, err
@@ -409,6 +445,11 @@ func (f *FleetGateway) execute(ctx context.Context) (*fleetapi.CheckinResponse, 
 	f.log.Debugf("correcting agent loglevel from %s to %s using coordinator state", ecsMeta.Elastic.Agent.LogLevel, state.LogLevel.String())
 	// Fix loglevel with the current log level used by coordinator
 	ecsMeta.Elastic.Agent.LogLevel = state.LogLevel.String()
+
+	// Correct the advertised uninstallable capability to the value the agent will
+	// actually honor while it is awaiting a remote uninstall (see
+	// effectiveUninstallable).
+	ecsMeta.Elastic.Agent.Uninstallable = effectiveUninstallable(ecsMeta.Elastic.Agent.Uninstallable, f.stateStore)
 
 	var (
 		agentPolicyID     string

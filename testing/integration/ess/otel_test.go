@@ -40,9 +40,9 @@ import (
 
 	"github.com/testcontainers/testcontainers-go"
 
-	"github.com/elastic/elastic-agent-libs/mapstr"
-	"github.com/elastic/elastic-agent-libs/testing/estools"
-	"github.com/elastic/elastic-agent-libs/transport/tlscommontest"
+	"github.com/elastic/beats/v7/pkg/mapstr"
+	"github.com/elastic/beats/v7/pkg/testing/estools"
+	"github.com/elastic/beats/v7/pkg/transport/tlscommontest"
 	"github.com/elastic/elastic-agent/pkg/control/v2/client"
 	"github.com/elastic/elastic-agent/pkg/control/v2/cproto"
 	aTesting "github.com/elastic/elastic-agent/pkg/testing"
@@ -3004,6 +3004,186 @@ agent.grpc:
 	cancel()
 }
 
+// TestOtelElasticsearchStorageWithElasticsearchAuth verifies that the
+// elasticsearch_storage extension persists the cel input state through the
+// elasticsearchauth extension rather than the output's beatsauth extension.
+// The output points at mock-es and only elasticsearchauth points at the real
+// Elasticsearch, so the state can only reach it through elasticsearchauth.
+func TestOtelElasticsearchStorageWithElasticsearchAuth(t *testing.T) {
+	info := define.Require(t, define.Requirements{
+		Group: integration.Default,
+		Local: true,
+		OS: []define.OS{
+			// {Type: define.Windows}, we don't support otel on Windows yet
+			{Type: define.Linux},
+			{Type: define.Darwin},
+		},
+		Stack: &define.Stack{},
+	})
+
+	esEndpoint, err := integration.GetESHost()
+	require.NoError(t, err, "error getting elasticsearch endpoint")
+	esApiKey := createESApiKey(t, info.ESClient)
+	decodedApiKey, err := getDecodedApiKey(esApiKey)
+	require.NoError(t, err)
+
+	// Unique stream ID: it names the agentless-state-<id> index, so concurrent
+	// runs against the same stack do not observe each other's state.
+	inputID := "cel-esauth-" + strings.ReplaceAll(uuid.Must(uuid.NewV4()).String(), "-", "")
+	stateIndex := "agentless-state-" + inputID
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(t.Context()), 30*time.Second)
+		defer cancel()
+
+		res, err := info.ESClient.Indices.Delete(
+			[]string{stateIndex},
+			info.ESClient.Indices.Delete.WithContext(ctx),
+			info.ESClient.Indices.Delete.WithIgnoreUnavailable(true),
+		)
+		if err != nil {
+			t.Logf("failed to delete state index %s: %v", stateIndex, err)
+			return
+		}
+		defer res.Body.Close()
+		if res.IsError() {
+			t.Logf("failed to delete state index %s: %s", stateIndex, res.String())
+		}
+	})
+
+	fixture, err := define.NewFixtureFromLocalBuild(t, define.Version())
+	require.NoError(t, err)
+
+	// The storage extension takes its endpoints from its authenticator, so if it used
+	// the output's beatsauth the state would be sent to mock-es instead.
+	mockESURL := integration.StartMockES(t, 0, 0, 0, 0).String()
+
+	type configOptions struct {
+		ESEndpoint       string
+		OutputEndpoint   string
+		ESApiKey         string
+		ESAuthEncodedKey string
+		InputID          string
+	}
+
+	// The agent generates the elasticsearch_storage extension for the cel input and has to
+	// point it at the elasticsearchauth extension of the policy instead of the output's beatsauth.
+	configTemplate := `
+agent.internal.runtime.filebeat.cel: otel
+agent.monitoring.enabled: false
+agent.grpc.port: 0
+inputs:
+  - type: cel
+    id: cel-esauth
+    use_output: default
+    streams:
+      - id: {{.InputID}}
+        data_stream:
+          dataset: cel_esauth
+        interval: 1s
+        resource.url: http://unused.invalid
+        state:
+          cursor:
+            sequence: 0
+        program: |
+          {
+            "events": [{
+              "message": "cel-state-test",
+              "sequence": state.cursor.sequence
+            }],
+            "cursor": {
+              "sequence": int(state.cursor.sequence) + 1
+            }
+          }
+outputs:
+  default:
+    type: elasticsearch
+    hosts: [{{.OutputEndpoint}}]
+    api_key: "{{.ESApiKey}}"
+    preset: latency
+extensions:
+  elasticsearchauth/state:
+    endpoints:
+      - {{.ESEndpoint}}
+    api_key: {{.ESAuthEncodedKey}}
+`
+	var configBuffer bytes.Buffer
+
+	ctx, cancel := testcontext.WithDeadline(t, t.Context(), time.Now().Add(5*time.Minute))
+	defer cancel()
+	require.NoError(t, fixture.Prepare(ctx))
+
+	require.NoError(t,
+		template.Must(template.New("config").Parse(configTemplate)).Execute(&configBuffer,
+			configOptions{
+				ESEndpoint:       esEndpoint,
+				OutputEndpoint:   mockESURL,
+				ESApiKey:         decodedApiKey,
+				ESAuthEncodedKey: esApiKey.Encoded,
+				InputID:          inputID,
+			}))
+
+	require.NoError(t, fixture.Configure(ctx, configBuffer.Bytes()))
+
+	cmd, err := fixture.PrepareAgentCommand(ctx, nil)
+	require.NoError(t, err, "cannot prepare Elastic-Agent command")
+
+	// The state store is only enabled for the listed input types.
+	cmd.Env = append(os.Environ(), "AGENTLESS_ELASTICSEARCH_STATE_STORE_INPUT_TYPES=cel")
+
+	output := &strings.Builder{}
+	cmd.Stderr = output
+	cmd.Stdout = output
+
+	require.NoError(t, cmd.Start())
+	t.Cleanup(func() {
+		cancel()
+		_ = cmd.Wait()
+		if t.Failed() {
+			t.Log("Elastic-Agent output:")
+			t.Log(output.String())
+		}
+	})
+
+	require.Eventually(t, func() bool {
+		if err := fixture.IsHealthy(ctx); err != nil {
+			t.Logf("waiting for agent healthy: %s", err.Error())
+			return false
+		}
+		return true
+	}, 1*time.Minute, 1*time.Second, "agent did not become healthy")
+
+	// Only elasticsearchauth/state points at this Elasticsearch, so finding the
+	// incremented cursor here proves the storage extension authenticated through it.
+	require.EventuallyWithT(t,
+		func(ct *assert.CollectT) {
+			findCtx, findCancel := context.WithTimeout(ctx, 10*time.Second)
+			defer findCancel()
+
+			docs, err := estools.GetAllLogsForIndexWithContext(findCtx, info.ESClient, stateIndex)
+			require.NoError(ct, err, "searching %s", stateIndex)
+			require.Equal(ct, 1, docs.Hits.Total.Value, "expected single state document in %s", stateIndex)
+
+			v, ok := docs.Hits.Hits[0].Source["v"].(map[string]any)
+			require.True(ct, ok, "expected state document 'v' object in %s", stateIndex)
+
+			cursor, ok := v["cursor"].(map[string]any)
+			require.True(ct, ok, "expected state document 'v.cursor' object in %s", stateIndex)
+
+			seq, ok := cursor["sequence"].(float64)
+			require.True(ct, ok, "expected numeric 'v.cursor.sequence' in %s", stateIndex)
+
+			require.GreaterOrEqual(
+				ct,
+				seq,
+				float64(1),
+				"expected incremented cursor sequence in %s", stateIndex,
+			)
+		},
+		1*time.Minute, 1*time.Second, "expected incremented cursor state in %s", stateIndex)
+
+	cancel()
+}
+
 // httpJSONCursorMockServer is a test HTTP server for the httpjson input that
 // tracks the "since" cursor parameter across requests and restarts.
 type httpJSONCursorMockServer struct {
@@ -3121,6 +3301,9 @@ func TestSystemMetricsWithKafkaOutput(t *testing.T) {
 	)
 	tokenServer := newOAuth2TokenMockServer(t, oauthClientID, oauthClientSecret)
 
+	bearerTokenFile := filepath.Join(t.TempDir(), "kafka-token")
+	require.NoError(t, os.WriteFile(bearerTokenFile, []byte(unsecuredJWT("beats", time.Hour)), 0o600))
+
 	_, currentFile, _, ok := runtime.Caller(0)
 	require.True(t, ok, "failed to get current file path")
 	kafkaPath := filepath.Join(filepath.Dir(currentFile), "..", "..", "..", "beats", "testing", "environments", "docker", "kafka")
@@ -3150,11 +3333,13 @@ services:
 		runtimeExperimental string
 		namespace           string
 		saslMechanism       string
+		authType            string
 	}{
 		{name: "agent", runtimeExperimental: "process", namespace: "process", saslMechanism: "SCRAM-SHA-256"},
 		{name: "otel", runtimeExperimental: "otel", namespace: "otel", saslMechanism: "SCRAM-SHA-256"},
-		// Beats process runtime cannot fetch OAuth2 tokens yet, so OAUTHBEARER is otel-only.
-		{name: "otel-oauth2", runtimeExperimental: "otel", namespace: "otel-oauth2", saslMechanism: "OAUTHBEARER"},
+		// Beats process runtime does not support OAUTHBEARER yet, so these are otel-only.
+		{name: "otel-oauth2", runtimeExperimental: "otel", namespace: "otel-oauth2", saslMechanism: "OAUTHBEARER", authType: "oauth2client"},
+		{name: "otel-bearertokenauth", runtimeExperimental: "otel", namespace: "otel-bearertokenauth", saslMechanism: "OAUTHBEARER", authType: "bearertoken"},
 	}
 
 	for _, tt := range tableTests {
@@ -3164,9 +3349,11 @@ services:
 			Broker              string
 			CaCert              string
 			SaslMechanism       string
+			AuthType            string
 			TokenURL            string
 			ClientID            string
 			ClientSecret        string
+			TokenFile           string
 		}
 
 		fixture, err := define.NewFixtureFromLocalBuild(t, define.Version())
@@ -3205,10 +3392,15 @@ outputs:
 {{- if eq .SaslMechanism "OAUTHBEARER"}}
     sasl.mechanism: OAUTHBEARER
     auth:
+{{- if eq .AuthType "bearertoken"}}
+      bearertoken:
+        filename: "{{.TokenFile}}"
+{{- else}}
       oauth2client:
         client_id: {{.ClientID}}
         client_secret: {{.ClientSecret}}
         token_url: "{{.TokenURL}}"
+{{- end}}
 {{- else}}
     username: beats
     password: KafkaTest
@@ -3233,9 +3425,11 @@ agent.monitoring:
 					Broker:              "localhost:9093",
 					CaCert:              filepath.Join(kafkaPath, "certs", "ca-cert"),
 					SaslMechanism:       tt.saslMechanism,
+					AuthType:            tt.authType,
 					TokenURL:            tokenServer.URL,
 					ClientID:            oauthClientID,
 					ClientSecret:        oauthClientSecret,
+					TokenFile:           bearerTokenFile,
 				}))
 
 		ctx, cancel := testcontext.WithDeadline(t, t.Context(), time.Now().Add(5*time.Minute))
@@ -3300,7 +3494,7 @@ agent.monitoring:
 			}, 2*time.Minute, 5*time.Second,
 			"Expected at least 1 document")
 
-		if tt.saslMechanism == "OAUTHBEARER" {
+		if tt.authType == "oauth2client" {
 			require.Greater(t, tokenServer.RequestCount(), int64(0), "oauth2client should have fetched a token from the mock token endpoint")
 		}
 

@@ -17,13 +17,13 @@ import (
 
 	"github.com/go-viper/mapstructure/v2"
 
-	"github.com/elastic/elastic-agent-libs/logp"
+	"github.com/elastic/beats/v7/pkg/logp"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
-	"github.com/elastic/elastic-agent-libs/mapstr"
+	"github.com/elastic/beats/v7/pkg/mapstr"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/info"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
 	"github.com/elastic/elastic-agent/internal/pkg/config"
@@ -975,9 +975,9 @@ func TestMonitoringConfigOtelOutputSupport(t *testing.T) {
 		{
 			name: "elasticsearch with unsupported config - should NOT have prometheus monitoring",
 			outputConfig: map[string]any{
-				"type":    "elasticsearch",
-				"hosts":   []string{"localhost:9200"},
-				"indices": []any{},
+				"type":        "elasticsearch",
+				"hosts":       []string{"localhost:9200"},
+				"loadbalance": false,
 			},
 			expectPrometheusMonitoring: false,
 			monitoringRuntimeManager:   monitoringcfg.ProcessRuntimeManager,

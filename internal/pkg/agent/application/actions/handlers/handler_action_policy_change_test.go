@@ -26,10 +26,10 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
-	"github.com/elastic/elastic-agent-libs/logp"
-	"github.com/elastic/elastic-agent-libs/testing/certutil"
-	"github.com/elastic/elastic-agent-libs/transport/httpcommon"
-	"github.com/elastic/elastic-agent-libs/transport/tlscommon"
+	"github.com/elastic/beats/v7/pkg/logp"
+	"github.com/elastic/beats/v7/pkg/testing/certutil"
+	"github.com/elastic/beats/v7/pkg/transport/httpcommon"
+	"github.com/elastic/beats/v7/pkg/transport/tlscommon"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/actions"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/coordinator"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/info"
@@ -1883,6 +1883,10 @@ func (m *mockStateStore) Action() fleetapi.Action {
 func (m *mockStateStore) SaveAction(a fleetapi.Action) error {
 	args := m.Called(a)
 	return args.Error(0)
+}
+
+func (m *mockStateStore) SetUninstallContext(signatureValidationKey []byte, eligible bool) {
+	m.Called(signatureValidationKey, eligible)
 }
 
 func newStateStoreMock() *mockStateStore {
