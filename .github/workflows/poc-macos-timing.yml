@@ -13,18 +13,23 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   timing:
     strategy:
       fail-fast: false
       matrix:
-        # macos-15 is also the name of the org larger runner (intel-12-core);
-        # the "Hardware" step shows which runner actually picked the job up.
-        runner: [macos-15, macos-15-intel]
+        # macos-15 (intel-12-core) and macos-arm-15 (m2-5-core) are org larger
+        # runners; macos-15 shares its name with GitHub's standard arm64 label,
+        # so the "Hardware" step shows which runner actually picked the job up.
+        runner: [macos-15, macos-arm-15, macos-15-intel]
         race: ['true', 'false']
     name: timing (${{ matrix.runner }}, race=${{ matrix.race }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    timeout-minutes: 60
     env:
       RACE: ${{ matrix.race }}
       RUNNER_LABEL: ${{ matrix.runner }}
@@ -50,11 +55,10 @@ jobs:
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Install make
-        run: brew install make
-
       - name: Install mage
-        run: make mage
+        run: |
+          make mage
+          mage -l
 
       - name: Start CPU sampler
         run: |
@@ -73,14 +77,20 @@ jobs:
           flag=""
           if [ "$RACE" = "true" ]; then flag="-race"; fi
           start=$(date +%s)
-          go test $flag -run '^$' -debug-actiongraph="$PWD/actiongraph.json" ./...
+          rc=0
+          go test $flag -run '^$' -debug-actiongraph="$PWD/actiongraph.json" ./... || rc=$?
           echo "COMPILE_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+          echo "COMPILE_RC=$rc" >> "$GITHUB_ENV"
+          exit $rc
 
       - name: mage test:unit
         run: |
           start=$(date +%s)
-          RACE_DETECTOR="$RACE" mage test:unit
+          rc=0
+          RACE_DETECTOR="$RACE" mage test:unit || rc=$?
           echo "TEST_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+          echo "TEST_RC=$rc" >> "$GITHUB_ENV"
+          exit $rc
 
       - name: Summarize
         if: always()
@@ -90,13 +100,16 @@ jobs:
           import json, os, re
           from datetime import datetime
 
-          def ts(s):
+          def ts(s: str) -> datetime:
+              s = re.sub(r"(\.\d{6})\d+", r"\1", s)
               return datetime.fromisoformat(s.replace("Z", "+00:00"))
 
-          print(f"#### Phases ({os.environ['RUNNER_LABEL']}, race={os.environ['RACE']})")
-          print("| phase | seconds |\n|---|---|")
-          for k in ("MOD", "COMPILE", "TEST"):
-              print(f"| {k.lower()} | {os.environ.get(k + '_SECONDS', 'n/a')} |")
+          arch = os.uname().machine
+          print(f"#### Phases ({os.environ['RUNNER_LABEL']}, {arch}, {os.cpu_count()} cpu, race={os.environ['RACE']})")
+          print("| phase | seconds | exit code |\n|---|---|---|")
+          labels = {"MOD": "module download", "COMPILE": "build+vet+exec (no tests)", "TEST": "mage test:unit (warm cache, incl. helper builds)"}
+          for k, label in labels.items():
+              print(f"| {label} | {os.environ.get(k + '_SECONDS', 'n/a')} | {os.environ.get(k + '_RC', '-')} |")
 
           idle = []
           try:
