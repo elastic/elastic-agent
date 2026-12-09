@@ -229,12 +229,14 @@ func New(logger *logger.Logger, address string, agentInfo info.Agent, maxMessage
 // Start listens on the server's address and serves the control protocol in the
 // background until ctx is done. It returns once the server is listening, so
 // receivers started after it can connect right away. If the server can't start
-// listening, Start returns the error, and the server tries again every check-in
-// period. Its receivers miss check-ins until it succeeds.
-func (s *Server) Start(ctx context.Context) error {
-	err := s.serve(ctx)
+// listening, it logs the error, and tries again every check-in period. Its
+// receivers miss check-ins until it succeeds, which ApplyStatus reports with
+// the error.
+func (s *Server) Start(ctx context.Context) {
+	if err := s.serve(ctx); err != nil {
+		s.logger.Errorf("Failed to start the unit server, will retry: %v", err)
+	}
 	go s.checkReceivers(ctx)
-	return err
 }
 
 // serve starts listening, and serves in the background until ctx is done.

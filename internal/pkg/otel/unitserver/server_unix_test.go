@@ -29,7 +29,7 @@ func TestServerRemovesSocket(t *testing.T) {
 	address := testAddress(t)
 	s, err := New(log, address, &info.AgentInfo{}, 1024)
 	require.NoError(t, err)
-	require.NoError(t, s.Start(ctx))
+	s.Start(ctx)
 	socket := strings.TrimPrefix(address, "unix://")
 	_, err = os.Stat(socket)
 	require.NoError(t, err)

@@ -76,7 +76,7 @@ func TestServer(t *testing.T) {
 	address := testAddress(t)
 	s, err := New(log, address, &info.AgentInfo{}, 100*1024*1024)
 	require.NoError(t, err)
-	require.NoError(t, s.Start(ctx))
+	s.Start(ctx)
 
 	// The server listens as soon as Start returns, so a receiver started after
 	// it never finds the socket missing.
@@ -136,16 +136,22 @@ func TestServer(t *testing.T) {
 	}
 }
 
-// Start returns errors in setting the server up, rather than reporting them
-// later, so the caller knows the server isn't running.
+// If the server can't start listening, Start logs the error, and the server
+// keeps trying in the background.
 func TestServerStartError(t *testing.T) {
-	log, _ := loggertest.New("unitserver")
+	log, logs := loggertest.New("unitserver")
 	s, err := New(log, testAddress(t), &info.AgentInfo{}, 1024)
 	require.NoError(t, err)
 	s.createListener = func(*logger.Logger, string) (net.Listener, error) {
 		return nil, errors.New("can't listen")
 	}
-	assert.Error(t, s.Start(t.Context()))
+	s.Start(t.Context())
+	s.mx.Lock()
+	assert.False(t, s.serving)
+	s.mx.Unlock()
+	failures := logs.FilterMessageSnippet("Failed to start the unit server, will retry").All()
+	require.Len(t, failures, 1, "the failure should be logged")
+	assert.Contains(t, failures[0].Message, "can't listen")
 }
 
 // A component whose receiver doesn't check in is degraded, and fails with all
@@ -170,7 +176,7 @@ func TestApplyStatus(t *testing.T) {
 	// a component the server doesn't serve
 	other := component.Component{ID: "filestream-default"}
 	s.Update([]component.Component{comp})
-	require.Error(t, s.Start(t.Context()))
+	s.Start(t.Context())
 
 	// The collector reports both components as healthy.
 	healthy := func(comp component.Component) runtime.ComponentComponentState {
@@ -474,7 +480,7 @@ func TestServerRejectsOtherCredentials(t *testing.T) {
 	log, _ := loggertest.New("unitserver")
 	s, err := New(log, testAddress(t), &info.AgentInfo{}, 100*1024*1024)
 	require.NoError(t, err)
-	require.NoError(t, s.Start(t.Context()))
+	s.Start(t.Context())
 	compA := controlProtocolComponent("synthetics-a", "@every 1m")
 	compB := controlProtocolComponent("synthetics-b", "@every 1m")
 	s.Update([]component.Component{compA, compB})
@@ -860,7 +866,7 @@ func TestServerRestartsAfterServingFails(t *testing.T) {
 		return listener, err
 	}
 
-	require.NoError(t, s.Start(t.Context()))
+	s.Start(t.Context())
 	require.Eventually(t, func() bool {
 		s.mx.Lock()
 		defer s.mx.Unlock()
@@ -964,7 +970,7 @@ func TestAuthorityCreatedOnFirstUse(t *testing.T) {
 
 	started, err := New(log, testAddress(t), &info.AgentInfo{}, 1024)
 	require.NoError(t, err)
-	require.NoError(t, started.Start(t.Context()))
+	started.Start(t.Context())
 	assert.True(t, hasAuthority(started))
 }
 
