@@ -65,7 +65,7 @@ In this case, the gateway also handles routing of the different types of telemet
 
 ## Deployment in Kubernetes environments
 
-In Kubernetes environments, {{agent}} instances are typically deployed in three distinct roles that work together to provide comprehensive observability:
+In Kubernetes environments, {{agent}} instances typically take three distinct roles (daemon, cluster, and gateway) that work together to provide comprehensive observability:
 
 ### Edge collectors in Kubernetes [agent-mode-in-kubernetes]
 

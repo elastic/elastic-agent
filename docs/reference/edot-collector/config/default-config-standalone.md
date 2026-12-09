@@ -133,7 +133,7 @@ The `elasticinframetrics` processor is deprecated in {{agent}} 9.2 but is retain
 When ingesting OTel data through the [{{motlp}}](opentelemetry://reference/motlp.md), all the enrichment that is required for an optimal experience in the Elastic solutions happens at the endpoint level and is transparent to users.
 
 :::{note}
-The {{motlp}} isn't available for [self-managed](docs-content://deploy-manage/deploy/self-managed.md), [{{ece}}](docs-content://deploy-manage/deploy/cloud-enterprise.md), or [{{eck}}](docs-content://deploy-manage/deploy/cloud-on-k8s.md) deployments. For those deployment types, forward data to {{agent}} deployed as a gateway instead, as described in [Forwarding to a self-managed Gateway](#forwarding-to-a-self-managed-gateway).
+The {{motlp}} isn't available for [self-managed](docs-content://deploy-manage/deploy/self-managed.md), [{{ece}}](docs-content://deploy-manage/deploy/cloud-enterprise.md), or [{{eck}}](docs-content://deploy-manage/deploy/cloud-on-k8s.md) deployments. For those deployment types, forward data to {{agent}} deployed as a gateway instead, as described in [Forwarding to a self-managed gateway](#forwarding-to-a-self-managed-gateway).
 :::
 
 The Collector configuration for all use cases that involve the {{motlp}} is only concerned with local data collection and context enrichment.
@@ -144,7 +144,7 @@ Data from OTel SDKs is piped through the [`OTLP`] receiver directly to the OTLP 
 
 With the {{motlp}}, there is no need to configure any Elastic-specific components, such as the [`elasticinframetrics`] and [`elasticapm`][`elasticapm` processor] processors, the [`elasticapm`][`elasticapm` connector] connector, or the [`elasticsearch`] exporter. Edge setup and configuration can be fully vendor agnostic.
 
-### Forwarding to a self-managed Gateway [forwarding-to-a-self-managed-gateway]
+### Forwarding to a self-managed gateway [forwarding-to-a-self-managed-gateway]
 
 {applies_to}`edot_collector: ga 9.3+`
 

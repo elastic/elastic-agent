@@ -21,7 +21,7 @@ The receiver uses a set of specialized scrapers to gather metrics from different
 
 The `hostmetricsreceiver` is included by default in {{agent}} for both standalone and Kubernetes deployments.
 
-### Standalone deployments
+### Standalone deployments [standalone-agent-mode]
 
 In standalone deployments, the host metrics receiver is part of the default [host metrics collection pipeline](../config/default-config-standalone.md#host-metrics-collection-pipeline). It collects system metrics at 60-second intervals and can be configured to export either:
 
