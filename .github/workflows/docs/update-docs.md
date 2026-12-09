@@ -38,6 +38,8 @@ Runs on a schedule, for published releases, or when manually dispatched. The fir
 
 The generator [`update-components-docs.py`](../../../docs/scripts/update-docs/update-components-docs.py) reads tagged module/component metadata and updates marked documentation sections using local Jinja templates. It also updates component `since` data in `internal/edot/components.yml`.
 
+Generated commits are authored by `github-actions[bot]`. The workflow sets the author explicitly because the PR action otherwise uses the workflow actor, which for scheduled runs is the user who last edited the cron schedule.
+
 ## Sources
 
 - Workflow: [`update-docs.yml`](../update-docs.yml)
