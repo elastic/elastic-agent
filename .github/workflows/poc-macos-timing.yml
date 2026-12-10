@@ -1,7 +1,7 @@
 name: poc-macos-timing
 
 # Measurement-only workflow: compares macOS runner sizes and the race detector
-# for the root module unit tests. Not meant to be merged.
+# for the unit tests of the selected mage target. Not meant to be merged.
 # Tracked in https://github.com/elastic/observability-robots/issues/5553
 
 on:
@@ -26,12 +26,14 @@ jobs:
         # runners; macos-15 shares its name with GitHub's standard arm64 label,
         # so the "Hardware" step shows which runner actually picked the job up.
         runner: [macos-15, macos-arm-15, macos-15-intel]
-        race: ['true', 'false']
-    name: timing (${{ matrix.runner }}, race=${{ matrix.race }})
+        race: ['true']
+        target: ['test:unitEdot']
+    name: timing (${{ matrix.runner }}, ${{ matrix.target }}, race=${{ matrix.race }})
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     env:
       RACE: ${{ matrix.race }}
+      TARGET: ${{ matrix.target }}
       RUNNER_LABEL: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
@@ -48,7 +50,7 @@ jobs:
       - name: Hardware
         run: |
           {
-            echo "### ${RUNNER_LABEL} race=${RACE}"
+            echo "### ${RUNNER_LABEL} ${TARGET} race=${RACE}"
             echo '```'
             echo "arch: $(uname -m)  runner: ${RUNNER_NAME}  image: ${ImageOS:-n/a}"
             echo "ncpu: $(sysctl -n hw.ncpu)  mem: $(( $(sysctl -n hw.memsize) / 1073741824 )) GiB"
@@ -78,16 +80,18 @@ jobs:
           if [ "$RACE" = "true" ]; then flag="-race"; fi
           start=$(date +%s)
           rc=0
-          go test $flag -run '^$' -debug-actiongraph="$PWD/actiongraph.json" ./... || rc=$?
+          dir="."
+          if [ "$TARGET" = "test:unitEdot" ]; then dir="internal/edot"; fi
+          go -C "$dir" test $flag -run '^$' -debug-actiongraph="$PWD/actiongraph.json" ./... || rc=$?
           echo "COMPILE_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
           echo "COMPILE_RC=$rc" >> "$GITHUB_ENV"
           exit $rc
 
-      - name: mage test:unit
+      - name: mage test target
         run: |
           start=$(date +%s)
           rc=0
-          RACE_DETECTOR="$RACE" mage test:unit || rc=$?
+          RACE_DETECTOR="$RACE" mage "$TARGET" || rc=$?
           echo "TEST_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
           echo "TEST_RC=$rc" >> "$GITHUB_ENV"
           exit $rc
@@ -105,9 +109,9 @@ jobs:
               return datetime.fromisoformat(s.replace("Z", "+00:00"))
 
           arch = os.uname().machine
-          print(f"#### Phases ({os.environ['RUNNER_LABEL']}, {arch}, {os.cpu_count()} cpu, race={os.environ['RACE']})")
+          print(f"#### Phases ({os.environ['RUNNER_LABEL']}, {os.environ['TARGET']}, {arch}, {os.cpu_count()} cpu, race={os.environ['RACE']})")
           print("| phase | seconds | exit code |\n|---|---|---|")
-          labels = {"MOD": "module download", "COMPILE": "build+vet+exec (no tests)", "TEST": "mage test:unit (warm cache, incl. helper builds)"}
+          labels = {"MOD": "module download", "COMPILE": "build+vet+exec (no tests)", "TEST": "mage test target (warm cache, incl. helper builds)"}
           for k, label in labels.items():
               print(f"| {label} | {os.environ.get(k + '_SECONDS', 'n/a')} | {os.environ.get(k + '_RC', '-')} |")
 
@@ -150,7 +154,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: timing-${{ matrix.runner }}-race-${{ matrix.race }}
+          name: timing-${{ matrix.runner }}-${{ matrix.target }}-race-${{ matrix.race }}
           path: |
             cpu.log
             actiongraph.json
