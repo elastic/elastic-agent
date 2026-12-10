@@ -2,40 +2,68 @@
 
 > **NOTE**: This component is for **internal use only**. Its behavior and exposed metrics may change without notice, and backward compatibility is not guaranteed.
 
-Standalone beats expose telemetry data via the [stats endpoint](https://www.elastic.co/guide/en/beats/filebeat/current/http-endpoint.html#_stats). When running beats as receivers in the OpenTelemetry collector, this telemetry data is partially available, computed from otel and exporter components and ingested via the `elasticmonitoringreceiver`.
+The `elasticmonitoringreceiver` reads the Collector's own internal telemetry and emits it as pmetric.Metric . It's the first
+step of the pipeline that turns Collector telemetry into ECS format. For the full design, see
+[Collector internal telemetry monitoring](../../../../docs/otel-internal-telemetry-monitoring.md).
+
+On start-up, and then once every `interval`, the receiver calls `internaltelemetry.ReadMetrics`. `internaltelemetry` is a wrapper around collector's default telemetry factory. The elasticmonitoring receiver is thus a manual reader which converts the result from OTel SDK `metricdata` to `pmetric.Metrics` and passes it to the next consumer.
+
+The conversion keeps everything as it is: resource attributes, scope names, versions and attributes, metric names,
+descriptions, units, and gauge and sum data points. It doesn't rename, filter, or aggregate anything. That work is done
+by the [`elasticmonitoringprocessor`](../../processors/elasticmonitoring/README.md).
+
+If no reader is available, for example because the Collector started with internal metrics turned off
+(`service::telemetry::metrics::level: none`), the receiver logs `couldn't collect metrics` at info level and emits
+nothing for that interval.
+
+## Required feature gate
+
+The `telemetry.newPipelineTelemetry` feature gate must be enabled. With it, the Collector adds the
+`otelcol.component.id` and `otelcol.component.kind` scope attributes to each component's metrics. The
+`elasticmonitoringprocessor` uses these attributes to tell exporters and receivers apart. Without them, it can't build
+exporter or input events, even though the receiver still collects and emits the metrics.
+
+The Agent always enables this gate when it starts the Collector. If you run the Collector yourself, pass it on the
+command line:
+
+```bash
+elastic-agent otel --config otel.yml --feature-gates=telemetry.newPipelineTelemetry
+```
+
+## Configuration
+
+| Setting | Default | Description |
+|---|---|---|
+| `interval` | `60s` | How often to collect internal telemetry. The Agent sets it to `agent.monitoring.metrics_period`. |
+
+## Example
+
+The receiver emits metrics, so it belongs in a metrics pipeline. This is the pipeline the Agent generates, simplified:
 
 ```yaml
 receivers:
   elasticmonitoringreceiver:
     interval: 60s
+processors:
+  elasticmonitoringprocessor:
+    exporter_names:
+      elasticsearch/1: elasticsearch-default
+connectors:
+  elasticmonitoringconnector:
+    event_template: {...}
+    input_event_template: {...}
 exporters:
-  elasticsearch/1:
-// ...
+  file:
+    path: ./elastic-agent-metrics.ndjson
+  elasticsearch/monitoring:
+    # ...
 service:
   pipelines:
-    logs:
+    metrics:
       receivers: [elasticmonitoringreceiver]
-      exporters:
-        - elasticsearch/1
+      processors: [elasticmonitoringprocessor]
+      exporters: [file, elasticmonitoringconnector]
+    logs:
+      receivers: [elasticmonitoringconnector]
+      exporters: [elasticsearch/monitoring]
 ```
-
-> In order to fetch exporter metrics, the `telemetry.newPipelineTelemetry` feature gate should be enabled.
-
-Receiver events are generated per exporter and follow the format below:
-
-```json
-{"beat":{"stats":{"libbeat":{"output":{"events":{"batches":10,"acked":4,"dropped":2,"total":6,"active":0,"failed":4},"write":{"bytes":1968}},"pipeline":{"queue":{"max_events":3200,"filled":{"events":0,"pct":0.0}}}}}},"component":{"id":"elasticsearch/1"},"@timestamp":"2026-01-21T12:13:00.546Z"}
-```
-
-Here is a list of metrics currently available when using the `elasticmonitoringreceiver`. Note that their semantics may differ from those in standalone Beats, as they are derived from a set of [internal collector metrics](https://opentelemetry.io/docs/collector/internal-telemetry/) and [internal elasticsearchexporter metrics](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/exporter/elasticsearchexporter/documentation.md#internal-telemetry) to fit the Beat metrics model as closely as possible.
-
-- `beat.stats.libbeat.pipeline.queue.filled.events`: otelcol_exporter_queue_size
-- `beat.stats.libbeat.pipeline.queue.max_events`: otelcol_exporter_queue_capacity
-- `beat.stats.libbeat.pipeline.queue.filled.pct`: derived from queue size / capacity
-- `beat.stats.libbeat.output.events.total`: otelcol.elasticsearch.docs.processed + enqueue_failed_total (the sum of enqueue_failed counters for logs, spans, and metric points)
-- `beat.stats.libbeat.output.events.active`: otelcol.elasticsearch.docs.processed - sent_total - send_failed_total (enqueue failures never reach the bulk indexer and are excluded from docs.processed)
-- `beat.stats.libbeat.output.events.acked`: otelcol_exporter_sent_metric_points + otelcol_exporter_sent_spans + otelcol_exporter_sent_log_records
-- `beat.stats.libbeat.output.events.dropped`: otelcol_exporter_send_failed_log_records + otelcol_exporter_send_failed_spans + otelcol_exporter_send_failed_metric_points + otelcol_exporter_enqueue_failed_log_records + otelcol_exporter_enqueue_failed_spans + otelcol_exporter_enqueue_failed_metric_points
-- `beat.stats.libbeat.output.events.failed`: otelcol.elasticsearch.docs.retried.
-- `beat.stats.libbeat.output.events.batches`: otelcol.elasticsearch.bulk_requests.count
-- `beat.stats.libbeat.output.write.bytes`: otelcol.elasticsearch.flushed.bytes
