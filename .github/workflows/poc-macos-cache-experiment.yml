@@ -20,6 +20,9 @@ concurrency:
 
 jobs:
   experiment:
+    # Finished, results are in https://github.com/elastic/observability-robots/issues/5553.
+    # The paths filter matches the whole PR diff, so without this it would rerun on every push.
+    if: false
     strategy:
       fail-fast: false
       matrix:

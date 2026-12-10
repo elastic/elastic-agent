@@ -28,9 +28,13 @@ jobs:
         runner: [macos-15, macos-arm-15, macos-15-intel]
         race: ['true']
         target: ['test:unitEdot']
+        include:
+          # artifact names cannot contain a colon
+          - target: test:unitEdot
+            slug: unit-edot
     name: timing (${{ matrix.runner }}, ${{ matrix.target }}, race=${{ matrix.race }})
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     env:
       RACE: ${{ matrix.race }}
       TARGET: ${{ matrix.target }}
@@ -154,7 +158,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: timing-${{ matrix.runner }}-${{ matrix.target }}-race-${{ matrix.race }}
+          name: timing-${{ matrix.runner }}-${{ matrix.slug }}-race-${{ matrix.race }}
           path: |
             cpu.log
             actiongraph.json
