@@ -33,9 +33,6 @@ agent.monitoring:
   _runtime_experimental: otel
 ```
 
-Beat receivers don't expose the Beats HTTP stats endpoint, so their monitoring metrics come from the collector's
-internal telemetry instead. See [Collector internal telemetry monitoring](otel-internal-telemetry-monitoring.md).
-
 ### Beat Receivers for Data Collection
 
 The runtime is selected on a per Beat and per input type basis. By default, the Filebeat, Metricbeat, Auditbeat,

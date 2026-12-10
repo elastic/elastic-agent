@@ -4,8 +4,7 @@
 
 The `elasticmonitoringconnector` is a metrics-to-logs connector. It turns the monitoring events produced by the
 [`elasticmonitoringprocessor`](../../processors/elasticmonitoring/README.md) into Beats-format log records, so the
-`elasticsearch` exporter can index them into the Agent monitoring data streams. For the full design, see
-[Collector internal telemetry monitoring](../../../../docs/otel-internal-telemetry-monitoring.md).
+`elasticsearch` exporter can index them into the Agent monitoring data streams.
 
 The connector has no state and doesn't compute anything. For each `ResourceMetrics` in the input it:
 

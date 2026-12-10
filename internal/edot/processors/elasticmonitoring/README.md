@@ -5,8 +5,7 @@
 The `elasticmonitoringprocessor` turns raw Collector internal telemetry, as emitted by the
 [`elasticmonitoringreceiver`](../../receivers/elasticmonitoring/README.md), into monitoring events that use Beats field
 names. The [`elasticmonitoringconnector`](../../connectors/elasticmonitoring/README.md) then turns those events into
-Beats-format documents. For the full design, see
-[Collector internal telemetry monitoring](../../../../docs/otel-internal-telemetry-monitoring.md).
+Beats-format documents.
 
 Standalone Beats report these values through their [stats endpoint](https://www.elastic.co/guide/en/beats/filebeat/current/http-endpoint.html#_stats).
 Here they are derived from [internal Collector metrics](https://opentelemetry.io/docs/collector/internal-telemetry/),

@@ -3,8 +3,7 @@
 > **NOTE**: This component is for **internal use only**. Its behavior and exposed metrics may change without notice, and backward compatibility is not guaranteed.
 
 The `elasticmonitoringreceiver` reads the Collector's own internal telemetry and emits it as pmetric.Metric . It's the first
-step of the pipeline that turns Collector telemetry into ECS format. For the full design, see
-[Collector internal telemetry monitoring](../../../../docs/otel-internal-telemetry-monitoring.md).
+step of the pipeline that turns Collector telemetry into ECS format.
 
 On start-up, and then once every `interval`, the receiver calls `internaltelemetry.ReadMetrics`. `internaltelemetry` is a wrapper around collector's default telemetry factory. The elasticmonitoring receiver is thus a manual reader which converts the result from OTel SDK `metricdata` to `pmetric.Metrics` and passes it to the next consumer.
 
