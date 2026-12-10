@@ -17,8 +17,8 @@ import (
 	"github.com/elastic/elastic-agent/internal/pkg/otel/extension/elasticdiagnostics"
 	"github.com/elastic/elastic-agent/internal/pkg/otel/translate"
 
-	"github.com/elastic/elastic-agent/internal/pkg/agent/application/actions/handlers"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
+	"github.com/elastic/elastic-agent/internal/pkg/otel/extension/elasticdiagnostics/diagnosticstest"
 
 	componentruntime "github.com/elastic/elastic-agent/pkg/component/runtime"
 	"github.com/elastic/elastic-agent/pkg/core/logger/loggertest"
@@ -159,7 +159,7 @@ func TestBeatMetrics(t *testing.T) {
 	}
 
 	called := false
-	server := handlers.NewMockServer(t, paths.DiagnosticsExtensionSocket(), &called, &expectedResponse)
+	server := diagnosticstest.NewMockServer(t, paths.DiagnosticsExtensionSocket(), &called, &expectedResponse)
 	t.Cleanup(func() {
 		cErr := server.Close()
 		assert.NoError(t, cErr)
@@ -228,7 +228,7 @@ func TestBeatMetricsComponentIDContainingSlash(t *testing.T) {
 	}
 
 	called := false
-	server := handlers.NewMockServer(t, paths.DiagnosticsExtensionSocket(), &called, &expectedResponse)
+	server := diagnosticstest.NewMockServer(t, paths.DiagnosticsExtensionSocket(), &called, &expectedResponse)
 	t.Cleanup(func() {
 		assert.NoError(t, server.Close())
 	})
@@ -280,7 +280,7 @@ func TestBeatMetricsAmbiguousComponentIDsPreserveResults(t *testing.T) {
 	}
 
 	called := false
-	server := handlers.NewMockServer(t, paths.DiagnosticsExtensionSocket(), &called, &expectedResponse)
+	server := diagnosticstest.NewMockServer(t, paths.DiagnosticsExtensionSocket(), &called, &expectedResponse)
 	t.Cleanup(func() {
 		assert.NoError(t, server.Close())
 	})
@@ -348,7 +348,7 @@ func TestBeatMetricsPrefixOverlap(t *testing.T) {
 	}
 
 	called := false
-	server := handlers.NewMockServer(t, paths.DiagnosticsExtensionSocket(), &called, &expectedResponse)
+	server := diagnosticstest.NewMockServer(t, paths.DiagnosticsExtensionSocket(), &called, &expectedResponse)
 	t.Cleanup(func() {
 		assert.NoError(t, server.Close())
 	})
@@ -409,7 +409,7 @@ func TestBeatMetricsMultipleStreamsSameComponent(t *testing.T) {
 	}
 
 	called := false
-	server := handlers.NewMockServer(t, paths.DiagnosticsExtensionSocket(), &called, &expectedResponse)
+	server := diagnosticstest.NewMockServer(t, paths.DiagnosticsExtensionSocket(), &called, &expectedResponse)
 	t.Cleanup(func() {
 		assert.NoError(t, server.Close())
 	})
@@ -471,7 +471,7 @@ func TestBeatMetricsSingleReceiver(t *testing.T) {
 	}
 
 	called := false
-	server := handlers.NewMockServer(t, paths.DiagnosticsExtensionSocket(), &called, &expectedResponse)
+	server := diagnosticstest.NewMockServer(t, paths.DiagnosticsExtensionSocket(), &called, &expectedResponse)
 	t.Cleanup(func() {
 		assert.NoError(t, server.Close())
 	})

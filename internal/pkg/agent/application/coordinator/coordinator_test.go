@@ -44,8 +44,8 @@ import (
 	"github.com/elastic/elastic-agent/internal/pkg/agent/transpiler"
 	"github.com/elastic/elastic-agent/internal/pkg/capabilities"
 	"github.com/elastic/elastic-agent/internal/pkg/config"
-	monitoringCfg "github.com/elastic/elastic-agent/internal/pkg/core/monitoring/config"
 	"github.com/elastic/elastic-agent/internal/pkg/fleetapi/acker"
+	otelmanager "github.com/elastic/elastic-agent/internal/pkg/otel/manager"
 	"github.com/elastic/elastic-agent/internal/pkg/release"
 	"github.com/elastic/elastic-agent/pkg/component"
 	"github.com/elastic/elastic-agent/pkg/component/runtime"
@@ -1490,8 +1490,8 @@ exporters:
 			// Track what config the OTel manager receives
 			var receivedOTelCfg *confmap.Conf
 			fakeOTel := &fakeOTelManager{
-				updateCollectorCallback: func(cfg *confmap.Conf) error {
-					receivedOTelCfg = cfg
+				updateCollectorCallback: func(update otelmanager.ConfigUpdate) error {
+					receivedOTelCfg = update.CollectorConfig
 					return nil
 				},
 			}
@@ -2033,7 +2033,7 @@ func TestCoordinator_PerformAction_RoutesByRuntimeManager(t *testing.T) {
 var _ OTelManager = (*fakeOTelManager)(nil)
 
 type fakeOTelManager struct {
-	updateCollectorCallback             func(*confmap.Conf) error
+	updateCollectorCallback             func(otelmanager.ConfigUpdate) error
 	updateComponentCallback             func([]component.Component) error
 	performDiagnosticsCallback          func(context.Context, ...runtime.ComponentUnitDiagnosticRequest) []runtime.ComponentUnitDiagnostic
 	performComponentDiagnosticsCallback func(context.Context, []cproto.AdditionalDiagnosticRequest, ...component.Component) ([]runtime.ComponentDiagnostic, error)
@@ -2052,17 +2052,17 @@ func (f *fakeOTelManager) Errors() <-chan error {
 	return f.errChan
 }
 
-func (f *fakeOTelManager) Update(cfg *confmap.Conf, monitoring *monitoringCfg.MonitoringConfig, ll logp.Level, components []component.Component) {
+func (f *fakeOTelManager) Update(update otelmanager.ConfigUpdate) {
 	var collectorResult, componentResult error
 	if f.updateCollectorCallback != nil {
-		collectorResult = f.updateCollectorCallback(cfg)
+		collectorResult = f.updateCollectorCallback(update)
 	}
 	if f.errChan != nil && collectorResult != nil {
 		// If a reporting channel is set, send the collectorResult to it
 		f.errChan <- collectorResult
 	}
 	if f.updateComponentCallback != nil {
-		componentResult = f.updateComponentCallback(components)
+		componentResult = f.updateComponentCallback(update.Components)
 	}
 	if f.errChan != nil && componentResult != nil {
 		// If a reporting channel is set, send the componentResult to it
