@@ -24,7 +24,7 @@ import (
 
 func TestUpgradeCmd(t *testing.T) {
 	t.Run("no error when connection gets interrupted", func(t *testing.T) {
-		tcpServer, err := net.Listen("tcp", "127.0.0.1:")
+		tcpServer, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:")
 		require.NoError(t, err)
 		defer tcpServer.Close()
 
