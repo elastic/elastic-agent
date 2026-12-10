@@ -53,6 +53,8 @@ linters:
         - pattern: fmt.Print.*
         - pattern: ^context\.Background$
           msg: "use t.Context() in tests so the context is cancelled when the test ends"
+        - pattern: ^fleettools\.DefaultFleetOutputID$
+          msg: "tests share the default Fleet output, do not use it: updating it changes the revision of every test's policy, use fleettools.CreateESOutputLikeDefault"
       exclude-godoc-examples: true
     gomoddirectives:
       replace-allow-list:
@@ -113,6 +115,10 @@ linters:
           - forbidigo
         path-except: "testing/integration/.*_test\\.go$"
         text: "use t\\.Context\\(\\) in tests"
+      - linters:
+          - forbidigo
+        path-except: "testing/integration/"
+        text: "tests share the default Fleet output"
     paths:
       - third_party$
       - builtin$
