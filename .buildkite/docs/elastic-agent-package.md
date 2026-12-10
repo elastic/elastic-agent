@@ -26,8 +26,8 @@ The pipeline packages agent binaries for x86_64 and ARM64 (FIPS and non-FIPS), s
 flowchart TD
   A[Build parameters / env] --> B[Package x86_64 / ARM64, FIPS / non-FIPS]
   B --> C{Triggered by IAR staging?}
-  C -->|No| D[stage-agent-package-artifacts.sh]
-  D --> E[dra-prep plugin: stage + upload to GCS]
+  C -->|No| D[run-dra-prep.sh]
+  D --> E[dra-prep plugin: upload to GCS with dep recording]
   E --> F[DRA processing trigger]
   C -->|Yes| G[Validate and expose artifacts through Buildkite API]
 ```
@@ -36,7 +36,7 @@ flowchart TD
 | --- | --- | --- | --- |
 | Build parameters | `DRA_WORKFLOW` or `DRA_VERSION` not set in env | — | Collects `MANIFEST_URL`, `DRA_WORKFLOW`, `DRA_VERSION`, `DRA_DRY_RUN` via input form. Values are written to Buildkite meta-data for downstream steps. |
 | Package group | Every build | Build parameters | Runs [`package.sh`](../scripts/steps/package.sh) for x86_64/ARM64 with FIPS enabled/disabled; uploads `build/distributions/**/*`. |
-| DRA Prep | Not triggered by `independent-agent-release-staging` | Package group | [`stage-agent-package-artifacts.sh`](../scripts/stage-agent-package-artifacts.sh) downloads artifacts and stages them into `artifacts/`. Then dynamically uploads a `dra-prep#v0.1.8` step that stages to GCS and calls dractl (with `dependencies:` recording which dep manifests went into this build). |
+| DRA Prep | Not triggered by `independent-agent-release-staging` | Package group | [`run-dra-prep.sh`](../scripts/run-dra-prep.sh) downloads artifacts, stages them into `artifacts/`, resolves `dep_manifests` from `MANIFEST_URL`, and exports `BUILDKITE_PLUGIN_DRA_PREP_DEPENDENCIES_N` env vars so the `elastic/dra-prep` plugin records them via `--dependency` flags when calling dractl. |
 | DRA processing trigger | main or release branch, not dry-run | DRA Prep | Triggers `unified-release-dra-processing` to sign and publish artifacts. |
 | IAR publish | Triggered by `independent-agent-release-staging` | Package group | Validates DRA collection in dry-run mode, uploads artifact paths, sets upstream job metadata when `TRIGGER_JOB_ID` is present. |
 
@@ -63,4 +63,4 @@ The `elastic-agent-package-poller` pipeline (`catalog-info.yaml` schedules, one 
 - Poller pipeline: [`pipeline.elastic-agent-package-poller.yml`](../pipeline.elastic-agent-package-poller.yml)
 - Poller script: [`poll-agent-package-deps.sh`](../scripts/poll-agent-package-deps.sh)
 - Manifest merge: [`merge-dep-manifests.sh`](../scripts/merge-dep-manifests.sh)
-- Artifact staging: [`stage-agent-package-artifacts.sh`](../scripts/stage-agent-package-artifacts.sh)
+- Artifact staging: [`run-dra-prep.sh`](../scripts/run-dra-prep.sh)
