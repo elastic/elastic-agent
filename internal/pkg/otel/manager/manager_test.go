@@ -20,6 +20,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths/pathstest"
+
 	"github.com/gofrs/uuid/v5"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/status"
 	"github.com/stretchr/testify/assert"
@@ -40,7 +42,6 @@ import (
 	"github.com/elastic/elastic-agent/internal/pkg/agent/configuration"
 	internalConfig "github.com/elastic/elastic-agent/internal/pkg/config"
 	"github.com/elastic/elastic-agent/internal/pkg/core/monitoring/config"
-	"github.com/elastic/elastic-agent/internal/pkg/hostinfo"
 	"github.com/elastic/elastic-agent/internal/pkg/otel/translate"
 	"github.com/elastic/elastic-agent/pkg/component"
 	"github.com/elastic/elastic-agent/pkg/component/runtime"
@@ -199,6 +200,7 @@ func (e *testExecution) getProcessHandle() collectorHandle {
 var _ collectorExecution = &mockExecution{}
 
 type mockExecution struct {
+	forceFetchStatus    <-chan struct{}
 	errCh               chan error
 	statusCh            chan *status.AggregateStatus
 	cfg                 *confmap.Conf
@@ -215,8 +217,9 @@ func (e *mockExecution) startCollector(
 	cfg *confmap.Conf,
 	errCh chan error,
 	statusCh chan *status.AggregateStatus,
-	_ chan struct{},
+	forceFetchStatus chan struct{},
 ) (collectorHandle, error) {
+	e.forceFetchStatus = forceFetchStatus
 	e.errCh = errCh
 	e.statusCh = statusCh
 	e.cfg = cfg
@@ -475,7 +478,7 @@ func TestOTelManager_Run(t *testing.T) {
 				// ensure that it got healthy
 				cfg := confmap.NewFromStringMap(testConfig)
 				updateTime := time.Now()
-				m.Update(cfg, nil, logp.InfoLevel, nil)
+				m.Update(ConfigUpdate{CollectorConfig: cfg, AgentLogLevel: logp.InfoLevel})
 				e.EnsureHealthy(t, updateTime)
 
 				// trigger update: switch the collector log level to debug.
@@ -487,12 +490,12 @@ func TestOTelManager_Run(t *testing.T) {
 						},
 					},
 				})))
-				m.Update(cfg, nil, logp.InfoLevel, nil)
+				m.Update(ConfigUpdate{CollectorConfig: cfg, AgentLogLevel: logp.InfoLevel})
 				e.EnsureHealthy(t, updateTime)
 
 				// no configuration should stop the runner
 				updateTime = time.Now()
-				m.Update(nil, nil, logp.InfoLevel, nil)
+				m.Update(ConfigUpdate{AgentLogLevel: logp.InfoLevel})
 				e.EnsureOffWithoutError(t, updateTime)
 				assert.True(t, m.recoveryTimer.IsStopped(), "restart timer should be stopped")
 				assert.Equal(t, uint32(0), m.recoveryRetries.Load(), "recovery retries should be 0")
@@ -506,7 +509,7 @@ func TestOTelManager_Run(t *testing.T) {
 				// ensure that it got healthy
 				cfg := confmap.NewFromStringMap(testConfig)
 				updateTime := time.Now()
-				m.Update(cfg, nil, logp.InfoLevel, nil)
+				m.Update(ConfigUpdate{CollectorConfig: cfg, AgentLogLevel: logp.InfoLevel})
 				e.EnsureHealthy(t, updateTime)
 
 				// stop it, this should be restarted by the manager
@@ -519,7 +522,7 @@ func TestOTelManager_Run(t *testing.T) {
 
 				// no configuration should stop the runner
 				updateTime = time.Now()
-				m.Update(nil, nil, logp.InfoLevel, nil)
+				m.Update(ConfigUpdate{AgentLogLevel: logp.InfoLevel})
 				e.EnsureOffWithoutError(t, updateTime)
 				assert.True(t, m.recoveryTimer.IsStopped(), "restart timer should be stopped")
 				assert.Equal(t, uint32(0), m.recoveryRetries.Load(), "recovery retries should be 0")
@@ -533,7 +536,7 @@ func TestOTelManager_Run(t *testing.T) {
 				// ensure that it got healthy
 				cfg := confmap.NewFromStringMap(testConfig)
 				updateTime := time.Now()
-				m.Update(cfg, nil, logp.InfoLevel, nil)
+				m.Update(ConfigUpdate{CollectorConfig: cfg, AgentLogLevel: logp.InfoLevel})
 				e.EnsureHealthy(t, updateTime)
 				require.EqualValues(t, 0, countHealthCheckExtensionStatuses(e.getCollectorStatus()), "health check extension status count should be 0")
 
@@ -560,7 +563,7 @@ func TestOTelManager_Run(t *testing.T) {
 
 				// no configuration should stop the runner
 				updateTime = time.Now()
-				m.Update(nil, nil, logp.InfoLevel, nil)
+				m.Update(ConfigUpdate{AgentLogLevel: logp.InfoLevel})
 				e.EnsureOffWithoutError(t, updateTime)
 				assert.True(t, m.recoveryTimer.IsStopped(), "restart timer should be stopped")
 				assert.Equal(t, uint32(3), seenRecoveredTimes, "recovery retries should be 3")
@@ -578,7 +581,7 @@ func TestOTelManager_Run(t *testing.T) {
 				})
 
 				cfg := confmap.NewFromStringMap(testConfig)
-				m.Update(cfg, nil, logp.InfoLevel, nil)
+				m.Update(ConfigUpdate{CollectorConfig: cfg, AgentLogLevel: logp.InfoLevel})
 
 				seenRecoveredTimes := uint32(0)
 				require.Eventually(t, func() bool {
@@ -593,7 +596,7 @@ func TestOTelManager_Run(t *testing.T) {
 
 				// no configuration should stop the runner
 				updateTime = time.Now()
-				m.Update(nil, nil, logp.InfoLevel, nil)
+				m.Update(ConfigUpdate{AgentLogLevel: logp.InfoLevel})
 				e.EnsureOffWithoutError(t, updateTime)
 				require.True(t, m.recoveryTimer.IsStopped(), "restart timer should be stopped")
 				assert.GreaterOrEqual(t, uint32(3), seenRecoveredTimes, "recovery retries should be 3")
@@ -612,7 +615,7 @@ func TestOTelManager_Run(t *testing.T) {
 				})
 
 				cfg := confmap.NewFromStringMap(testConfig)
-				m.Update(cfg, nil, logp.InfoLevel, nil)
+				m.Update(ConfigUpdate{CollectorConfig: cfg, AgentLogLevel: logp.InfoLevel})
 
 				// ensure that it reports a generic fatal error for all components, a panic cannot be assigned to
 				// a specific component in the collector
@@ -659,7 +662,7 @@ func TestOTelManager_Run(t *testing.T) {
 				// ensure that it got healthy
 				cfg := confmap.NewFromStringMap(testConfig)
 				updateTime := time.Now()
-				m.Update(cfg, nil, logp.InfoLevel, nil)
+				m.Update(ConfigUpdate{CollectorConfig: cfg, AgentLogLevel: logp.InfoLevel})
 				e.EnsureHealthy(t, updateTime)
 
 				// stop the manager to simulate that elastic-agent is shutting down
@@ -711,7 +714,7 @@ func TestOTelManager_Run(t *testing.T) {
 				// ensure that it got healthy
 				cfg := confmap.NewFromStringMap(testConfig)
 				updateTime := time.Now()
-				m.Update(cfg, nil, logp.InfoLevel, nil)
+				m.Update(ConfigUpdate{CollectorConfig: cfg, AgentLogLevel: logp.InfoLevel})
 				e.EnsureHealthy(t, updateTime)
 
 				// stop the manager to simulate that elastic-agent is shutting down
@@ -764,7 +767,7 @@ func TestOTelManager_Run(t *testing.T) {
 				require.NoError(t, err, "failed to inject user health extension")
 
 				updateTime := time.Now()
-				m.Update(cfg, nil, logp.InfoLevel, nil)
+				m.Update(ConfigUpdate{CollectorConfig: cfg, AgentLogLevel: logp.InfoLevel})
 				e.EnsureHealthy(t, updateTime)
 
 				require.EqualValues(t, 1, countHealthCheckExtensionStatuses(e.getCollectorStatus()), "health check extension status count should be 1")
@@ -786,7 +789,7 @@ func TestOTelManager_Run(t *testing.T) {
 					//
 					// this does give a good test of a truly invalid configuration
 					cfg := confmap.New() // empty config
-					m.Update(cfg, nil, logp.InfoLevel, nil)
+					m.Update(ConfigUpdate{CollectorConfig: cfg, AgentLogLevel: logp.InfoLevel})
 
 					// delay between updates to ensure the collector will have to fail
 					<-time.After(100 * time.Millisecond)
@@ -839,7 +842,7 @@ func TestOTelManager_Run(t *testing.T) {
 						},
 					},
 				})
-				m.Update(cfg, nil, logp.InfoLevel, nil)
+				m.Update(ConfigUpdate{CollectorConfig: cfg, AgentLogLevel: logp.InfoLevel})
 				e.EnsureFatal(t, time.Now().Add(time.Second), func(collectT *assert.CollectT, _ *EventTime[error], latestStatus *EventTime[*status.AggregateStatus]) {
 					status := latestStatus.Value()
 
@@ -874,7 +877,7 @@ func TestOTelManager_Run(t *testing.T) {
 			}
 			factory, testExec := testExecutionFactory(testBinary, innerFactory)
 
-			m, err := NewOTelManager(l, logp.InfoLevel, base, &info.AgentInfo{}, testHostInfo, nil, waitTimeForStop, factory, true)
+			m, err := NewOTelManager(l, logp.InfoLevel, base, &info.AgentInfo{}, nil, waitTimeForStop, factory, true)
 			require.NoError(t, err, "could not create otel manager")
 			m.recoveryTimer = tc.restarter
 			if tc.makeExecFactory != nil {
@@ -935,13 +938,8 @@ func TestOTelManager_Logging(t *testing.T) {
 	const waitTimeForStop = 30 * time.Second
 
 	tmp := t.TempDir()
-	topPath, logsPath := paths.Top(), paths.Logs()
-	paths.SetTop(tmp)
-	paths.SetLogs(filepath.Join(tmp, "logs"))
-	t.Cleanup(func() {
-		paths.SetTop(topPath)
-		paths.SetLogs(logsPath)
-	})
+	pathstest.SetTop(t, tmp)
+	pathstest.SetLogs(t, filepath.Join(tmp, "logs"))
 
 	l, _ := loggertest.New("otel-manager")
 
@@ -952,7 +950,7 @@ func TestOTelManager_Logging(t *testing.T) {
 	collectorLogger, err := logger.NewNamedLogger(CollectorLogFileName, logger.DefaultLoggingConfig(), logger.DefaultEventLoggingConfig())
 	require.NoError(t, err, "could not create collector logger")
 
-	m, err := NewOTelManager(l, logp.InfoLevel, collectorLogger, &info.AgentInfo{}, testHostInfo, nil, waitTimeForStop, factory, true)
+	m, err := NewOTelManager(l, logp.InfoLevel, collectorLogger, &info.AgentInfo{}, nil, waitTimeForStop, factory, true)
 	require.NoError(t, err, "could not create otel manager")
 
 	var wg sync.WaitGroup
@@ -973,7 +971,7 @@ func TestOTelManager_Logging(t *testing.T) {
 	})
 
 	cfg := confmap.NewFromStringMap(testConfigDebugLogLevel)
-	m.Update(cfg, nil, logp.InfoLevel, nil)
+	m.Update(ConfigUpdate{CollectorConfig: cfg, AgentLogLevel: logp.InfoLevel})
 
 	// Normal collector logs must appear in the dedicated log file, not in the agent's own log.
 	logFileGlob := filepath.Join(paths.BuildLogs(), CollectorLogFileName+"-*.ndjson")
@@ -1027,7 +1025,7 @@ func TestOTelManager_PartialReceiverReload(t *testing.T) {
 	l, _ := loggertest.New("otel-manager")
 
 	factory, _ := testExecutionFactory(testBinary, nil)
-	m, err := NewOTelManager(l, logp.InfoLevel, base, &info.AgentInfo{}, testHostInfo, nil, waitTimeForStop, factory, true)
+	m, err := NewOTelManager(l, logp.InfoLevel, base, &info.AgentInfo{}, nil, waitTimeForStop, factory, true)
 	require.NoError(t, err, "could not create otel manager")
 
 	go func() {
@@ -1072,7 +1070,7 @@ func TestOTelManager_PartialReceiverReload(t *testing.T) {
 			},
 		},
 	}
-	m.Update(confmap.NewFromStringMap(initialCfg), nil, logp.InfoLevel, nil)
+	m.Update(ConfigUpdate{CollectorConfig: confmap.NewFromStringMap(initialCfg), AgentLogLevel: logp.InfoLevel})
 
 	require.EventuallyWithT(t, func(collect *assert.CollectT) {
 		assert.Positive(collect, countMsg("Everything is ready. Begin running and processing data"),
@@ -1102,7 +1100,7 @@ func TestOTelManager_PartialReceiverReload(t *testing.T) {
 		},
 	}
 	restartsBefore := countMsg("Config updated, restart service")
-	m.Update(confmap.NewFromStringMap(updatedCfg), nil, logp.InfoLevel, nil)
+	m.Update(ConfigUpdate{CollectorConfig: confmap.NewFromStringMap(updatedCfg), AgentLogLevel: logp.InfoLevel})
 
 	require.EventuallyWithT(t, func(collect *assert.CollectT) {
 		assert.Positive(collect, countMsg("Config updated, performing partial receiver reload"),
@@ -1135,7 +1133,7 @@ func TestOTelManager_FullReloadWhenPartialReloadDisabled(t *testing.T) {
 		return newSubprocessExecution(collectorPath, healthCheckExtID, healthCheckPort, false)
 	}
 	factory, _ := testExecutionFactory(testBinary, innerFactory)
-	m, err := NewOTelManager(l, logp.InfoLevel, base, &info.AgentInfo{}, testHostInfo, nil, waitTimeForStop, factory, false)
+	m, err := NewOTelManager(l, logp.InfoLevel, base, &info.AgentInfo{}, nil, waitTimeForStop, factory, false)
 	require.NoError(t, err, "could not create otel manager")
 
 	go func() {
@@ -1180,7 +1178,7 @@ func TestOTelManager_FullReloadWhenPartialReloadDisabled(t *testing.T) {
 			},
 		},
 	}
-	m.Update(confmap.NewFromStringMap(initialCfg), nil, logp.InfoLevel, nil)
+	m.Update(ConfigUpdate{CollectorConfig: confmap.NewFromStringMap(initialCfg), AgentLogLevel: logp.InfoLevel})
 
 	require.EventuallyWithT(t, func(collect *assert.CollectT) {
 		assert.Positive(collect, countMsg("Everything is ready. Begin running and processing data"),
@@ -1210,7 +1208,7 @@ func TestOTelManager_FullReloadWhenPartialReloadDisabled(t *testing.T) {
 		},
 	}
 	restartsBeforeUpdate := countMsg("Config updated, restart service")
-	m.Update(confmap.NewFromStringMap(updatedCfg), nil, logp.InfoLevel, nil)
+	m.Update(ConfigUpdate{CollectorConfig: confmap.NewFromStringMap(updatedCfg), AgentLogLevel: logp.InfoLevel})
 
 	require.EventuallyWithT(t, func(collect *assert.CollectT) {
 		assert.Greater(collect, countMsg("Config updated, restart service"), restartsBeforeUpdate,
@@ -1270,7 +1268,7 @@ func TestOTelManager_Ports(t *testing.T) {
 				logp.InfoLevel,
 				base,
 				&info.AgentInfo{},
-				testHostInfo,
+
 				&agentCollectorConfig,
 				waitTimeForStop,
 				factory,
@@ -1297,7 +1295,7 @@ func TestOTelManager_Ports(t *testing.T) {
 
 			cfg := confmap.NewFromStringMap(testConfig)
 			cfg.Delete("service::telemetry::metrics::level") // change this to default
-			m.Update(cfg, nil, logp.InfoLevel, nil)
+			m.Update(ConfigUpdate{CollectorConfig: cfg, AgentLogLevel: logp.InfoLevel})
 
 			// wait until status reflects the config update
 			require.EventuallyWithT(t, func(collect *assert.CollectT) {
@@ -1391,7 +1389,6 @@ func TestOTelManager_PortConflict(t *testing.T) {
 		logp.InfoLevel,
 		base,
 		&info.AgentInfo{},
-		testHostInfo,
 		nil,
 		waitTimeForStop,
 		factory,
@@ -1421,7 +1418,7 @@ func TestOTelManager_PortConflict(t *testing.T) {
 	// no retries, collector is not running
 	assert.Equal(t, uint32(0), m.recoveryRetries.Load())
 
-	m.Update(cfg, nil, logp.InfoLevel, nil)
+	m.Update(ConfigUpdate{CollectorConfig: cfg, AgentLogLevel: logp.InfoLevel})
 
 	// wait until status reflects the config update
 	require.EventuallyWithT(t, func(collect *assert.CollectT) {
@@ -1565,16 +1562,16 @@ func TestOTelManager_buildMergedConfig(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cfgUpdate := configUpdate{
-				collectorCfg:  tt.collectorCfg,
-				components:    tt.components,
-				agentLogLevel: configUpdateLevel,
+			cfgUpdate := ConfigUpdate{
+				CollectorConfig: tt.collectorCfg,
+				Components:      tt.components,
+				AgentLogLevel:   configUpdateLevel,
 			}
 			mgr := &OTelManager{
 				healthCheckExtComponentID: "healthcheckv2/test-uuid",
 				collectorMetricsPort:      8888,
 			}
-			result, err := mgr.buildMergedConfig(t.Context(), cfgUpdate, commonAgentInfo, logptest.NewTestingLogger(t, ""))
+			result, err := mgr.buildMergedConfig(cfgUpdate, commonAgentInfo, logptest.NewTestingLogger(t, ""))
 
 			if tt.expectedErrorString != "" {
 				assert.Error(t, err)
@@ -1613,10 +1610,8 @@ func TestOTelManager_buildMergedConfig(t *testing.T) {
 func TestBuildMergedConfigPreservesComponentExtensions(t *testing.T) {
 	// Set a temp top path so injectDiagnosticsExtension can compute a valid
 	// socket path without side-effects on the real paths.
-	topPath := paths.Top()
 	tempTopPath := t.TempDir()
-	paths.SetTop(tempTopPath)
-	t.Cleanup(func() { paths.SetTop(topPath) })
+	pathstest.SetTop(t, tempTopPath)
 
 	m := &OTelManager{
 		healthCheckExtComponentID: "healthcheckv2/test",
@@ -1697,12 +1692,12 @@ func TestBuildMergedConfigPreservesComponentExtensions(t *testing.T) {
 		},
 	})
 
-	cfgUpdate := configUpdate{
-		collectorCfg: collectorCfg,
-		components:   []component.Component{comp},
+	cfgUpdate := ConfigUpdate{
+		CollectorConfig: collectorCfg,
+		Components:      []component.Component{comp},
 	}
 
-	result, err := m.buildMergedConfig(t.Context(), cfgUpdate, agentInfo, logp.NewNopLogger())
+	result, err := m.buildMergedConfig(cfgUpdate, agentInfo, logp.NewNopLogger())
 	require.NoError(t, err)
 	require.NotNil(t, result)
 
@@ -1728,10 +1723,8 @@ func TestBuildMergedConfigPreservesComponentExtensions(t *testing.T) {
 // components (and therefore no component-generated extensions), the collector
 // config extensions are still preserved in the merged output.
 func TestBuildMergedConfigCollectorOnlyExtensions(t *testing.T) {
-	topPath := paths.Top()
 	tempTopPath := t.TempDir()
-	paths.SetTop(tempTopPath)
-	t.Cleanup(func() { paths.SetTop(topPath) })
+	pathstest.SetTop(t, tempTopPath)
 
 	m := &OTelManager{
 		healthCheckExtComponentID: "healthcheckv2/test",
@@ -1759,12 +1752,12 @@ func TestBuildMergedConfigCollectorOnlyExtensions(t *testing.T) {
 		},
 	})
 
-	cfgUpdate := configUpdate{
-		collectorCfg: collectorCfg,
-		// No components: componentOtelCfg will be nil.
+	cfgUpdate := ConfigUpdate{
+		CollectorConfig: collectorCfg,
+		// No Components: componentOtelCfg will be nil.
 	}
 
-	result, err := m.buildMergedConfig(t.Context(), cfgUpdate, &info.AgentInfo{}, logp.NewNopLogger())
+	result, err := m.buildMergedConfig(cfgUpdate, &info.AgentInfo{}, logp.NewNopLogger())
 	require.NoError(t, err)
 	require.NotNil(t, result)
 
@@ -2045,6 +2038,67 @@ func TestOTelManager_processComponentStates(t *testing.T) {
 	}
 }
 
+func TestOTelManagerHostnameUpdate(t *testing.T) {
+	setTestTopPath(t)
+	for _, tc := range []struct {
+		name       string
+		output     string
+		wantReload bool
+	}{
+		{"monitoring events include the hostname", componentmonitoring.MonitoringOutput, true},
+		{"file-only metrics omit the hostname", "default", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			execution := &mockExecution{collectorStarted: make(chan struct{}, 1), configUpdated: make(chan struct{}, 1)}
+			factory := func(string, string, int) (collectorExecution, error) { return execution, nil }
+			log := logp.NewNopLogger()
+			mgr, err := NewOTelManager(log, logp.InfoLevel, log, &info.AgentInfo{}, nil, time.Second, factory, true)
+			require.NoError(t, err)
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				_ = mgr.Run(ctx)
+			}()
+			defer func() {
+				cancel()
+				<-done
+			}()
+
+			comp := testComponent("test")
+			comp.OutputName = tc.output
+			update := ConfigUpdate{
+				Components:       []component.Component{comp},
+				MonitoringConfig: &config.MonitoringConfig{Enabled: true, MonitorMetrics: true, MetricsPeriod: time.Minute},
+				AgentLogLevel:    logp.InfoLevel,
+				Hostname:         "host",
+			}
+			mgr.Update(update)
+			select {
+			case <-execution.collectorStarted:
+			case <-ctx.Done():
+				t.Fatal("timed out waiting for the collector to start")
+			}
+			const hostnameKey = "connectors::elasticmonitoringconnector/_agent-component/internal-telemetry-monitoring::event_template::host::hostname"
+			if tc.wantReload {
+				require.Equal(t, update.Hostname, execution.cfg.Get(hostnameKey))
+			}
+
+			update.Hostname = "host.example.com"
+			mgr.Update(update)
+			select {
+			case <-execution.configUpdated:
+				require.True(t, tc.wantReload, "unexpected collector reload")
+				require.Equal(t, update.Hostname, execution.cfg.Get(hostnameKey))
+			case <-execution.forceFetchStatus:
+				require.False(t, tc.wantReload, "manager skipped a hostname change")
+			case <-ctx.Done():
+				t.Fatal("timed out waiting for the manager to process the rename")
+			}
+		})
+	}
+}
+
 // TestOTelManagerEndToEnd tests the full lifecycle of the OTelManager including configuration updates, status updates,
 // and error handling. This test only uses synthetic errors and statuses, and the mock execution used doesn't behave
 // exactly like the real executions.
@@ -2069,7 +2123,6 @@ func TestOTelManagerEndToEnd(t *testing.T) {
 		logp.InfoLevel,
 		testLogger,
 		agentInfo,
-		testHostInfo,
 		nil,
 		time.Second,
 		mockFactory,
@@ -2107,7 +2160,7 @@ func TestOTelManagerEndToEnd(t *testing.T) {
 
 	t.Run("collector config is passed down to the collector execution", func(t *testing.T) {
 		logpLevel := logp.InfoLevel
-		mgr.Update(collectorCfg, nil, logpLevel, nil)
+		mgr.Update(ConfigUpdate{CollectorConfig: collectorCfg, AgentLogLevel: logpLevel})
 		select {
 		case <-collectorStarted:
 		case <-ctx.Done():
@@ -2143,7 +2196,7 @@ func TestOTelManagerEndToEnd(t *testing.T) {
 	})
 
 	t.Run("component config is passed down to the otel manager", func(t *testing.T) {
-		mgr.Update(collectorCfg, nil, logp.InfoLevel, components)
+		mgr.Update(ConfigUpdate{CollectorConfig: collectorCfg, AgentLogLevel: logp.InfoLevel, Components: components})
 		select {
 		case <-configUpdated:
 		case <-ctx.Done():
@@ -2159,7 +2212,7 @@ func TestOTelManagerEndToEnd(t *testing.T) {
 	})
 
 	t.Run("empty collector config leaves the component config running", func(t *testing.T) {
-		mgr.Update(nil, nil, logp.InfoLevel, components)
+		mgr.Update(ConfigUpdate{AgentLogLevel: logp.InfoLevel, Components: components})
 		select {
 		case <-configUpdated:
 		case <-ctx.Done():
@@ -2275,7 +2328,7 @@ func TestOTelManager_RestartOnLogLevelChange(t *testing.T) {
 	mockFactory := func(string, string, int) (collectorExecution, error) {
 		return execution, nil
 	}
-	mgr, err := NewOTelManager(testLogger, logp.InfoLevel, testLogger, &info.AgentInfo{}, testHostInfo, nil, time.Second, mockFactory, true)
+	mgr, err := NewOTelManager(testLogger, logp.InfoLevel, testLogger, &info.AgentInfo{}, nil, time.Second, mockFactory, true)
 	require.NoError(t, err)
 	mgr.recoveryTimer = newRestarterNoop()
 
@@ -2303,7 +2356,7 @@ func TestOTelManager_RestartOnLogLevelChange(t *testing.T) {
 	// Start the collector with InfoLevel. The config doesn't include a log level,
 	// so the effective collector log level comes from the agent log level parameter.
 	cfg := confmap.NewFromStringMap(testConfigNoLogLevel)
-	mgr.Update(cfg, nil, logp.InfoLevel, nil)
+	mgr.Update(ConfigUpdate{CollectorConfig: cfg, AgentLogLevel: logp.InfoLevel})
 
 	select {
 	case <-collectorStarted:
@@ -2314,7 +2367,7 @@ func TestOTelManager_RestartOnLogLevelChange(t *testing.T) {
 	// Send the same config but with a different agent log level.
 	// The collector must be restarted because the stdout/stderr log writers
 	// are created at startup with a specific level and cannot be reconfigured.
-	mgr.Update(cfg, nil, logp.DebugLevel, nil)
+	mgr.Update(ConfigUpdate{CollectorConfig: cfg, AgentLogLevel: logp.DebugLevel})
 
 	select {
 	case <-collectorStarted:
@@ -2339,7 +2392,6 @@ func TestOTelManager_CollectorRunErrWithNilConfig(t *testing.T) {
 		logp.InfoLevel,
 		collectorLogger,
 		&info.AgentInfo{},
-		testHostInfo,
 		nil,
 		time.Second,
 		mockFactory,
@@ -2397,7 +2449,6 @@ func TestManagerAlwaysEmitsStoppedStatesForComponents(t *testing.T) {
 		logp.InfoLevel,
 		testLogger,
 		&info.AgentInfo{},
-		testHostInfo,
 		nil,
 		time.Second,
 		mockFactory,
@@ -2438,7 +2489,7 @@ func TestManagerAlwaysEmitsStoppedStatesForComponents(t *testing.T) {
 		},
 	}
 	// start the collector by giving it a mock config
-	mgr.Update(nil, nil, logp.InfoLevel, components)
+	mgr.Update(ConfigUpdate{AgentLogLevel: logp.InfoLevel, Components: components})
 	select {
 	case <-ctx.Done():
 		t.Fatal("timeout waiting for collector status update")
@@ -2461,7 +2512,7 @@ func TestManagerAlwaysEmitsStoppedStatesForComponents(t *testing.T) {
 	assert.Equal(t, componentState.State.State, client.UnitStateHealthy)
 
 	// stop the component by sending a nil config
-	mgr.Update(nil, nil, logp.InfoLevel, nil)
+	mgr.Update(ConfigUpdate{AgentLogLevel: logp.InfoLevel})
 
 	// then send a nil status, indicating the collector is not running the component anymore
 	// do this a few times to see if the STOPPED state isn't lost along the way
@@ -2499,7 +2550,6 @@ func TestManagerEmitsStartingStatesWhenHealthcheckIsUnavailable(t *testing.T) {
 		logp.InfoLevel,
 		testLogger,
 		agentInfo,
-		testHostInfo,
 		nil,
 		time.Second,
 		mockFactory,
@@ -2523,7 +2573,7 @@ func TestManagerEmitsStartingStatesWhenHealthcheckIsUnavailable(t *testing.T) {
 		Event: componentstatus.NewEvent(componentstatus.StatusStarting),
 	}
 	// start the collector by giving it a mock config
-	mgr.Update(nil, nil, logp.InfoLevel, components)
+	mgr.Update(ConfigUpdate{AgentLogLevel: logp.InfoLevel, Components: components})
 	select {
 	case <-ctx.Done():
 		t.Fatal("timeout waiting for collector status update")
@@ -2547,7 +2597,7 @@ func TestManagerEmitsStartingStatesWhenHealthcheckIsUnavailable(t *testing.T) {
 	assert.Equal(t, componentState.State.Message, "STARTING")
 
 	// stop the component by sending a nil config
-	mgr.Update(nil, nil, logp.InfoLevel, nil)
+	mgr.Update(ConfigUpdate{AgentLogLevel: logp.InfoLevel})
 
 	// then send a nil status, indicating the collector is not running the component anymore
 	// do this a few times to see if the STOPPED state isn't lost along the way
@@ -3011,41 +3061,6 @@ func TestMonitoringReceiverProcessors(t *testing.T) {
 		assert.Nil(t, monitoringProcessorNames(t, cfg), "no beatprocessor should be injected when all processors disabled per-output")
 		result := mapstr.M(cfg.ToStringMap()).Flatten()
 		assert.Nil(t, result["service.pipelines."+logsPipelineName+".processors"], "logs pipeline should have no processors")
-	})
-}
-
-// testHostInfo provides fixed host information, so the tests don't gather it from the test host.
-var testHostInfo = hostinfo.FetchFunc(func(context.Context) (hostinfo.Info, error) {
-	return hostinfo.Info{Hostname: "Test-Host"}, nil
-})
-
-func TestMonitoringHostname(t *testing.T) {
-	osHostname, err := os.Hostname()
-	require.NoError(t, err)
-	log, _ := loggertest.New(t.Name())
-
-	t.Run("from shared host information", func(t *testing.T) {
-		fetches := 0
-		m := &OTelManager{
-			managerLogger: log,
-			hostInfo: hostinfo.NewWatcherWithFetcher(log, time.Minute, func(context.Context) (hostinfo.Info, error) {
-				fetches++
-				return hostinfo.Info{Hostname: "Test-Host.Example.com"}, nil
-			}),
-		}
-		assert.Equal(t, "Test-Host.Example.com", m.monitoringHostname(t.Context()))
-		assert.Equal(t, "Test-Host.Example.com", m.monitoringHostname(t.Context()))
-		assert.Equal(t, 1, fetches, "the host information is fetched once and then taken from the watcher")
-	})
-
-	t.Run("host information unavailable", func(t *testing.T) {
-		m := &OTelManager{
-			managerLogger: log,
-			hostInfo: hostinfo.NewWatcherWithFetcher(log, time.Minute, func(context.Context) (hostinfo.Info, error) {
-				return hostinfo.Info{}, errors.New("fetch failed")
-			}),
-		}
-		assert.Equal(t, osHostname, m.monitoringHostname(t.Context()))
 	})
 }
 

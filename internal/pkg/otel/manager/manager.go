@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -35,7 +34,6 @@ import (
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/configuration"
 	monitoringCfg "github.com/elastic/elastic-agent/internal/pkg/core/monitoring/config"
-	"github.com/elastic/elastic-agent/internal/pkg/hostinfo"
 	"github.com/elastic/elastic-agent/internal/pkg/otel"
 	"github.com/elastic/elastic-agent/internal/pkg/otel/translate"
 	"github.com/elastic/elastic-agent/internal/pkg/release"
@@ -76,13 +74,6 @@ type collectorRecoveryTimer interface {
 	C() <-chan time.Time
 }
 
-type configUpdate struct {
-	collectorCfg  *confmap.Conf
-	monitoringCfg *monitoringCfg.MonitoringConfig
-	components    []component.Component
-	agentLogLevel logp.Level
-}
-
 // OTelManager is a manager that manages the lifecycle of the OTel collector inside of the Elastic Agent.
 type OTelManager struct {
 	// collectorLogger is the base logger for the otel collector, and doesn't include any agent-specific fields.
@@ -96,8 +87,6 @@ type OTelManager struct {
 
 	// Agent info for otel config generation
 	agentInfo info.Agent
-	// hostInfo provides the host information used for otel config generation.
-	hostInfo hostinfo.Source
 
 	healthCheckExtComponentID string
 	collectorMetricsPort      int
@@ -112,7 +101,7 @@ type OTelManager struct {
 	currentComponentStates map[string]runtime.ComponentComponentState
 
 	// Update channels for forwarding updates to the run loop
-	updateCh chan configUpdate
+	updateCh chan ConfigUpdate
 
 	// Status channels for reading status from the run loop
 	collectorStatusCh chan *status.AggregateStatus
@@ -155,7 +144,6 @@ func NewOTelManager(
 	collectorLogLevel logp.Level,
 	collectorLogger *logger.Logger,
 	agentInfo info.Agent,
-	hostInfo hostinfo.Source,
 	agentCollectorConfig *configuration.CollectorConfig,
 	stopTimeout time.Duration,
 	execFactory ExecutionFactory,
@@ -211,7 +199,6 @@ func NewOTelManager(
 		managerLogger:             managerLogger,
 		collectorLogger:           collectorLogger,
 		agentInfo:                 agentInfo,
-		hostInfo:                  hostInfo,
 		healthCheckExtComponentID: healthCheckExtComponentID,
 		collectorMetricsPort:      collectorMetricsPort,
 		errCh:                     make(chan error, 1), // holds at most one error
@@ -219,7 +206,7 @@ func NewOTelManager(
 		// componentStateCh uses a buffer channel to ensure that no state transitions are missed and to prevent
 		// any possible case of deadlock, 5 is used just to give a small buffer.
 		componentStateCh:  make(chan []runtime.ComponentComponentState, 5),
-		updateCh:          make(chan configUpdate, 1),
+		updateCh:          make(chan ConfigUpdate, 1),
 		doneChan:          make(chan struct{}),
 		execution:         exec,
 		recoveryTimer:     recoveryTimer,
@@ -317,7 +304,7 @@ func (m *OTelManager) Run(ctx context.Context) error {
 			// and reset the retry count
 			m.recoveryTimer.Stop()
 			m.recoveryRetries.Store(0)
-			mergedCfg, err := m.buildMergedConfig(ctx, cfgUpdate, m.agentInfo, m.managerLogger)
+			mergedCfg, err := m.buildMergedConfig(cfgUpdate, m.agentInfo, m.managerLogger)
 			if err != nil {
 				// critical error, merging the configuration should always work
 				reportErr(ctx, m.errCh, err)
@@ -328,7 +315,7 @@ func (m *OTelManager) Run(ctx context.Context) error {
 			m.mx.Lock()
 			previousConfigHash := m.mergedCollectorCfgHash
 			configChanged, configUpdateErr := m.maybeUpdateMergedConfig(mergedCfg)
-			m.components = cfgUpdate.components
+			m.components = cfgUpdate.Components
 			lvl, err := newLogLevelAfterConfigUpdate(cfgUpdate, mergedCfg)
 			if err != nil {
 				m.managerLogger.Warnf("failed to determine new log level: %s", err)
@@ -441,7 +428,7 @@ func (m *OTelManager) startCollector(ctx context.Context,
 // newLogLevelAfterConfigUpdate returns the manager log level after a configuration update, which can
 // be the log level set directly in the collector configuration or if that is not set, the log level
 // of the coordinator (the log level set in the Elastic Agent configuration).
-func newLogLevelAfterConfigUpdate(cfgUpdate configUpdate, mergedCfg *confmap.Conf) (logp.Level, error) {
+func newLogLevelAfterConfigUpdate(cfgUpdate ConfigUpdate, mergedCfg *confmap.Conf) (logp.Level, error) {
 	// Prefer the log level defined in the collector configuration to prioritize a user defined collector log level.
 	if mergedCfg != nil && mergedCfg.IsSet("service::telemetry::logs::level") {
 		if otelLevel, ok := mergedCfg.Get("service::telemetry::logs::level").(string); ok {
@@ -451,21 +438,20 @@ func newLogLevelAfterConfigUpdate(cfgUpdate configUpdate, mergedCfg *confmap.Con
 		}
 	} else {
 		// Otherwise, use the log level set by the Elastic Agent configuration.
-		return cfgUpdate.agentLogLevel, nil
+		return cfgUpdate.AgentLogLevel, nil
 	}
 }
 
 // buildMergedConfig combines collector configuration with component-derived configuration.
 func (m *OTelManager) buildMergedConfig(
-	ctx context.Context,
-	cfgUpdate configUpdate,
+	cfgUpdate ConfigUpdate,
 	agentInfo info.Agent,
 	logger *logp.Logger,
 ) (*confmap.Conf, error) {
 	// Generate component otel config if there are components
 	var componentOtelCfg *confmap.Conf
-	if len(cfgUpdate.components) > 0 {
-		model := &component.Model{Components: cfgUpdate.components}
+	if len(cfgUpdate.Components) > 0 {
+		model := &component.Model{Components: cfgUpdate.Components}
 		var err error
 		componentOtelCfg, err = translate.GetOtelConfig(model, logger)
 		if err != nil {
@@ -474,7 +460,7 @@ func (m *OTelManager) buildMergedConfig(
 	}
 
 	// If both configs are nil, return nil so the manager knows to stop the collector
-	if componentOtelCfg == nil && cfgUpdate.collectorCfg == nil {
+	if componentOtelCfg == nil && cfgUpdate.CollectorConfig == nil {
 		return nil, nil
 	}
 
@@ -495,12 +481,11 @@ func (m *OTelManager) buildMergedConfig(
 			return nil, fmt.Errorf("failed to inject header setter extension: %w", err)
 		}
 
-		if mCfg := cfgUpdate.monitoringCfg; mCfg != nil {
+		if mCfg := cfgUpdate.MonitoringConfig; mCfg != nil {
 			if mCfg.Enabled && mCfg.MonitorMetrics {
 				// Metrics monitoring is enabled, inject a receiver for the
 				// collector's internal telemetry.
-				hostname := m.monitoringHostname(ctx)
-				if err := injectMonitoringReceiver(overlay, mCfg, agentInfo, hostname, cfgUpdate.components, logger); err != nil {
+				if err := injectMonitoringReceiver(overlay, mCfg, agentInfo, cfgUpdate.Hostname, cfgUpdate.Components, logger); err != nil {
 					return nil, fmt.Errorf("merging internal telemetry config: %w", err)
 				}
 			}
@@ -510,8 +495,8 @@ func (m *OTelManager) buildMergedConfig(
 	// Merge with base collector config if it exists. mergeWithExtensions unions
 	// the service::extensions lists so that component-generated extensions (e.g.
 	// beatsauth) are not silently overwritten by the collector config's list.
-	if cfgUpdate.collectorCfg != nil {
-		if err := mergeWithExtensions(overlay, cfgUpdate.collectorCfg); err != nil {
+	if cfgUpdate.CollectorConfig != nil {
+		if err := mergeWithExtensions(overlay, cfgUpdate.CollectorConfig); err != nil {
 			return nil, fmt.Errorf("failed to merge collector otel config: %w", err)
 		}
 	}
@@ -525,7 +510,7 @@ func (m *OTelManager) buildMergedConfig(
 	}
 
 	// if the otel log level is unset, use the most verbose level across agent and all units
-	minLogLevel := component.MinLogLevel(cfgUpdate.agentLogLevel, cfgUpdate.components)
+	minLogLevel := component.MinLogLevel(cfgUpdate.AgentLogLevel, cfgUpdate.Components)
 	if err := maybeInjectLogLevel(overlay, minLogLevel); err != nil {
 		return nil, err
 	}
@@ -657,18 +642,6 @@ func generateUserAgent(agentInfo info.Agent) string {
 	}
 
 	return useragent.UserAgentWithBeatTelemetry("Agent", agentInfo.Version(), mode, unprivileged, release.FIPSDistribution(), uaOpts...)
-}
-
-// monitoringHostname returns the hostname for the collector's monitoring events: the agent's hostname, or the OS
-// hostname if the host information isn't available.
-func (m *OTelManager) monitoringHostname(ctx context.Context) string {
-	host, err := m.hostInfo.Get(ctx)
-	if err == nil {
-		return host.Hostname
-	}
-	m.managerLogger.Debugf("Failed to get the host information for monitoring events, using the OS hostname: %v", err)
-	name, _ := os.Hostname()
-	return name
 }
 
 func monitoringEventTemplate(monitoring *monitoringCfg.MonitoringConfig, agentInfo info.Agent, hostname string) map[string]any {
@@ -937,15 +910,17 @@ func (m *OTelManager) applyMergedConfig(
 	return nil
 }
 
-// Update sends collector configuration and component updates to the manager's run loop.
-func (m *OTelManager) Update(cfg *confmap.Conf, monitoring *monitoringCfg.MonitoringConfig, ll logp.Level, components []component.Component) {
-	cfgUpdate := configUpdate{
-		collectorCfg:  cfg,
-		monitoringCfg: monitoring,
-		components:    components,
-		agentLogLevel: ll,
-	}
+// ConfigUpdate contains the coordinator inputs for rendering the collector configuration.
+type ConfigUpdate struct {
+	CollectorConfig  *confmap.Conf
+	MonitoringConfig *monitoringCfg.MonitoringConfig
+	AgentLogLevel    logp.Level
+	Components       []component.Component
+	Hostname         string
+}
 
+// Update sends collector configuration and component updates to the manager's run loop.
+func (m *OTelManager) Update(cfgUpdate ConfigUpdate) {
 	// we care only about the latest config update
 	select {
 	case <-m.updateCh:
