@@ -5,7 +5,6 @@
 package manager
 
 import (
-	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -15,8 +14,6 @@ import (
 	"github.com/elastic/elastic-agent-client/v7/pkg/client"
 	"github.com/elastic/elastic-agent-client/v7/pkg/proto"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/info"
-	"github.com/elastic/elastic-agent/internal/pkg/config"
-	"github.com/elastic/elastic-agent/pkg/features"
 )
 
 var testAgentMetadata = AgentMetadata{
@@ -27,17 +24,6 @@ var testAgentMetadata = AgentMetadata{
 		Tags:     []string{"tag1", "tag2"},
 	},
 	Hostname: "Test-Host",
-}
-
-func testAgentInfo(t *testing.T) *info.MockAgent {
-	agentInfo := info.NewMockAgent(t)
-	agentInfo.EXPECT().AgentID().Return("test-agent-id").Maybe()
-	agentInfo.EXPECT().Version().Return("9.6.0").Maybe()
-	agentInfo.EXPECT().Snapshot().Return(true).Maybe()
-	agentInfo.EXPECT().IsStandalone().Return(false).Maybe()
-	agentInfo.EXPECT().Unprivileged().Return(false).Maybe()
-	agentInfo.EXPECT().GetTags().Return([]string{"tag1"}).Maybe()
-	return agentInfo
 }
 
 func TestInjectAgentMetadataProcessor(t *testing.T) {
@@ -87,12 +73,12 @@ func TestInjectAgentMetadataProcessor(t *testing.T) {
 	// Injecting into an empty config shows what's added: only the processor and the processor lists of the logs
 	// pipelines that don't have it yet.
 	added := confmap.New()
-	require.NoError(t, injectAgentMetadataProcessor(added, input, testAgentInfo(t), "Test-Host"))
+	require.NoError(t, injectAgentMetadataProcessor(added, input, testAgentMetadata))
 	assert.Equal(t, newCfg().ToStringMap(), input.ToStringMap(), "collector config must not be modified")
 	assert.Equal(t, map[string]any{
 		"processors": map[string]any{
 			agentMetadataProcessorID: confmap.NewFromStringMap(
-				AgentMetadataProcessorConfig(newAgentMetadata(testAgentInfo(t), "Test-Host"))).ToStringMap(),
+				AgentMetadataProcessorConfig(testAgentMetadata)).ToStringMap(),
 		},
 		"service": map[string]any{
 			"pipelines": map[string]any{
@@ -104,14 +90,14 @@ func TestInjectAgentMetadataProcessor(t *testing.T) {
 	}, added.ToStringMap())
 
 	merged := newCfg()
-	require.NoError(t, injectAgentMetadataProcessor(merged, input, testAgentInfo(t), "Test-Host"))
+	require.NoError(t, injectAgentMetadataProcessor(merged, input, testAgentMetadata))
 	assert.Equal(t, []any{"batch", agentMetadataProcessorID}, merged.Get("service::pipelines::logs/with_processors::processors"))
 	assert.Equal(t, []any{agentMetadataProcessorID}, merged.Get("service::pipelines::logs/already_added::processors"))
 	assert.Equal(t, []any{"batch"}, merged.Get("service::pipelines::metrics::processors"))
 	assert.True(t, merged.IsSet("processors::batch"), "existing processors must be kept")
 
 	again := confmap.New()
-	require.NoError(t, injectAgentMetadataProcessor(again, merged, testAgentInfo(t), "Test-Host"))
+	require.NoError(t, injectAgentMetadataProcessor(again, merged, testAgentMetadata))
 	assert.Empty(t, again.ToStringMap(), "nothing must be added once every logs pipeline has the processor")
 }
 
@@ -122,7 +108,6 @@ func TestInjectAgentMetadataProcessorNoHostname(t *testing.T) {
 	agentInfo.EXPECT().Snapshot().Return(false)
 	agentInfo.EXPECT().IsStandalone().Return(false).Maybe()
 	agentInfo.EXPECT().Unprivileged().Return(false).Maybe()
-	agentInfo.EXPECT().GetTags().Return(nil).Maybe()
 	cfg := confmap.NewFromStringMap(map[string]any{
 		"service": map[string]any{
 			"pipelines": map[string]any{
@@ -135,8 +120,9 @@ func TestInjectAgentMetadataProcessorNoHostname(t *testing.T) {
 	})
 
 	added := confmap.New()
-	require.NoError(t, injectAgentMetadataProcessor(added, cfg, agentInfo, ""))
-	expected := AgentMetadataProcessorConfig(newAgentMetadata(agentInfo, ""))
+	meta := newAgentMetadata(agentInfo, "", nil)
+	require.NoError(t, injectAgentMetadataProcessor(added, cfg, meta))
+	expected := AgentMetadataProcessorConfig(meta)
 	assert.Equal(t, confmap.NewFromStringMap(expected).ToStringMap(), added.Get("processors::"+agentMetadataProcessorID),
 		"agent.name must be skipped when the hostname is unknown")
 }
@@ -156,9 +142,9 @@ func TestInjectAgentMetadataProcessorNoLogsPipelines(t *testing.T) {
 	})
 
 	added := confmap.New()
-	require.NoError(t, injectAgentMetadataProcessor(added, cfg, testAgentInfo(t), "Test-Host"))
+	require.NoError(t, injectAgentMetadataProcessor(added, cfg, testAgentMetadata))
 	assert.False(t, added.IsSet("processors"), "processor must not be defined when no pipeline uses it")
-	require.NoError(t, injectAgentMetadataProcessor(added, nil, testAgentInfo(t), "Test-Host"))
+	require.NoError(t, injectAgentMetadataProcessor(added, nil, testAgentMetadata))
 	assert.Empty(t, added.ToStringMap())
 }
 
@@ -197,40 +183,23 @@ func statements(t *testing.T, cfg map[string]any) []string {
 }
 
 func TestNewAgentMetadata(t *testing.T) {
-	originalValue := features.IncludeTagsInEvents()
-	t.Cleanup(func() {
-		require.NoError(t, features.Apply(config.MustNewConfigFrom(map[string]any{
-			"agent.features.include_tags_in_events.enabled": originalValue,
-		})))
-	})
+	// The tags come from the coordinator, so agentInfo must not be asked for them.
 	agentInfo := info.NewMockAgent(t)
 	agentInfo.EXPECT().AgentID().Return("test-agent-id")
 	agentInfo.EXPECT().Version().Return("9.6.0")
 	agentInfo.EXPECT().Snapshot().Return(true)
 	agentInfo.EXPECT().IsStandalone().Return(false)
 	agentInfo.EXPECT().Unprivileged().Return(true)
-	agentInfo.EXPECT().GetTags().Return([]string{"tag1"}).Maybe()
 
-	for _, includeTags := range []bool{false, true} {
-		t.Run(fmt.Sprintf("include tags %t", includeTags), func(t *testing.T) {
-			require.NoError(t, features.Apply(config.MustNewConfigFrom(map[string]any{
-				"agent.features.include_tags_in_events.enabled": includeTags,
-			})))
-			var tags []string
-			if includeTags {
-				tags = []string{"tag1"}
-			}
-			assert.Equal(t, AgentMetadata{
-				AgentInfo: client.AgentInfo{
-					ID:           "test-agent-id",
-					Version:      "9.6.0",
-					Snapshot:     true,
-					ManagedMode:  proto.AgentManagedMode_MANAGED,
-					Unprivileged: true,
-					Tags:         tags,
-				},
-				Hostname: "Test-Host",
-			}, newAgentMetadata(agentInfo, "Test-Host"))
-		})
-	}
+	assert.Equal(t, AgentMetadata{
+		AgentInfo: client.AgentInfo{
+			ID:           "test-agent-id",
+			Version:      "9.6.0",
+			Snapshot:     true,
+			ManagedMode:  proto.AgentManagedMode_MANAGED,
+			Unprivileged: true,
+			Tags:         []string{"tag1"},
+		},
+		Hostname: "Test-Host",
+	}, newAgentMetadata(agentInfo, "Test-Host", []string{"tag1"}))
 }

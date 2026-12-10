@@ -7,8 +7,10 @@
 package manager
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -25,8 +27,10 @@ import (
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/info"
 	componentmonitoring "github.com/elastic/elastic-agent/internal/pkg/agent/application/monitoring/component"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
+	agentconfig "github.com/elastic/elastic-agent/internal/pkg/config"
 	"github.com/elastic/elastic-agent/internal/pkg/core/monitoring/config"
 	"github.com/elastic/elastic-agent/pkg/component"
+	"github.com/elastic/elastic-agent/pkg/features"
 )
 
 // mergeAppendGate is the confmap feature gate the agent turns on at startup. It changes how
@@ -331,6 +335,7 @@ func TestBuildMergedConfigAgentMetadataProcessor(t *testing.T) {
 			}),
 			Components: []component.Component{testComponent("test-component")},
 			Hostname:   "Test-Host",
+			AgentTags:  []string{"test-tag"},
 		}
 
 		result, err := m.buildMergedConfig(cfgUpdate, &info.AgentInfo{}, logp.NewNopLogger())
@@ -349,7 +354,57 @@ func TestBuildMergedConfigAgentMetadataProcessor(t *testing.T) {
 		}
 		assert.True(t, result.IsSet("processors::batch"))
 		assert.True(t, result.IsSet("processors::"+agentMetadataProcessorID))
-		assert.Contains(t, fmt.Sprint(result.Get("processors::"+agentMetadataProcessorID)), "Test-Host",
-			"agent.name must be the hostname from the update")
+		processorCfg := fmt.Sprint(result.Get("processors::" + agentMetadataProcessorID))
+		assert.Contains(t, processorCfg, "Test-Host", "agent.name must be the hostname from the update")
+		assert.Contains(t, processorCfg, "test-tag", "tags must be the tags from the update")
 	})
+}
+
+// TestBuildMergedConfigAgentTagsRace verifies that building the config doesn't read the agent tags from the agent
+// info, which the coordinator changes concurrently. It only fails when run with -race.
+func TestBuildMergedConfigAgentTagsRace(t *testing.T) {
+	pathstest.SetTop(t, t.TempDir())
+	originalValue := features.IncludeTagsInEvents()
+	t.Cleanup(func() {
+		require.NoError(t, features.Apply(agentconfig.MustNewConfigFrom(map[string]any{
+			"agent.features.include_tags_in_events.enabled": originalValue,
+		})))
+	})
+	require.NoError(t, features.Apply(agentconfig.MustNewConfigFrom(map[string]any{
+		"agent.features.include_tags_in_events.enabled": true,
+	})))
+
+	agentInfo := &info.AgentInfo{}
+	m := &OTelManager{healthCheckExtComponentID: "healthcheckv2/test"}
+	update := ConfigUpdate{
+		CollectorConfig: confmap.NewFromStringMap(map[string]any{
+			"receivers": map[string]any{"nop": map[string]any{}},
+			"exporters": map[string]any{"nop": map[string]any{}},
+			"service": map[string]any{
+				"pipelines": map[string]any{
+					"logs": map[string]any{
+						"receivers": []any{"nop"},
+						"exporters": []any{"nop"},
+					},
+				},
+			},
+		}),
+		Hostname:  "Test-Host",
+		AgentTags: []string{"test-tag"},
+	}
+
+	// Like the coordinator applying a policy that changes the tags.
+	ctx, cancel := context.WithCancel(t.Context())
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for ctx.Err() == nil {
+			agentInfo.SetTags([]string{"policy-tag"})
+		}
+	})
+	for range 20 {
+		_, err := m.buildMergedConfig(update, agentInfo, logp.NewNopLogger())
+		require.NoError(t, err)
+	}
+	cancel()
+	wg.Wait()
 }

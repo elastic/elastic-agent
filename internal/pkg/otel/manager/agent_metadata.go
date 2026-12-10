@@ -14,7 +14,6 @@ import (
 	"github.com/elastic/elastic-agent-client/v7/pkg/client"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/info"
 	"github.com/elastic/elastic-agent/pkg/component/runtime"
-	"github.com/elastic/elastic-agent/pkg/features"
 )
 
 // agentMetadataProcessorID is the ID of the transform processor injected into the logs pipelines of the
@@ -28,13 +27,9 @@ type AgentMetadata struct {
 	Hostname string
 }
 
-// newAgentMetadata returns the identity of the agent described by agentInfo, with the tags included under the same
-// condition as for components.
-func newAgentMetadata(agentInfo info.Agent, hostname string) AgentMetadata {
-	var tags []string
-	if features.IncludeTagsInEvents() {
-		tags = agentInfo.GetTags()
-	}
+// newAgentMetadata returns the identity of the agent described by agentInfo, with the given hostname and tags, which
+// can change at runtime and so come from the coordinator rather than agentInfo.
+func newAgentMetadata(agentInfo info.Agent, hostname string, tags []string) AgentMetadata {
 	return AgentMetadata{
 		AgentInfo: client.AgentInfo{
 			ID:           agentInfo.AgentID(),
@@ -117,10 +112,10 @@ func ottlString(s string) string {
 	return fmt.Sprintf("%q", s)
 }
 
-// injectAgentMetadataProcessor adds the agent metadata processor to config and appends it to the logs pipelines of
-// collectorCfg, which config must already include. Only the pipelines are copied from collectorCfg, as the rest of
-// it can be large.
-func injectAgentMetadataProcessor(config, collectorCfg *confmap.Conf, agentInfo info.Agent, hostname string) error {
+// injectAgentMetadataProcessor adds the agent metadata processor for meta to config, and appends it to the logs
+// pipelines of collectorCfg, which config must already include. Only the pipelines are copied from collectorCfg, as
+// the rest of it can be large.
+func injectAgentMetadataProcessor(config, collectorCfg *confmap.Conf, meta AgentMetadata) error {
 	if collectorCfg == nil {
 		return nil
 	}
@@ -162,7 +157,7 @@ func injectAgentMetadataProcessor(config, collectorCfg *confmap.Conf, agentInfo 
 	// only appends to the receiver, exporter and extension lists.
 	return config.Merge(confmap.NewFromStringMap(map[string]any{
 		"processors": map[string]any{
-			agentMetadataProcessorID: AgentMetadataProcessorConfig(newAgentMetadata(agentInfo, hostname)),
+			agentMetadataProcessorID: AgentMetadataProcessorConfig(meta),
 		},
 		"service": map[string]any{
 			"pipelines": updated,
