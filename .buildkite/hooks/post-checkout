@@ -69,6 +69,16 @@ checkout_merge() {
         git merge --abort
         exit ${merge_result}
     }
+
+    # The merge moves the beats gitlink to the merged commit (usually the
+    # target branch's, when the PR branch predates a beats bump), but leaves
+    # the submodule working tree at the PR's commit. Check it out at the
+    # merged commit so the build uses the beats it would be merged with;
+    # otherwise check-ci reports beats as modified and packaging switches it
+    # mid-build.  Fetches the commit if the git mirror doesn't have it yet.
+    if [[ -e beats/.git ]]; then
+        git submodule update --init --recursive -- beats
+    fi
 }
 
 pull_request="${BUILDKITE_PULL_REQUEST:-false}"

@@ -29,6 +29,7 @@ import (
 	"github.com/elastic/elastic-agent/internal/pkg/core/monitoring/config"
 	"github.com/elastic/elastic-agent/internal/pkg/diagnostics"
 	"github.com/elastic/elastic-agent/internal/pkg/fleetapi/acker"
+	"github.com/elastic/elastic-agent/internal/pkg/otel/extension/elasticdiagnostics/diagnosticstest"
 	"github.com/elastic/elastic-agent/pkg/component"
 	"github.com/elastic/elastic-agent/pkg/component/runtime"
 	"github.com/elastic/elastic-agent/pkg/control/v2/cproto"
@@ -422,7 +423,7 @@ func TestDiagnosticsHandlerWithEDOT(t *testing.T) {
 	err := os.MkdirAll(path.Join(tempAgentRoot, "data"), 0755)
 	require.NoError(t, err)
 	called := false
-	s := NewMockServer(t, paths.DiagnosticsExtensionSocket(), &called, nil)
+	s := diagnosticstest.NewMockServer(t, paths.DiagnosticsExtensionSocket(), &called, nil)
 	defer func() {
 		require.NoError(t, s.Shutdown(context.Background()))
 	}()

@@ -83,10 +83,15 @@ func TestPolicyChangeNotAcknowledgedOnStateStoreFail(t *testing.T) {
 	stateDir := stateDirs[len(stateDirs)-1]
 	t.Logf("versioned state directory: %s", stateDir)
 
-	initialAgent, err := info.KibanaClient.GetAgent(ctx, kibana.GetAgentRequest{ID: agentID})
-	require.NoError(t, err)
-	initialRevision := initialAgent.PolicyRevision
-	t.Logf("initial policy revision: %d", initialRevision)
+	// Wait until the agent has the latest revision of its policy, so no
+	// acknowledgement is pending when the state store is locked.
+	require.EventuallyWithT(t, func(c *assert.CollectT) {
+		latest, err := info.KibanaClient.GetPolicy(ctx, policy.ID)
+		require.NoError(c, err)
+		agent, err := info.KibanaClient.GetAgent(ctx, kibana.GetAgentRequest{ID: agentID})
+		require.NoError(c, err)
+		require.Equal(c, latest.Revision, agent.PolicyRevision)
+	}, 6*time.Minute, 5*time.Second, "agent did not reach the latest revision of its policy")
 
 	// Block state store writes before triggering the policy change.
 	// chattr +i makes the directory immutable so no new files can be created
@@ -98,6 +103,12 @@ func TestPolicyChangeNotAcknowledgedOnStateStoreFail(t *testing.T) {
 			t.Errorf("failed to clear immutable flag on state dir: %v: %s", err, out)
 		}
 	})
+
+	// The agent must keep this revision while the state store is locked.
+	lockedAgent, err := info.KibanaClient.GetAgent(ctx, kibana.GetAgentRequest{ID: agentID})
+	require.NoError(t, err)
+	lockedRevision := lockedAgent.PolicyRevision
+	t.Logf("policy revision when the state store was locked: %d", lockedRevision)
 
 	// Trigger a policy change from Fleet.
 	updatePolicyReq := kibana.AgentPolicyUpdateRequest{
@@ -113,10 +124,10 @@ func TestPolicyChangeNotAcknowledgedOnStateStoreFail(t *testing.T) {
 
 	// The agent must not advance the policy revision while the state store is unwritable.
 	require.Never(t,
-		tools.IsMinPolicyRevision(ctx, t, info.KibanaClient, agentID, targetRevision),
+		tools.IsPolicyRevision(ctx, t, info.KibanaClient, agentID, targetRevision),
 		90*time.Second,
 		10*time.Second,
-		"policy was acknowledged despite state store write failure (expected revision to stay at %d)", initialRevision,
+		"policy was acknowledged despite state store write failure (expected revision to stay at %d)", lockedRevision,
 	)
 
 	// Stop the agent while the state store is still read-only, mirroring the
@@ -124,10 +135,10 @@ func TestPolicyChangeNotAcknowledgedOnStateStoreFail(t *testing.T) {
 	out, err = exec.CommandContext(ctx, "sudo", "systemctl", "stop", "elastic-agent").CombinedOutput()
 	require.NoError(t, err, "failed to stop elastic-agent: %s", out)
 
-	// Confirm the revision is still at the initial value after the agent stops.
+	// Confirm the revision did not change while the state store was locked.
 	stoppedAgent, err := info.KibanaClient.GetAgent(ctx, kibana.GetAgentRequest{ID: agentID})
 	require.NoError(t, err)
-	require.Equal(t, initialRevision, stoppedAgent.PolicyRevision,
+	require.Equal(t, lockedRevision, stoppedAgent.PolicyRevision,
 		"policy revision advanced while state store was read-only")
 
 	// Restore write access, then start the agent.
@@ -139,7 +150,7 @@ func TestPolicyChangeNotAcknowledgedOnStateStoreFail(t *testing.T) {
 
 	// Fleet re-delivers; the agent must apply and acknowledge the policy.
 	require.Eventually(t,
-		tools.IsMinPolicyRevision(ctx, t, info.KibanaClient, agentID, targetRevision),
+		tools.IsPolicyRevision(ctx, t, info.KibanaClient, agentID, targetRevision),
 		8*time.Minute,
 		10*time.Second,
 		"agent did not reach policy revision %d after restart with write access restored", targetRevision,
