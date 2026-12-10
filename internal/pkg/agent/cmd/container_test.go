@@ -19,13 +19,7 @@ import (
 	"testing"
 	"time"
 
-<<<<<<< HEAD
 	"gopkg.in/yaml.v2"
-=======
-	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths/pathstest"
-
-	"gopkg.in/yaml.v3"
->>>>>>> 1c9a1d7 (test: restore the global paths after each test (#18137))
 
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -33,6 +27,7 @@ import (
 	"github.com/elastic/beats/v7/pkg/kibana"
 	"github.com/elastic/beats/v7/pkg/testing/certutil"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
+	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths/pathstest"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/secret"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/configuration"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/storage"

@@ -169,7 +169,6 @@ func TestRunLoadConfig(t *testing.T) {
 func TestApplyCustomLogsPath(t *testing.T) {
 	const customPath = "/tmp/custom-logs"
 
-<<<<<<< HEAD
 	// Mirrors the shipped default: to_stderr wins over to_files.
 	toStderrYAML := []byte(`agent:
   logging:
@@ -198,18 +197,8 @@ func TestApplyCustomLogsPath(t *testing.T) {
 		},
 	}
 
-	origCfgDir := paths.Config()
-	origLogsPath := paths.Logs()
-	t.Cleanup(func() {
-		paths.SetConfig(origCfgDir)
-		paths.SetLogs(origLogsPath)
-=======
-	paths.SetupFlags()
+	pathstest.SetConfig(t, paths.Config())
 	pathstest.SetLogs(t, paths.Logs())
-	t.Cleanup(func() {
-		require.NoError(t, flag.CommandLine.Set("path.logs", ""))
->>>>>>> 1c9a1d7 (test: restore the global paths after each test (#18137))
-	})
 
 	for name, tt := range tests {
 		require.NoError(t, flag.CommandLine.Set("path.logs", "")) // reset flag before each test
@@ -219,7 +208,7 @@ func TestApplyCustomLogsPath(t *testing.T) {
 			}
 
 			dir := t.TempDir()
-			paths.SetConfig(dir)
+			pathstest.SetConfig(t, dir)
 			require.NoError(t, os.WriteFile(filepath.Join(dir, paths.DefaultConfigName), toStderrYAML, 0o644))
 
 			cfg, err := configuration.LoadConfig(t.Context(), nil)
