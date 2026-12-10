@@ -214,6 +214,15 @@ RUN echo \
     {{ $beatHome }}/.cache \
     | xargs -IDIR sh -c 'mkdir -p DIR && chmod 0775 DIR'
 
+# Node.js >= 26 official Linux binaries dynamically link against libatomic.so.1,
+# which is not part of the UBI minimal base image.
+RUN for iter in {1..10}; do \
+        microdnf -y install --nodocs libatomic && \
+        microdnf clean all && \
+        exit_code=0 && break || exit_code=$? && echo "microdnf error: retry $iter in 10s" && sleep 10; \
+    done; \
+    (exit $exit_code)
+
 # Setup synthetics env vars
 ENV ELASTIC_SYNTHETICS_CAPABLE=true
 ENV ELASTIC_AGENT_COMPLETE=true
