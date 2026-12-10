@@ -97,11 +97,6 @@ func (runner *HeartbeatRunner) SetupSuite() {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
 
-<<<<<<< HEAD
-	require.NoError(t, fleettools.UpdateESOutputPreset(ctx, runner.info.KibanaClient, fleettools.DefaultFleetOutputID, fleettools.OutputPresetLatency))
-	policyResp, agentID, err := tools.InstallAgentWithPolicy(ctx, t, installOpts, runner.agentFixture, runner.info.KibanaClient, basePolicy)
-	require.NoError(t, err)
-=======
 	// Exporter requests retain output parameters, but the Beatsauth endpoint used
 	// by Heartbeat's monitor-state client must not include them. The parameters
 	// are set on a dedicated output, because the default output is shared by all tests.
@@ -113,15 +108,8 @@ func (runner *HeartbeatRunner) SetupSuite() {
 `,
 		}), "creating a Fleet Elasticsearch output with query parameters")
 
-	policyResp, err := runner.info.KibanaClient.CreatePolicy(ctx, basePolicy)
-	require.NoError(t, err, "creating Fleet agent policy")
-
-	enrollmentToken, err := tools.CreateEnrollmentToken(t, ctx, runner.info.KibanaClient, policyResp.ID)
-	require.NoError(t, err, "creating Fleet enrollment token")
-
-	fleetServerURL, err := fleettools.DefaultURL(ctx, runner.info.KibanaClient)
-	require.NoError(t, err, "getting default Fleet Server URL")
->>>>>>> e6ad8b1 (Stop integration tests from changing each other's policy revisions (#18270))
+	policyResp, agentID, err := tools.InstallAgentWithPolicy(ctx, t, installOpts, runner.agentFixture, runner.info.KibanaClient, basePolicy)
+	require.NoError(t, err)
 
 	runner.agentID = agentID
 	runner.policyID = policyResp.ID
@@ -367,7 +355,8 @@ func (runner *HeartbeatOTelRunner) SetupSuite() {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
 
-	require.NoError(t, fleettools.UpdateESOutputPreset(ctx, runner.info.KibanaClient, fleettools.DefaultFleetOutputID, fleettools.OutputPresetLatency))
+	require.NoError(t, fleettools.AssignOutputLikeDefault(ctx, runner.info.KibanaClient, &basePolicy,
+		fleettools.ElasticsearchOutputSettings{Preset: fleettools.OutputPresetLatency}))
 	policyResp, agentID, err := tools.InstallAgentWithPolicy(ctx, t, installOpts, runner.agentFixture, runner.info.KibanaClient, basePolicy)
 	require.NoError(t, err)
 
