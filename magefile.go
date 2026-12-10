@@ -3890,6 +3890,257 @@ func (Otel) Readme() error {
 	return nil
 }
 
+<<<<<<< HEAD
+=======
+func (Otel) MetricbeatPrepareLightModules() error {
+	return metricbeat.PrepareLightModulesPackaging(
+		filepath.Join("beats", "x-pack", "metricbeat", "module"), // x-pack/metricbeat
+		filepath.Join("beats", "metricbeat", "module"),           // metricbeat (oss)
+	)
+}
+
+// StripOsquerydGolangCrossBuild runs inside of the cross-build container.
+// Don't call directly; this is called from otel:osquerybeatFetchOsqueryDistros.
+func (Otel) StripOsquerydGolangCrossBuild(ctx context.Context) error {
+	cfg := devtools.SettingsFromContext(ctx)
+	for _, platform := range cfg.GetPlatforms() {
+		if platform.GOOS() != os.Getenv("GOOS") || platform.Arch() != os.Getenv("GOARCH") {
+			// only run on specific os/arch combination
+			continue
+		}
+
+		switch platform.GOOS() {
+		case "linux":
+			var stripCmd string
+			var binaryPath string
+			switch platform.Arch() {
+			case "amd64":
+				stripCmd = "x86_64-linux-gnu-strip"
+				binaryPath = "build/data/install/linux/amd64/osqueryd"
+			case "arm64":
+				stripCmd = "aarch64-linux-gnu-strip"
+				binaryPath = "build/data/install/linux/arm64/osqueryd"
+			default:
+				return fmt.Errorf("unsupported linux architecture %s", platform.Arch())
+			}
+			if err := sh.RunV(stripCmd, binaryPath); err != nil {
+				return fmt.Errorf("failed to strip osqueryd: %w", err)
+			}
+
+		case "darwin":
+			var lipoArch string
+			switch platform.Arch() {
+			case "amd64":
+				lipoArch = "x86_64"
+			case "arm64":
+				lipoArch = "arm64"
+			default:
+				return fmt.Errorf("unsupported darwin architecture %s", platform.Arch())
+			}
+			binaryPath := filepath.Join("build", "data", "install", "darwin", platform.Arch(),
+				"osquery.app", "Contents", "MacOS", "osqueryd")
+			if err := sh.RunV("lipo", "-thin", lipoArch, binaryPath, "-output", binaryPath); err != nil {
+				return fmt.Errorf("failed to thin osqueryd for darwin/%s: %w", platform.Arch(), err)
+			}
+			if err := sh.RunV("llvm-strip", binaryPath); err != nil {
+				return fmt.Errorf("failed to strip osqueryd for darwin/%s: %w", platform.Arch(), err)
+			}
+
+		default:
+			return fmt.Errorf("unsupported OS %s for osqueryd stripping", platform.GOOS())
+		}
+	}
+
+	return nil
+}
+
+func (Otel) OsquerybeatFetchOsqueryDistros(ctx context.Context) error {
+	cfg := devtools.SettingsFromContext(ctx)
+	mg.Deps(osquerybeat.FetchOsqueryDistros)
+
+	// crossBuild container is used to strip the osqueryd binary (strip needs to be built for the specific
+	// os/architecture for it to work properly)
+	opts := []devtools.CrossBuildOption{devtools.WithName("strip-osqueryd"), devtools.WithTarget("otel:stripOsquerydGolangCrossBuild"), devtools.ForPlatforms("linux darwin")}
+	return devtools.CrossBuild(ctx, cfg, opts...)
+}
+
+// PrepareBeats converts the beats submodule's .git file to a real .git directory.
+// Git submodules by default have a .git file that points to the parent repo's .git/modules/<submodule> directory.
+// When running  crossbuild in Docker, only the submodule directory is mounted, so the reference to the parent's
+// .git/modules breaks. This function copies the actual git directory into the submodule so it works standalone
+// in Docker. Call restoreBeatsSubmodule after the build to restore the original state.
+func (Otel) PrepareBeats() error {
+	beatsGitPath := filepath.Join("beats", ".git")
+
+	// check if .git is a file (submodule) or directory (already converted)
+	info, err := os.Lstat(beatsGitPath)
+	if err != nil {
+		return fmt.Errorf("failed to stat beats/.git: %w", err)
+	}
+	if info.IsDir() {
+		// already a directory
+		return nil
+	}
+
+	// read the .git file to get the gitdir path
+	content, err := os.ReadFile(beatsGitPath)
+	if err != nil {
+		return fmt.Errorf("failed to read beats/.git file: %w", err)
+	}
+	gitdirLine := strings.TrimSpace(string(content))
+	if !strings.HasPrefix(gitdirLine, "gitdir: ") {
+		return fmt.Errorf("unexpected beats/.git content: %s", gitdirLine)
+	}
+	gitdirRelPath := strings.TrimPrefix(gitdirLine, "gitdir: ")
+
+	// verify the source git directory exists
+	gitdirAbsPath := filepath.Join("beats", gitdirRelPath)
+	if _, err := os.Stat(gitdirAbsPath); err != nil { //nolint:gosec // gitdirRelPath comes from the local beats/.git submodule metadata, not user input
+		return fmt.Errorf("git modules directory not found at %s: %w", gitdirAbsPath, err)
+	}
+
+	fmt.Printf(">> Converting beats submodule .git file to directory (source: %s)\n", gitdirAbsPath)
+
+	// remove the .git file and copy the directory
+	if err := os.Remove(beatsGitPath); err != nil {
+		return fmt.Errorf("failed to remove beats/.git file: %w", err)
+	}
+	copyOpts := filecopy.Options{
+		Skip: func(info os.FileInfo, src, dest string) (bool, error) {
+			switch {
+			case (info.Mode() & fs.ModeSocket) != 0:
+				return true, nil
+			default:
+				return false, nil
+			}
+		},
+	}
+	if err := filecopy.Copy(gitdirAbsPath, beatsGitPath, copyOpts); err != nil {
+		return fmt.Errorf("failed to copy git directory: %w", err)
+	}
+
+	// remove core.worktree from the copy (not the source) since the worktree path
+	// is relative to the original .git/modules/beats location and is invalid in the copy.
+	copyConfigPath := filepath.Join(beatsGitPath, "config")
+	if err := sh.Run("git", "config", "-f", copyConfigPath, "--unset", "core.worktree"); err != nil {
+		// exit code 5 means the key was not found, which is fine
+		if sh.ExitStatus(err) != 5 {
+			return fmt.Errorf("failed to unset core.worktree in copied git config: %w", err)
+		}
+	}
+
+	// If the CI checkout used a pre-baked git mirror (BUILDKITE_GIT_MIRRORS_PATH /opt/git-mirrors),
+	// git sets up the submodule with an alternates reference so objects are stored in the mirror,
+	// not locally. The beats crossbuild mage target launches Docker mounting only the beats directory,
+	// so the mirror path is not accessible inside the container and git commands fail with exit 128.
+	// Repack all reachable objects into a local pack file and remove the alternates entry so the
+	// copied .git directory is fully self-sufficient when mounted into Docker.
+	alternatesPath := filepath.Join(beatsGitPath, "objects", "info", "alternates")
+	if _, err := os.Stat(alternatesPath); err == nil {
+		fmt.Println(">> Repacking beats git objects to remove git-mirror alternates dependency")
+		if err := sh.Run("git", "-C", "beats", "repack", "-a", "-d"); err != nil {
+			return fmt.Errorf("failed to repack beats git objects: %w", err)
+		}
+		if err := os.Remove(alternatesPath); err != nil {
+			return fmt.Errorf("failed to remove beats git alternates file: %w", err)
+		}
+		fmt.Println(">> Beats git objects are now self-sufficient (alternates removed)")
+	}
+
+	fmt.Println(">> Successfully converted beats/.git to a directory")
+	return nil
+}
+
+// restoreBeatsSubmodule restores the beats submodule's .git file after PrepareBeats converted it to a directory.
+func restoreBeatsSubmodule() error {
+	beatsGitPath := filepath.Join("beats", ".git")
+
+	info, err := os.Lstat(beatsGitPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			// already a file or doesn't exist, nothing to revert
+			return nil
+		}
+		return fmt.Errorf("failed to stat %s: %w", beatsGitPath, err)
+	}
+	if !info.IsDir() {
+		// already a file, nothing to revert
+		return nil
+	}
+
+	// Point beats/.git back at the submodule's git directory, which PrepareBeats copied but left in place.
+	// Don't let "git submodule update" recreate it: that also checks beats out at the commit recorded in
+	// the parent repo, which differs from the working tree whenever the gitlink moved without a submodule
+	// update (for example after CI merges a PR into its target branch). Switching the tree here breaks
+	// builds that are compiling beats concurrently and throws away local beats changes.
+	modulesPath, err := sh.Output("git", "rev-parse", "--git-path", "modules/beats")
+	if err != nil {
+		return fmt.Errorf("failed to find the beats submodule git directory: %w", err)
+	}
+	modulesAbsPath, err := filepath.Abs(modulesPath)
+	if err != nil {
+		return fmt.Errorf("failed to resolve %s: %w", modulesPath, err)
+	}
+	if _, err := os.Stat(modulesAbsPath); err != nil {
+		return fmt.Errorf("beats submodule git directory not found at %s: %w", modulesAbsPath, err)
+	}
+	beatsAbsPath, err := filepath.Abs("beats")
+	if err != nil {
+		return fmt.Errorf("failed to resolve beats directory: %w", err)
+	}
+	gitdirRelPath, err := filepath.Rel(beatsAbsPath, modulesAbsPath)
+	if err != nil {
+		return fmt.Errorf("failed to compute beats gitdir path: %w", err)
+	}
+
+	// Remove the copied git directory
+	if err := os.RemoveAll(beatsGitPath); err != nil {
+		return fmt.Errorf("failed to remove beats/.git directory: %w", err)
+	}
+	gitFileContent := "gitdir: " + filepath.ToSlash(gitdirRelPath) + "\n"
+	if err := os.WriteFile(beatsGitPath, []byte(gitFileContent), 0o644); err != nil {
+		return fmt.Errorf("failed to write beats/.git file: %w", err)
+	}
+
+	fmt.Println(">> Reverted beats/.git to submodule reference")
+	return nil
+}
+
+func (Otel) OsquerybeatCrossBuildExt(ctx context.Context) error {
+	mg.Deps(Otel.PrepareBeats)
+	defer func() {
+		if err := restoreBeatsSubmodule(); err != nil {
+			fmt.Printf("WARNING: failed to revert beats .git: %v\n", err)
+		}
+	}()
+	fmt.Println("--- CrossBuild osquery-extension")
+	osquerybeatDir := filepath.Join("beats", "x-pack", "osquerybeat")
+
+	// The child mage process runs in the beats submodule, which has its own
+	// magefile and its own default platform list. Without an explicit
+	// PLATFORMS it would rebuild the osquery extension for every default
+	// platform, not the host-only set our own magefile computed.
+	cfg := devtools.SettingsFromContext(ctx)
+	env := map[string]string{
+		"PLATFORMS": strings.Join(cfg.GetPlatforms().Names(), " "),
+	}
+	if _, err := sh.Exec(env, os.Stdout, os.Stderr, "mage", "-d", osquerybeatDir, "crossBuildExt"); err != nil {
+		return fmt.Errorf("failed to run mage -d %s crossBuildExt: %w", osquerybeatDir, err)
+	}
+	return nil
+}
+
+func (Otel) Prepare(ctx context.Context) {
+	cfg := devtools.SettingsFromContext(ctx)
+	deps := []interface{}{Otel.MetricbeatPrepareLightModules}
+	if !cfg.Build.FIPSBuild {
+		// fips build doesn't embed osquerybeat
+		deps = append(deps, Otel.OsquerybeatFetchOsqueryDistros, Otel.OsquerybeatCrossBuildExt)
+	}
+	mg.Deps(deps...)
+}
+
+>>>>>>> d9f03ea (Fix spurious CI failures around beats submodule updates (#18485))
 type Helm mg.Namespace
 
 // RenderExamples runs the equivalent of `helm template` and `helm lint`
