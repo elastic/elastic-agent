@@ -42,19 +42,29 @@ jobs:
           go-version-file: .go-version
           cache: false
 
-      - name: Cache Go build outputs on release branches
-        if: github.event_name == 'push'
-        uses: actions/cache@v6
-        with: &go-build-cache
-          path: ${{ steps.go.outputs.GOCACHE }}
-          # macOS lint restores the root module cache using the test:unit key.
-          key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ matrix.mage_target }}-${{ hashFiles('go.sum', 'internal/edot/go.sum') }}
-          restore-keys: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ matrix.mage_target }}-
+      - name: Select Go build cache scope
+        id: cache-scope
+        env:
+          BRANCH: ${{ github.base_ref || github.ref_name }}
+          MAGE_TARGET: ${{ matrix.mage_target }}
+        run: |
+          # main/9.4/9.5/9.6 share go.sum closely enough (~85-90% overlap) to use
+          # the shared cache from go-cache-merge.yml, for both mage targets.
+          # 8.19's dependency graph has little overlap with main/9.x, so it keeps
+          # its own branch-scoped cache per mage target.
+          if [ "$BRANCH" = "8.19" ]; then
+            echo "prefix=${MAGE_TARGET}-8.19-" >> "$GITHUB_OUTPUT"
+          else
+            echo "prefix=test:unit-merged-" >> "$GITHUB_OUTPUT"
+          fi
 
-      - name: Restore Go build cache on pull requests
-        if: github.event_name == 'pull_request'
+      - name: Restore Go build cache
         uses: actions/cache/restore@v6
-        with: *go-build-cache
+        with:
+          path: &go-build-cache-path ${{ steps.go.outputs.GOCACHE }}
+          # macOS lint restores the root module cache using the test:unit prefix.
+          key: &go-build-cache-key go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ steps.cache-scope.outputs.prefix }}${{ hashFiles('go.sum', 'internal/edot/go.sum') }}
+          restore-keys: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ steps.cache-scope.outputs.prefix }}
 
       - name: Install make
         run: |
@@ -66,3 +76,10 @@ jobs:
 
       - name: mage ${{ matrix.mage_target }}
         run: RACE_DETECTOR=true mage ${{ matrix.mage_target }}
+
+      - name: Cache Go build outputs on 8.19
+        if: success() && github.event_name == 'push' && github.ref_name == '8.19'
+        uses: actions/cache/save@v6
+        with:
+          path: *go-build-cache-path
+          key: *go-build-cache-key
