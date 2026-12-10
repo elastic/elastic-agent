@@ -43,6 +43,11 @@ import (
 	"github.com/elastic/elastic-agent/internal/pkg/capabilities"
 	"github.com/elastic/elastic-agent/internal/pkg/config"
 	"github.com/elastic/elastic-agent/internal/pkg/fleetapi/acker"
+<<<<<<< HEAD
+=======
+	otelmanager "github.com/elastic/elastic-agent/internal/pkg/otel/manager"
+	"github.com/elastic/elastic-agent/internal/pkg/release"
+>>>>>>> 95e6e46 (Update the OTel configuration when the hostname changes (#18344))
 	"github.com/elastic/elastic-agent/pkg/component"
 	"github.com/elastic/elastic-agent/pkg/component/runtime"
 	agentclient "github.com/elastic/elastic-agent/pkg/control/v2/client"
@@ -1014,6 +1019,488 @@ func TestCoordinator_UpgradeDetails(t *testing.T) {
 	require.Equal(t, expectedErr.Error(), coord.state.UpgradeDetails.Metadata.ErrorMsg)
 }
 
+<<<<<<< HEAD
+=======
+func Test_ApplyPersistedConfig(t *testing.T) {
+	cfgFile := filepath.Join(".", "testdata", "overrides.yml")
+
+	testCases := []struct {
+		name               string
+		featureEnable      bool
+		expectedLogs       bool
+		expectedOutputType string
+	}{
+		{name: "enabled", featureEnable: true, expectedLogs: false, expectedOutputType: "kafka"},
+		{name: "disabled", featureEnable: false, expectedLogs: true, expectedOutputType: "elasticsearch"},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := config.LoadFile(filepath.Join(".", "testdata", "config.yaml"))
+			require.NoError(t, err)
+
+			testLogger, observedLogs := loggertest.New("")
+			err = applyPersistedConfig(testLogger, cfg, cfgFile, func() bool { return tc.featureEnable })
+			require.NoError(t, err)
+
+			found := false
+			// check that a log message was emitted about disabling kafka output
+			logs := observedLogs.All()
+			for _, logEntry := range logs {
+				if strings.Contains(logEntry.Message, "is disabled") {
+					found = true
+					break
+				}
+			}
+
+			require.NotEqualf(t, tc.featureEnable, found, "expected log message")
+
+			c := &configuration.Configuration{}
+			require.NoError(t, cfg.Agent.Unpack(&c))
+
+			require.Equal(t, tc.expectedLogs, c.Settings.MonitoringConfig.MonitorLogs)
+			require.True(t, c.Settings.MonitoringConfig.MonitorMetrics)
+			require.True(t, c.Settings.MonitoringConfig.Enabled)
+
+			// make sure output is not kafka
+			oc, err := cfg.Agent.Child("outputs", -1)
+			require.NoError(t, err)
+
+			do, err := oc.Child("default", -1)
+			require.NoError(t, err)
+			outputType, err := do.String("type", -1)
+			require.NoError(t, err)
+			assert.Equal(t, tc.expectedOutputType, outputType, "output type should be %s, got %s", tc.expectedOutputType, outputType)
+		})
+	}
+}
+
+func TestExtensionsAreMergedInOrder(t *testing.T) {
+	testCases := []struct {
+		name                    string
+		fleetFile               string
+		persistedFile           string
+		expectedExtensionsOrder []string
+	}{
+		{
+			name:          "extensions are merged in the order of the source file",
+			fleetFile:     filepath.Join(".", "testdata", "config_fleet.yaml"),
+			persistedFile: filepath.Join(".", "testdata", "service_populated.yaml"),
+			expectedExtensionsOrder: []string{
+				"headers_setter/fleet",
+				"headers_setter/api_key",
+				"headers_setter/persisted",
+			},
+		},
+		{
+			name:          "extensions are merged in the order of the source file",
+			fleetFile:     filepath.Join(".", "testdata", "config_fleet.yaml"),
+			persistedFile: filepath.Join(".", "testdata", "service_populated_with_dup.yaml"),
+			expectedExtensionsOrder: []string{
+				"headers_setter/fleet",
+				"headers_setter/api_key",
+				"headers_setter/persisted",
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			fleetCfg, err := config.LoadFile(tc.fleetFile)
+			require.NoError(t, err)
+
+			testLogger, _ := loggertest.New("")
+
+			registry := featuregate.GlobalRegistry()
+			require.NoError(t, registry.Set("confmap.enableMergeAppendOption", true))
+			t.Cleanup(func() {
+				_ = registry.Set("confmap.enableMergeAppendOption", false)
+			})
+
+			err = applyPersistedConfig(testLogger, fleetCfg, tc.persistedFile)
+			require.NoError(t, err)
+
+			// verify extensions contain both values
+			extensions, ok := fleetCfg.OTel.Get("extensions").(map[string]interface{})
+			require.True(t, ok)
+			require.Equal(t, len(tc.expectedExtensionsOrder), len(extensions))
+			for _, ext := range tc.expectedExtensionsOrder {
+				_, ok = extensions[ext]
+				require.True(t, ok)
+			}
+
+			// verify service contains both values in service.extensions array
+
+			serviceExtensions, ok := fleetCfg.OTel.Get("service::extensions").([]any)
+			require.True(t, ok)
+			require.Equal(t, len(tc.expectedExtensionsOrder), len(serviceExtensions))
+			for i := range len(tc.expectedExtensionsOrder) {
+				require.Equal(t, tc.expectedExtensionsOrder[i], serviceExtensions[i].(string))
+			}
+		})
+	}
+}
+
+func TestOtelConfigIsMerged(t *testing.T) {
+	// this test loads config from service_populated.yaml and verifies that the extensions are merged
+	// with already prepopulated extensions in agent configuration
+	// we are testing extensions, processors, pipelines, exporters
+	// those coming from file are named type/persisted those from config type/fleet
+	// test passes when all extensions, processors, pipelines, exporters are present in the merged config
+	// single test for all of those
+	// we're testing these keys:
+	// - extensions
+	// - service.extensions
+	// - service.pipelines
+	// - processors
+	// - pipelines
+	// - exporters
+	// - receivers
+
+	fleetCfg, err := config.LoadFile(filepath.Join(".", "testdata", "config_fleet.yaml"))
+	require.NoError(t, err)
+
+	testLogger, _ := loggertest.New("")
+
+	registry := featuregate.GlobalRegistry()
+	require.NoError(t, registry.Set("confmap.enableMergeAppendOption", true))
+	t.Cleanup(func() {
+		_ = registry.Set("confmap.enableMergeAppendOption", false)
+	})
+
+	err = applyPersistedConfig(testLogger, fleetCfg, filepath.Join(".", "testdata", "service_populated.yaml"))
+	require.NoError(t, err)
+
+	// verify extensions contain both values
+	extensions, ok := fleetCfg.OTel.Get("extensions").(map[string]interface{})
+	require.True(t, ok)
+	require.Equal(t, 3, len(extensions))
+	_, ok = extensions["headers_setter/persisted"]
+	require.True(t, ok)
+	_, ok = extensions["headers_setter/api_key"]
+	require.True(t, ok)
+	_, ok = extensions["headers_setter/fleet"]
+	require.True(t, ok)
+
+	// verify service contains both values in service.extensions array
+
+	serviceExtensions, ok := fleetCfg.OTel.Get("service::extensions").([]any)
+	require.True(t, ok)
+	require.Equal(t, 3, len(serviceExtensions))
+	require.Equal(t, "headers_setter/fleet", serviceExtensions[0].(string))
+	require.Equal(t, "headers_setter/api_key", serviceExtensions[1].(string))
+	require.Equal(t, "headers_setter/persisted", serviceExtensions[2].(string))
+
+	// verify processors contain both values
+	processors, ok := fleetCfg.OTel.Get("processors").(map[string]interface{})
+	require.True(t, ok)
+	require.Equal(t, 2, len(processors))
+	_, ok = processors["batch/persisted"]
+	require.True(t, ok)
+	_, ok = processors["batch/fleet"]
+	require.True(t, ok)
+
+	// verify service contains both values in service.pipelines map
+	pipelines, ok := fleetCfg.OTel.Get("service::pipelines").(map[string]interface{})
+	require.True(t, ok)
+	require.Equal(t, 2, len(pipelines))
+	_, ok = pipelines["logs/persisted"]
+	require.True(t, ok)
+	_, ok = pipelines["logs/fleet"]
+	require.True(t, ok)
+
+	// verify exporters contain both values
+	exporters, ok := fleetCfg.OTel.Get("exporters").(map[string]interface{})
+	require.True(t, ok)
+	require.Equal(t, 2, len(exporters))
+	_, ok = exporters["nop/persisted"]
+	require.True(t, ok)
+	_, ok = exporters["nop/fleet"]
+	require.True(t, ok)
+
+	// verify receivers contain both values
+	receivers, ok := fleetCfg.OTel.Get("receivers").(map[string]interface{})
+	require.True(t, ok)
+	require.Equal(t, 2, len(receivers))
+	_, ok = receivers["nop/persisted"]
+	require.True(t, ok)
+	_, ok = receivers["nop/fleet"]
+	require.True(t, ok)
+
+}
+
+// Test_Coordinator_OTelManagerReceivesPersistedConfig verifies that the OTel manager
+// receives the correct configuration when both persisted config and Fleet config contain
+// OTel configuration. This test specifically checks the timing fix where c.otelCfg must
+// be set before refreshComponentModel is called.
+func Test_Coordinator_OTelManagerReceivesPersistedConfig(t *testing.T) {
+	tests := []struct {
+		name                string
+		fleetConfigYAML     string
+		persistedConfigYAML string
+		expectedOTelYAML    string // Expected OTel config passed to manager
+	}{
+		{
+			name: "local otel collector and fleet with otel collector config merged",
+			fleetConfigYAML: `
+outputs:
+  default:
+    type: elasticsearch
+    hosts: ["localhost:9200"]
+service:
+  telemetry:
+    logs:
+      level: info
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+`,
+			persistedConfigYAML: `
+service:
+  telemetry:
+    resource:
+      policy_id: my-policy-123
+    metrics:
+      level: detailed
+      readers:
+        - periodic:
+            exporter:
+              otlp:
+                endpoint: http://localhost:4318
+`,
+			expectedOTelYAML: `
+service:
+  telemetry:
+    logs:
+      level: info
+    resource:
+      policy_id: my-policy-123
+    metrics:
+      level: detailed
+      readers:
+        - periodic:
+            exporter:
+              otlp:
+                endpoint: http://localhost:4318
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+`,
+		},
+		{
+			name: "local otel collector but no otel collector config from fleet",
+			fleetConfigYAML: `
+outputs:
+  default:
+    type: elasticsearch
+    hosts: ["localhost:9200"]
+`,
+			persistedConfigYAML: `
+service:
+  telemetry:
+    resource:
+      policy_id: my-policy-456
+    logs:
+      level: debug
+      processors:
+        - batch:
+            exporter:
+              otlp:
+                protocol: http/protobuf
+                endpoint: http://otlp-endpoint:4318
+receivers:
+  hostmetrics:
+    collection_interval: 30s
+`,
+			expectedOTelYAML: `
+service:
+  telemetry:
+    resource:
+      policy_id: my-policy-456
+    logs:
+      level: debug
+      processors:
+        - batch:
+            exporter:
+              otlp:
+                protocol: http/protobuf
+                endpoint: http://otlp-endpoint:4318
+receivers:
+  hostmetrics:
+    collection_interval: 30s
+`,
+		},
+		{
+			name: "no local collector config but otel collector config in fleet",
+			fleetConfigYAML: `
+outputs:
+  default:
+    type: elasticsearch
+    hosts: ["localhost:9200"]
+service:
+  telemetry:
+    metrics:
+      level: normal
+exporters:
+  logging:
+    loglevel: debug
+`,
+			persistedConfigYAML: `
+agent:
+  monitoring:
+    enabled: true
+`,
+			expectedOTelYAML: `
+service:
+  telemetry:
+    metrics:
+      level: normal
+exporters:
+  logging:
+    loglevel: debug
+`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Create temporary directory for config
+			tempDir := t.TempDir()
+
+			// Override the config path to point to our temp directory
+			pathstest.SetConfig(t, tempDir)
+
+			// Write persisted config file where paths.ConfigFile() expects it
+			persistedConfigPath := paths.ConfigFile()
+			err := os.WriteFile(persistedConfigPath, []byte(tt.persistedConfigYAML), 0644)
+			require.NoError(t, err)
+
+			// Parse fleet config
+			fleetCfg := config.MustNewConfigFrom(tt.fleetConfigYAML)
+
+			// Create a fake capabilities that allows fleet override
+			fakeCaps := &fakeCapabilities{}
+			fakeCaps.On("AllowFleetOverride").Once().Return(true)
+
+			// applyPersistedConfig will only be applied in containerized environment
+			platform := component.PlatformDetail{Platform: component.Platform{OS: component.Container}}
+			specs, err := component.NewRuntimeSpecs(platform, nil)
+			require.NoError(t, err)
+
+			// Track what config the OTel manager receives
+			var receivedOTelCfg *confmap.Conf
+			fakeOTel := &fakeOTelManager{
+				updateCollectorCallback: func(update otelmanager.ConfigUpdate) error {
+					receivedOTelCfg = update.CollectorConfig
+					return nil
+				},
+			}
+
+			// Set up minimal Coordinator for processConfig
+			coord := &Coordinator{
+				logger:           logp.NewLogger("testing"),
+				agentInfo:        &info.AgentInfo{},
+				vars:             emptyVars(t),
+				ast:              emptyAST(t),
+				caps:             fakeCaps,
+				runtimeMgr:       &fakeRuntimeManager{},
+				otelMgr:          fakeOTel,
+				secretMarkerFunc: testSecretMarkerFunc,
+				specs:            specs,
+			}
+
+			// Call processConfig - this triggers the entire flow
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+
+			err = coord.processConfig(ctx, fleetCfg)
+			require.NoError(t, err)
+
+			// Verify the OTel manager received the correct merged configuration
+			require.NotNil(t, receivedOTelCfg, "OTel manager should have received a configuration")
+
+			// Convert received config to YAML for comparison
+			actualOtelMap := receivedOTelCfg.ToStringMap()
+			actualYAML, err := yaml.Marshal(actualOtelMap)
+			require.NoError(t, err, "failed to marshal received OTel config to YAML")
+
+			// Compare the YAML content
+			require.YAMLEq(t, tt.expectedOTelYAML, string(actualYAML),
+				"OTel manager should receive the merged configuration including persisted config")
+		})
+	}
+}
+
+func TestProcessConfig_TagsAreApplied(t *testing.T) {
+	tests := []struct {
+		name       string
+		standalone bool
+	}{
+		{name: "standalone mode", standalone: true},
+		{name: "managed mode", standalone: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mockAgent := info.NewMockAgent(t)
+			mockAgent.EXPECT().IsStandalone().Return(tt.standalone).Once()
+			mockAgent.EXPECT().SetTags([]string{"tag1", "tag2"}).Return().Once()
+			mockAgent.EXPECT().GetTags().Return([]string{"tag1", "tag2"}).Once()
+
+			coord := &Coordinator{
+				logger:           logp.NewLogger("testing"),
+				agentInfo:        mockAgent,
+				secretMarkerFunc: testSecretMarkerFunc,
+			}
+
+			cfg := config.MustNewConfigFrom(map[string]interface{}{
+				// tag1 should be deduplicated since it appears twice and has leading/trailing spaces.
+				"agent.tags": []string{"tag1", "tag2", " tag1 "},
+			})
+			err := coord.processConfig(t.Context(), cfg)
+			require.NoError(t, err)
+
+			assert.Equal(t, []string{"tag1", "tag2"}, coord.state.Tags)
+			assert.Equal(t, []string{"tag1", "tag2"}, coord.agentInfo.GetTags())
+		})
+	}
+}
+
+// fakeCapabilities implements the capabilities.Capabilities interface for testing
+type fakeCapabilities struct {
+	mock.Mock
+}
+
+func (f *fakeCapabilities) AllowUpgrade(version string, sources []string) bool {
+	args := f.Called(version, sources)
+	return args.Bool(0)
+}
+
+func (f *fakeCapabilities) FilterUpgradeSources(version string, sources []string) []string {
+	args := f.Called(version, sources)
+	return args.Get(0).([]string)
+}
+
+func (f *fakeCapabilities) AllowInput(name string) bool {
+	args := f.Called(name)
+	return args.Bool(0)
+}
+
+func (f *fakeCapabilities) AllowOutput(name string) bool {
+	args := f.Called(name)
+	return args.Bool(0)
+}
+
+func (f *fakeCapabilities) AllowFleetOverride() bool {
+	args := f.Called()
+	return args.Bool(0)
+}
+
+>>>>>>> 95e6e46 (Update the OTel configuration when the hostname changes (#18344))
 func BenchmarkCoordinator_generateComponentModel(b *testing.B) {
 	// load variables
 	varsMaps := []map[string]any{}
@@ -1389,7 +1876,7 @@ func (f *fakeVarsManager) DefaultProvider() string {
 var _ OTelManager = (*fakeOTelManager)(nil)
 
 type fakeOTelManager struct {
-	updateCollectorCallback             func(*confmap.Conf) error
+	updateCollectorCallback             func(otelmanager.ConfigUpdate) error
 	updateComponentCallback             func([]component.Component) error
 	performDiagnosticsCallback          func(context.Context, ...runtime.ComponentUnitDiagnosticRequest) []runtime.ComponentUnitDiagnostic
 	performComponentDiagnosticsCallback func(context.Context, []cproto.AdditionalDiagnosticRequest, ...component.Component) ([]runtime.ComponentDiagnostic, error)
@@ -1407,17 +1894,21 @@ func (f *fakeOTelManager) Errors() <-chan error {
 	return f.errChan
 }
 
+<<<<<<< HEAD
 func (f *fakeOTelManager) Update(cfg *confmap.Conf, components []component.Component) {
+=======
+func (f *fakeOTelManager) Update(update otelmanager.ConfigUpdate) {
+>>>>>>> 95e6e46 (Update the OTel configuration when the hostname changes (#18344))
 	var collectorResult, componentResult error
 	if f.updateCollectorCallback != nil {
-		collectorResult = f.updateCollectorCallback(cfg)
+		collectorResult = f.updateCollectorCallback(update)
 	}
 	if f.errChan != nil && collectorResult != nil {
 		// If a reporting channel is set, send the collectorResult to it
 		f.errChan <- collectorResult
 	}
 	if f.updateComponentCallback != nil {
-		componentResult = f.updateComponentCallback(components)
+		componentResult = f.updateComponentCallback(update.Components)
 	}
 	if f.errChan != nil && componentResult != nil {
 		// If a reporting channel is set, send the componentResult to it

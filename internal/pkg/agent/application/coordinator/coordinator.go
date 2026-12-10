@@ -13,7 +13,16 @@ import (
 	"sync/atomic"
 	"time"
 
+<<<<<<< HEAD
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
+=======
+	"go.opentelemetry.io/collector/component/componentstatus"
+
+	"github.com/elastic/elastic-agent/internal/pkg/composable"
+
+	k8sutil "github.com/elastic/elastic-agent/internal/pkg/agent/application/kubernetes"
+	otelmanager "github.com/elastic/elastic-agent/internal/pkg/otel/manager"
+>>>>>>> 95e6e46 (Update the OTel configuration when the hostname changes (#18344))
 	"github.com/elastic/elastic-agent/internal/pkg/otel/translate"
 
 	"go.opentelemetry.io/collector/component/componentstatus"
@@ -137,12 +146,34 @@ type RuntimeManager interface {
 	PerformComponentDiagnostics(ctx context.Context, additionalMetrics []cproto.AdditionalDiagnosticRequest, req ...component.Component) ([]runtime.ComponentDiagnostic, error)
 }
 
+<<<<<<< HEAD
+=======
+// HostInfoWatcher keeps the agent's host information up to date while it runs.
+type HostInfoWatcher interface {
+	// Run keeps the host information up to date until ctx is done.
+	Run(ctx context.Context) error
+
+	// Get returns the latest host information.
+	Get(ctx context.Context) (hostinfo.Info, error)
+
+	// Changed returns a channel that is closed when the host information changes.
+	Changed() <-chan struct{}
+
+	// Synced returns a channel that is closed once the host information has been fetched.
+	Synced() <-chan struct{}
+}
+
+>>>>>>> 95e6e46 (Update the OTel configuration when the hostname changes (#18344))
 // OTelManager provides an interface to run components and plain otel configurations in an otel collector.
 type OTelManager interface {
 	Runner
 
 	// Update updates the current plain configuration for the otel collector and components.
+<<<<<<< HEAD
 	Update(*confmap.Conf, []component.Component)
+=======
+	Update(otelmanager.ConfigUpdate)
+>>>>>>> 95e6e46 (Update the OTel configuration when the hostname changes (#18344))
 
 	// WatchCollector returns a channel to watch for collector status updates.
 	WatchCollector() <-chan *status.AggregateStatus
@@ -210,6 +241,9 @@ type VarsManager interface {
 // minManagerShutdownTimeout is the minimum timeout used when no components are running.
 const minManagerShutdownTimeout = 5 * time.Second
 
+// initialHostInfoTimeout is how long the Coordinator waits for the host information when it starts.
+const initialHostInfoTimeout = 5 * time.Second
+
 // managerShutdownTimeoutForComponents computes the manager shutdown timeout based on passed components.
 // It returns the maximum stop timeout across all command components plus a buffer,
 // capped at runtime.ProcessStopTimeout so the agent exits before external process
@@ -253,6 +287,16 @@ type Coordinator struct {
 	agentInfo info.Agent
 	isManaged bool
 
+<<<<<<< HEAD
+=======
+	// hostInfo is the agent's shared host information. The Coordinator runs it.
+	hostInfo HostInfoWatcher
+	// hostInfoChanged is closed when the host information changes.
+	hostInfoChanged <-chan struct{}
+	// hostname is the latest hostname from hostInfo, or the OS hostname until host information is available.
+	hostname string
+
+>>>>>>> 95e6e46 (Update the OTel configuration when the hostname changes (#18344))
 	initialCfg *configuration.Configuration
 	currentCfg *configuration.Configuration
 	specs      component.RuntimeSpecs
@@ -1324,6 +1368,23 @@ func (c *Coordinator) runner(ctx context.Context) error {
 		otelErrCh <- nil
 	}
 
+<<<<<<< HEAD
+=======
+	hostInfoDone := make(chan struct{})
+	if c.hostInfo != nil {
+		c.hostInfoChanged = c.hostInfo.Changed()
+		go func() {
+			defer close(hostInfoDone)
+			if err := c.hostInfo.Run(ctx); err != nil && ctx.Err() == nil {
+				c.logger.Errorf("Failed watching host information: %v", err)
+			}
+		}()
+	} else {
+		close(hostInfoDone)
+	}
+	c.initHostname(ctx, initialHostInfoTimeout)
+
+>>>>>>> 95e6e46 (Update the OTel configuration when the hostname changes (#18344))
 	upgradeMarkerWatcherErrCh := make(chan error, 1)
 	if c.upgradeMgr != nil && c.upgradeMgr.MarkerWatcher() != nil {
 		err := c.upgradeMgr.MarkerWatcher().Run(ctx)
@@ -1399,6 +1460,9 @@ func (c *Coordinator) runLoopIteration(ctx context.Context) {
 		c.setUpgradeDetails(upgradeDetails)
 
 	case c.heartbeatChan <- struct{}{}:
+
+	case <-c.hostInfoChanged:
+		c.processHostInfoChange(ctx)
 
 	case <-c.componentPIDTicker.C:
 		// if we hit the ticker and we've got a new PID,
@@ -1699,7 +1763,212 @@ func (c *Coordinator) updateManagersWithConfig(model *component.Model) {
 		}
 		c.logger.With("component_ids", componentIDs).Warn("The Otel runtime manager is HIGHLY EXPERIMENTAL and only intended for testing. Use at your own risk.")
 	}
+<<<<<<< HEAD
 	c.otelMgr.Update(c.otelCfg, otelModel.Components)
+=======
+
+	if len(tr.movingToProcess) > 0 {
+		ids := maps.Keys(tr.movingToProcess)
+		c.logger.With("component_ids", ids).Info("Deferring runtime components until OTel instances stop")
+		fullRuntimeModel := tr.fullRuntimeModel
+		c.pendingTransitions.toProcess = &pendingManagerUpdate{
+			waiting: tr.movingToProcess,
+			apply: func() {
+				c.logger.Infof("All OTel-to-process transitioning components have stopped in the OTel runtime, applying runtime update to start them as processes: %v", ids)
+				c.runtimeMgr.Update(fullRuntimeModel)
+			},
+		}
+	}
+
+	if c.pendingTransitions.active() {
+		c.pendingTransitions.deadline = time.Now().Add(transitionTimeout)
+	}
+}
+
+// detectRuntimeTransitions compares the desired models against the current
+// coordinator state to find components that are moving between runtimes.
+// It returns filtered "current" models (excluding transitioning components)
+// and the full models to apply once the transitions complete.
+func (c *Coordinator) detectRuntimeTransitions(
+	runtimeModel *component.Model,
+	otelModel *component.Model,
+) runtimeTransitionResult {
+	currentRuntime := make(map[string]component.RuntimeManager, len(c.state.Components))
+	for _, compState := range c.state.Components {
+		currentRuntime[compState.Component.ID] = compState.Component.RuntimeManager
+	}
+
+	result := runtimeTransitionResult{
+		movingToOtel:       make(map[string]bool),
+		movingToProcess:    make(map[string]bool),
+		fullRuntimeModel:   *runtimeModel,
+		fullOTelComponents: otelModel.Components,
+	}
+
+	currentOTelComponents := make([]component.Component, 0, len(otelModel.Components))
+	for _, comp := range otelModel.Components {
+		if currentRuntime[comp.ID] == component.ProcessRuntimeManager {
+			result.movingToOtel[comp.ID] = true
+		} else {
+			currentOTelComponents = append(currentOTelComponents, comp)
+		}
+	}
+	result.currentOTelComponents = currentOTelComponents
+
+	currentRuntimeModel := *runtimeModel
+	currentRuntimeComponents := make([]component.Component, 0, len(runtimeModel.Components))
+	for _, comp := range runtimeModel.Components {
+		if currentRuntime[comp.ID] == component.OtelRuntimeManager {
+			result.movingToProcess[comp.ID] = true
+		} else {
+			currentRuntimeComponents = append(currentRuntimeComponents, comp)
+		}
+	}
+	currentRuntimeModel.Components = currentRuntimeComponents
+	result.currentRuntimeModel = currentRuntimeModel
+
+	return result
+}
+
+// componentIDs extracts the IDs from a slice of components for logging.
+func componentIDs(components []component.Component) []string {
+	ids := make([]string, len(components))
+	for i, comp := range components {
+		ids[i] = comp.ID
+	}
+	return ids
+}
+
+// initHostname waits up to timeout for host information, falling back to the OS hostname if unavailable.
+func (c *Coordinator) initHostname(ctx context.Context, timeout time.Duration) {
+	if c.hostInfo == nil {
+		c.useOSHostname()
+		return
+	}
+
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return
+	case <-timer.C:
+		c.logger.Warnf("The host information wasn't available within %s", timeout)
+		c.useOSHostname()
+		return
+	case <-c.hostInfo.Synced():
+	}
+
+	// Subscribe before reading the cached hostname so a change in between isn't missed.
+	c.hostInfoChanged = c.hostInfo.Changed()
+	host, err := c.hostInfo.Get(ctx)
+	if err != nil {
+		c.logger.Warnf("Failed to get the host information: %v", err)
+		c.useOSHostname()
+		return
+	}
+	c.hostname = host.Hostname
+}
+
+func (c *Coordinator) useOSHostname() {
+	hostname, err := os.Hostname()
+	if err != nil {
+		c.logger.Warnf("Failed to get the OS hostname: %v", err)
+	}
+	c.hostname = hostname
+}
+
+// processHostInfoChange refreshes the component model when the hostname changes, so the OTel collector
+// configuration uses the new hostname immediately.
+func (c *Coordinator) processHostInfoChange(ctx context.Context) {
+	c.hostInfoChanged = c.hostInfo.Changed()
+	host, err := c.hostInfo.Get(ctx)
+	if err != nil {
+		c.logger.Warnf("Failed to get the host information: %v", err)
+		return
+	}
+	if host.Hostname == c.hostname {
+		return
+	}
+	c.hostname = host.Hostname
+	if err := c.refreshComponentModel(ctx); err != nil {
+		c.logger.Errorf("Error refreshing component model for hostname change: %v", err)
+	}
+}
+
+// applyOTelUpdate sends an update to the OTel manager.
+func (c *Coordinator) applyOTelUpdate(components []component.Component) {
+	ids := componentIDs(components)
+	c.logger.With("component_ids", ids).Debug("Updating otel manager model")
+	if len(ids) > 0 {
+		c.logger.With("component_ids", ids).Info("Using OpenTelemetry collector runtime.")
+	}
+	c.otelMgr.Update(otelmanager.ConfigUpdate{
+		CollectorConfig:  c.otelCfg,
+		MonitoringConfig: c.currentCfg.Settings.MonitoringConfig,
+		AgentLogLevel:    c.state.LogLevel,
+		Components:       components,
+		Hostname:         c.hostname,
+	})
+}
+
+// forceApplyPendingTransitions applies all deferred updates regardless of
+// whether the waited components have stopped. This is called when the
+// transition timeout expires to prevent the coordinator from getting stuck.
+func (c *Coordinator) forceApplyPendingTransitions() {
+	if c.pendingTransitions.toOTel != nil {
+		c.logger.Warnf("Force-applying OTel update, still waiting on: %v", maps.Keys(c.pendingTransitions.toOTel.waiting))
+		c.pendingTransitions.toOTel.apply()
+	}
+	if c.pendingTransitions.toProcess != nil {
+		c.logger.Warnf("Force-applying runtime update, still waiting on: %v", maps.Keys(c.pendingTransitions.toProcess.waiting))
+		c.pendingTransitions.toProcess.apply()
+	}
+	c.pendingTransitions = pendingRuntimeTransitions{}
+
+	if c.queuedModel != nil {
+		c.logger.Info("Applying queued component model after forced transition")
+		model := c.queuedModel
+		c.queuedModel = nil
+		c.updateManagersWithConfig(model)
+	}
+}
+
+// checkPendingManagerUpdate is called from applyComponentState when a component
+// reaches STOPPED. It checks both pending transition directions and removes
+// the component from their wait sets. When a wait set becomes empty, the
+// deferred update is applied.
+func (c *Coordinator) checkPendingManagerUpdate(componentID string) {
+	c.pendingTransitions.toOTel = c.checkAndApplyPending(c.pendingTransitions.toOTel, componentID)
+	c.pendingTransitions.toProcess = c.checkAndApplyPending(c.pendingTransitions.toProcess, componentID)
+
+	// If all transitions are done and a model was queued, apply it now.
+	if !c.pendingTransitions.active() && c.queuedModel != nil {
+		c.logger.Info("All runtime transitions complete, applying queued component model")
+		model := c.queuedModel
+		c.queuedModel = nil
+		c.pendingTransitions = pendingRuntimeTransitions{}
+		c.updateManagersWithConfig(model)
+	}
+}
+
+// checkAndApplyPending removes componentID from a pending update's wait set.
+// If the wait set becomes empty, the deferred update is applied and nil is
+// returned. Otherwise the pending update is returned unchanged.
+func (c *Coordinator) checkAndApplyPending(p *pendingManagerUpdate, componentID string) *pendingManagerUpdate {
+	if p == nil {
+		return nil
+	}
+	if !p.waiting[componentID] {
+		return p
+	}
+	delete(p.waiting, componentID)
+	c.logger.Infof("Component %q stopped, %d remaining before deferred update", componentID, len(p.waiting))
+	if len(p.waiting) == 0 {
+		p.apply()
+		return nil
+	}
+	return p
+>>>>>>> 95e6e46 (Update the OTel configuration when the hostname changes (#18344))
 }
 
 // splitModelBetweenManager splits the model components between the runtime manager and the otel manager.

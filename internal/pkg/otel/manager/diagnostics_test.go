@@ -17,8 +17,8 @@ import (
 	"github.com/elastic/elastic-agent/internal/pkg/otel/extension/elasticdiagnostics"
 	"github.com/elastic/elastic-agent/internal/pkg/otel/translate"
 
-	"github.com/elastic/elastic-agent/internal/pkg/agent/application/actions/handlers"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
+	"github.com/elastic/elastic-agent/internal/pkg/otel/extension/elasticdiagnostics/diagnosticstest"
 
 	componentruntime "github.com/elastic/elastic-agent/pkg/component/runtime"
 	"github.com/elastic/elastic-agent/pkg/core/logger/loggertest"
@@ -159,7 +159,7 @@ func TestBeatMetrics(t *testing.T) {
 	}
 
 	called := false
-	server := handlers.NewMockServer(t, paths.DiagnosticsExtensionSocket(), &called, &expectedResponse)
+	server := diagnosticstest.NewMockServer(t, paths.DiagnosticsExtensionSocket(), &called, &expectedResponse)
 	t.Cleanup(func() {
 		cErr := server.Close()
 		assert.NoError(t, cErr)
@@ -228,7 +228,7 @@ func TestBeatMetricsComponentIDContainingSlash(t *testing.T) {
 	}
 
 	called := false
-	server := handlers.NewMockServer(t, paths.DiagnosticsExtensionSocket(), &called, &expectedResponse)
+	server := diagnosticstest.NewMockServer(t, paths.DiagnosticsExtensionSocket(), &called, &expectedResponse)
 	t.Cleanup(func() {
 		assert.NoError(t, server.Close())
 	})
@@ -276,7 +276,7 @@ func TestBeatMetricsAmbiguousComponentIDsPreserveResults(t *testing.T) {
 	}
 
 	called := false
-	server := handlers.NewMockServer(t, paths.DiagnosticsExtensionSocket(), &called, &expectedResponse)
+	server := diagnosticstest.NewMockServer(t, paths.DiagnosticsExtensionSocket(), &called, &expectedResponse)
 	t.Cleanup(func() {
 		assert.NoError(t, server.Close())
 	})
@@ -340,7 +340,7 @@ func TestBeatMetricsPrefixOverlap(t *testing.T) {
 	}
 
 	called := false
-	server := handlers.NewMockServer(t, paths.DiagnosticsExtensionSocket(), &called, &expectedResponse)
+	server := diagnosticstest.NewMockServer(t, paths.DiagnosticsExtensionSocket(), &called, &expectedResponse)
 	t.Cleanup(func() {
 		assert.NoError(t, server.Close())
 	})
@@ -362,6 +362,176 @@ func TestBeatMetricsPrefixOverlap(t *testing.T) {
 	assert.Equal(t, []string{longReceiver}, resultsByComp[longComp.ID], "long comp must get only its own result")
 }
 
+<<<<<<< HEAD
+=======
+// TestBeatMetricsMultipleStreamsSameComponent verifies that two receivers for the
+// same component keep distinct filenames so the diagnostics zip does not overwrite
+// one with the other. See https://github.com/elastic/elastic-agent/issues/16287.
+func TestBeatMetricsMultipleStreamsSameComponent(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Skip test on Windows.",
+			"It's technically cumbersome to set up an npipe http server.",
+			"And it doesn't have anything to do with the code paths being tested.",
+		)
+	}
+	setTemporaryAgentPath(t)
+	logger, _ := loggertest.New("test")
+
+	filebeatComp := testComponent("filestream-default")
+	filebeatComp.InputSpec.Spec.Command.Args = []string{"filebeat"}
+
+	streamA := translate.GetReceiverID(otelcomponent.MustNewType("filebeatreceiver"), filebeatComp.ID+"/stream-a").String()
+	streamB := translate.GetReceiverID(otelcomponent.MustNewType("filebeatreceiver"), filebeatComp.ID+"/stream-b").String()
+
+	metricA, err := json.MarshalIndent(map[string]any{"stream": "a"}, "", "  ")
+	require.NoError(t, err)
+	metricB, err := json.MarshalIndent(map[string]any{"stream": "b"}, "", "  ")
+	require.NoError(t, err)
+
+	expectedResponse := elasticdiagnostics.Response{
+		ComponentDiagnostics: []*proto.ActionDiagnosticUnitResult{
+			{Name: streamA, Filename: "beat_metrics.json", ContentType: "application/json", Content: metricA},
+			{Name: streamA, Filename: "input_metrics.json", ContentType: "application/json", Content: metricA},
+			{Name: streamB, Filename: "beat_metrics.json", ContentType: "application/json", Content: metricB},
+			{Name: streamB, Filename: "input_metrics.json", ContentType: "application/json", Content: metricB},
+		},
+	}
+
+	m := &OTelManager{
+		managerLogger: logger,
+		components:    []component.Component{filebeatComp},
+	}
+
+	called := false
+	server := diagnosticstest.NewMockServer(t, paths.DiagnosticsExtensionSocket(), &called, &expectedResponse)
+	t.Cleanup(func() {
+		assert.NoError(t, server.Close())
+	})
+
+	diags, err := m.PerformComponentDiagnostics(t.Context(), nil)
+	require.NoError(t, err)
+	require.True(t, called)
+	require.Len(t, diags, 1)
+	require.Len(t, diags[0].Results, 4)
+
+	filenames := make([]string, 0, len(diags[0].Results))
+	contentByFilename := make(map[string][]byte)
+	for _, r := range diags[0].Results {
+		filenames = append(filenames, r.Filename)
+		contentByFilename[r.Filename] = r.Content
+	}
+	assert.ElementsMatch(t, []string{
+		"stream-a/beat_metrics.json",
+		"stream-a/input_metrics.json",
+		"stream-b/beat_metrics.json",
+		"stream-b/input_metrics.json",
+	}, filenames)
+	assert.Equal(t, metricA, contentByFilename["stream-a/beat_metrics.json"])
+	assert.Equal(t, metricB, contentByFilename["stream-b/beat_metrics.json"])
+}
+
+// TestBeatMetricsSingleReceiver verifies that a single_receiver component
+// (osquerybeat) keeps diagnostics at the component directory, without a stream subfolder.
+func TestBeatMetricsSingleReceiver(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Skip test on Windows.",
+			"It's technically cumbersome to set up an npipe http server.",
+			"And it doesn't have anything to do with the code paths being tested.",
+		)
+	}
+	setTemporaryAgentPath(t)
+	logger, _ := loggertest.New("test")
+
+	osqueryComp := testComponent("osquery-default")
+	osqueryComp.InputType = "osquery"
+	osqueryComp.InputSpec.Spec.Command.Args = []string{"osquerybeat"}
+	osqueryComp.InputSpec.Spec.SingleReceiver = true
+
+	receiverName := translate.GetReceiverID(otelcomponent.MustNewType("osquerybeatreceiver"), osqueryComp.ID+"/"+translate.SingleReceiverStreamID).String()
+
+	metricData, err := json.MarshalIndent(map[string]any{"test": "test"}, "", "  ")
+	require.NoError(t, err)
+
+	expectedResponse := elasticdiagnostics.Response{
+		ComponentDiagnostics: []*proto.ActionDiagnosticUnitResult{
+			{Name: receiverName, Filename: "beat_metrics.json", ContentType: "application/json", Content: metricData},
+			{Name: receiverName, Filename: "input_metrics.json", ContentType: "application/json", Content: metricData},
+		},
+	}
+
+	m := &OTelManager{
+		managerLogger: logger,
+		components:    []component.Component{osqueryComp},
+	}
+
+	called := false
+	server := diagnosticstest.NewMockServer(t, paths.DiagnosticsExtensionSocket(), &called, &expectedResponse)
+	t.Cleanup(func() {
+		assert.NoError(t, server.Close())
+	})
+
+	diags, err := m.PerformComponentDiagnostics(t.Context(), nil)
+	require.NoError(t, err)
+	require.True(t, called)
+	require.Len(t, diags, 1)
+	require.Len(t, diags[0].Results, 2)
+
+	filenames := make([]string, 0, len(diags[0].Results))
+	for _, r := range diags[0].Results {
+		filenames = append(filenames, r.Filename)
+	}
+	assert.ElementsMatch(t, []string{"beat_metrics.json", "input_metrics.json"}, filenames)
+}
+
+func TestStreamPrefixedDiagnostic(t *testing.T) {
+	res := &proto.ActionDiagnosticUnitResult{
+		Name:        "filebeatreceiver/_agent-component/filestream-default/stream-a",
+		Filename:    "beat_metrics.json",
+		Description: "metrics",
+		ContentType: "application/json",
+		Content:     []byte(`{}`),
+	}
+
+	t.Run("empty stream id is unchanged", func(t *testing.T) {
+		got := streamPrefixedDiagnostic(res, "")
+		assert.Same(t, res, got)
+		assert.Equal(t, "beat_metrics.json", got.Filename)
+	})
+
+	t.Run("prefixes stream id", func(t *testing.T) {
+		got := streamPrefixedDiagnostic(res, "stream-a")
+		assert.NotSame(t, res, got)
+		assert.Equal(t, "stream-a/beat_metrics.json", got.Filename)
+		assert.Equal(t, "beat_metrics.json", res.Filename)
+	})
+
+	t.Run("replaces slashes in stream id", func(t *testing.T) {
+		got := streamPrefixedDiagnostic(res, "system/cpu")
+		assert.Equal(t, "system-cpu/beat_metrics.json", got.Filename)
+	})
+
+	t.Run("single_receiver placeholder is not prefixed", func(t *testing.T) {
+		got := streamPrefixedDiagnostic(res, translate.SingleReceiverStreamID)
+		assert.Same(t, res, got)
+		assert.Equal(t, "beat_metrics.json", got.Filename)
+	})
+}
+
+func TestStreamIDForComponent(t *testing.T) {
+	name := translate.GetReceiverID(otelcomponent.MustNewType("metricbeatreceiver"), "system/metrics-default/system/metrics-system.cpu").String()
+	assert.Equal(t, "system/metrics-system.cpu", streamIDForComponent(name, "system/metrics-default"))
+	assert.Equal(t, "", streamIDForComponent(name, "system/metrics-default/system/metrics-system.cpu"))
+	assert.Equal(t, "", streamIDForComponent("not-a-receiver", "system/metrics-default"))
+}
+
+func TestDiagnosticsMatchEncodedComponentID(t *testing.T) {
+	comp := testComponent("filestream-my output")
+	name := "filebeatreceiver/_agent-component/filestream-my%20output/input-test-1"
+	assert.Equal(t, []string{comp.ID}, diagnosticComponentIDsFromName(name, []component.Component{comp}))
+	assert.Equal(t, "input-test-1", streamIDForComponent(name, comp.ID))
+}
+
+>>>>>>> 95e6e46 (Update the OTel configuration when the hostname changes (#18344))
 // TestPerformComponentDiagnosticsUnexpectedError verifies that when EDOT returns an error other than
 // "not running" (ENOENT/ECONNREFUSED), the error is recorded on each component and the call itself
 // still returns nil so the rest of the diagnostics archive is produced.

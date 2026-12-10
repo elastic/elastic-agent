@@ -11,7 +11,12 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+<<<<<<< HEAD
 	"os"
+=======
+	"path/filepath"
+	"slices"
+>>>>>>> 95e6e46 (Update the OTel configuration when the hostname changes (#18344))
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -29,6 +34,11 @@ import (
 	componentmonitoring "github.com/elastic/elastic-agent/internal/pkg/agent/application/monitoring/component"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/configuration"
+<<<<<<< HEAD
+=======
+	monitoringCfg "github.com/elastic/elastic-agent/internal/pkg/core/monitoring/config"
+	"github.com/elastic/elastic-agent/internal/pkg/otel"
+>>>>>>> 95e6e46 (Update the OTel configuration when the hostname changes (#18344))
 	"github.com/elastic/elastic-agent/internal/pkg/otel/translate"
 	"github.com/elastic/elastic-agent/pkg/component"
 	"github.com/elastic/elastic-agent/pkg/component/runtime"
@@ -58,11 +68,14 @@ type collectorRecoveryTimer interface {
 	C() <-chan time.Time
 }
 
+<<<<<<< HEAD
 type configUpdate struct {
 	collectorCfg *confmap.Conf
 	components   []component.Component
 }
 
+=======
+>>>>>>> 95e6e46 (Update the OTel configuration when the hostname changes (#18344))
 // OTelManager is a manager that manages the lifecycle of the OTel collector inside of the Elastic Agent.
 type OTelManager struct {
 	// baseLogger is the base logger for the otel collector, and doesn't include any agent-specific fields.
@@ -74,9 +87,14 @@ type OTelManager struct {
 	// they should be reported as failed components to the elastic-agent
 	errCh chan error
 
+<<<<<<< HEAD
 	// Agent info and monitoring config getter for otel config generation
 	agentInfo                  info.Agent
 	beatMonitoringConfigGetter translate.BeatMonitoringConfigGetter
+=======
+	// Agent info for otel config generation
+	agentInfo info.Agent
+>>>>>>> 95e6e46 (Update the OTel configuration when the hostname changes (#18344))
 
 	healthCheckExtID string
 	collectorCfg     *confmap.Conf
@@ -91,7 +109,7 @@ type OTelManager struct {
 	currentComponentStates map[string]runtime.ComponentComponentState
 
 	// Update channels for forwarding updates to the run loop
-	updateCh chan configUpdate
+	updateCh chan ConfigUpdate
 
 	// Status channels for reading status from the run loop
 	collectorStatusCh chan *status.AggregateStatus
@@ -182,6 +200,7 @@ func NewOTelManager(
 	logger.Debugf("Using collector execution mode: %s", mode)
 
 	return &OTelManager{
+<<<<<<< HEAD
 		logger:                     logger,
 		baseLogger:                 baseLogger,
 		agentInfo:                  agentInfo,
@@ -198,6 +217,25 @@ func NewOTelManager(
 		recoveryTimer:    recoveryTimer,
 		collectorRunErr:  make(chan error, 1),
 		stopTimeout:      stopTimeout,
+=======
+		managerLogger:             managerLogger,
+		collectorLogger:           collectorLogger,
+		agentInfo:                 agentInfo,
+		healthCheckExtComponentID: healthCheckExtComponentID,
+		collectorMetricsPort:      collectorMetricsPort,
+		errCh:                     make(chan error, 1), // holds at most one error
+		collectorStatusCh:         make(chan *status.AggregateStatus, 1),
+		// componentStateCh uses a buffer channel to ensure that no state transitions are missed and to prevent
+		// any possible case of deadlock, 5 is used just to give a small buffer.
+		componentStateCh:  make(chan []runtime.ComponentComponentState, 5),
+		updateCh:          make(chan ConfigUpdate, 1),
+		doneChan:          make(chan struct{}),
+		execution:         exec,
+		recoveryTimer:     recoveryTimer,
+		collectorRunErr:   make(chan error, 1),
+		stopTimeout:       stopTimeout,
+		collectorLogLevel: collectorLogLevel,
+>>>>>>> 95e6e46 (Update the OTel configuration when the hostname changes (#18344))
 	}, nil
 }
 
@@ -289,7 +327,11 @@ func (m *OTelManager) Run(ctx context.Context) error {
 			// and reset the retry count
 			m.recoveryTimer.Stop()
 			m.recoveryRetries.Store(0)
+<<<<<<< HEAD
 			mergedCfg, err := buildMergedConfig(cfgUpdate, m.agentInfo, m.beatMonitoringConfigGetter, m.baseLogger)
+=======
+			mergedCfg, err := m.buildMergedConfig(cfgUpdate, m.agentInfo, m.managerLogger)
+>>>>>>> 95e6e46 (Update the OTel configuration when the hostname changes (#18344))
 			if err != nil {
 				// critical error, merging the configuration should always work
 				reportErr(ctx, m.errCh, err)
@@ -300,8 +342,18 @@ func (m *OTelManager) Run(ctx context.Context) error {
 			m.mx.Lock()
 			previousConfigHash := m.mergedCollectorCfgHash
 			configChanged, configUpdateErr := m.maybeUpdateMergedConfig(mergedCfg)
+<<<<<<< HEAD
 			m.collectorCfg = cfgUpdate.collectorCfg
 			m.components = cfgUpdate.components
+=======
+			m.components = cfgUpdate.Components
+			lvl, err := newLogLevelAfterConfigUpdate(cfgUpdate, mergedCfg)
+			if err != nil {
+				m.managerLogger.Warnf("failed to determine new log level: %s", err)
+			} else {
+				m.collectorLogLevel = lvl
+			}
+>>>>>>> 95e6e46 (Update the OTel configuration when the hostname changes (#18344))
 			m.mx.Unlock()
 
 			if configUpdateErr != nil {
@@ -397,9 +449,32 @@ func (m *OTelManager) startCollector(ctx context.Context,
 	return err
 }
 
+<<<<<<< HEAD
 // buildMergedConfig combines collector configuration with component-derived configuration.
 func buildMergedConfig(
 	cfgUpdate configUpdate,
+=======
+// newLogLevelAfterConfigUpdate returns the manager log level after a configuration update, which can
+// be the log level set directly in the collector configuration or if that is not set, the log level
+// of the coordinator (the log level set in the Elastic Agent configuration).
+func newLogLevelAfterConfigUpdate(cfgUpdate ConfigUpdate, mergedCfg *confmap.Conf) (logp.Level, error) {
+	// Prefer the log level defined in the collector configuration to prioritize a user defined collector log level.
+	if mergedCfg != nil && mergedCfg.IsSet("service::telemetry::logs::level") {
+		if otelLevel, ok := mergedCfg.Get("service::telemetry::logs::level").(string); ok {
+			return translate.OTelLevelToLogp(otelLevel)
+		} else {
+			return logp.DebugLevel, errors.New("service::telemetry::logs::level found but was not of type string")
+		}
+	} else {
+		// Otherwise, use the log level set by the Elastic Agent configuration.
+		return cfgUpdate.AgentLogLevel, nil
+	}
+}
+
+// buildMergedConfig combines collector configuration with component-derived configuration.
+func (m *OTelManager) buildMergedConfig(
+	cfgUpdate ConfigUpdate,
+>>>>>>> 95e6e46 (Update the OTel configuration when the hostname changes (#18344))
 	agentInfo info.Agent,
 	monitoringConfigGetter translate.BeatMonitoringConfigGetter,
 	logger *logp.Logger,
@@ -408,8 +483,8 @@ func buildMergedConfig(
 
 	// Generate component otel config if there are components
 	var componentOtelCfg *confmap.Conf
-	if len(cfgUpdate.components) > 0 {
-		model := &component.Model{Components: cfgUpdate.components}
+	if len(cfgUpdate.Components) > 0 {
+		model := &component.Model{Components: cfgUpdate.Components}
 		var err error
 		componentOtelCfg, err = translate.GetOtelConfig(model, agentInfo, monitoringConfigGetter, logger)
 		if err != nil {
@@ -418,24 +493,56 @@ func buildMergedConfig(
 	}
 
 	// If both configs are nil, return nil so the manager knows to stop the collector
-	if componentOtelCfg == nil && cfgUpdate.collectorCfg == nil {
+	if componentOtelCfg == nil && cfgUpdate.CollectorConfig == nil {
 		return nil, nil
 	}
 
 	// Merge component config if it exists
 	if componentOtelCfg != nil {
+<<<<<<< HEAD
 		if err := mergeWithExtensions(mergedOtelCfg, componentOtelCfg); err != nil {
 			return nil, fmt.Errorf("failed to merge component otel config: %w", err)
+=======
+		if err := seedOverlay(overlay, componentOtelCfg); err != nil {
+			return nil, fmt.Errorf("failed to seed the otel config overlay: %w", err)
+		}
+
+		if err := injectHeaderSetterExtension(overlay, agentInfo); err != nil {
+			return nil, fmt.Errorf("failed to inject header setter extension: %w", err)
+		}
+
+		if mCfg := cfgUpdate.MonitoringConfig; mCfg != nil {
+			if mCfg.Enabled && mCfg.MonitorMetrics {
+				// Metrics monitoring is enabled, inject a receiver for the
+				// collector's internal telemetry.
+				if err := injectMonitoringReceiver(overlay, mCfg, agentInfo, cfgUpdate.Hostname, cfgUpdate.Components, logger); err != nil {
+					return nil, fmt.Errorf("merging internal telemetry config: %w", err)
+				}
+			}
+>>>>>>> 95e6e46 (Update the OTel configuration when the hostname changes (#18344))
 		}
 	}
 
 	// Merge with base collector config if it exists. mergeWithExtensions unions
 	// the service::extensions lists so that component-generated extensions (e.g.
 	// beatsauth) are not silently overwritten by the collector config's list.
+<<<<<<< HEAD
 	if cfgUpdate.collectorCfg != nil {
 		if err := mergeWithExtensions(mergedOtelCfg, cfgUpdate.collectorCfg); err != nil {
 			return nil, fmt.Errorf("failed to merge collector otel config: %w", err)
 		}
+=======
+	if cfgUpdate.CollectorConfig != nil {
+		if err := mergeWithExtensions(overlay, cfgUpdate.CollectorConfig); err != nil {
+			return nil, fmt.Errorf("failed to merge collector otel config: %w", err)
+		}
+
+		if componentOtelCfg != nil {
+			if err := useElasticsearchAuthForStorage(overlay, componentOtelCfg, cfgUpdate.CollectorConfig, logger); err != nil {
+				return nil, fmt.Errorf("failed to configure the Elasticsearch storage authenticator: %w", err)
+			}
+		}
+>>>>>>> 95e6e46 (Update the OTel configuration when the hostname changes (#18344))
 	}
 
 	if err := addCollectorMetricsReader(mergedOtelCfg); err != nil {
@@ -446,7 +553,132 @@ func buildMergedConfig(
 		return nil, fmt.Errorf("failed to inject diagnostics: %w", err)
 	}
 
+<<<<<<< HEAD
 	return mergedOtelCfg, nil
+=======
+	if err := injectMeterLifecycleExtension(overlay); err != nil {
+		return nil, fmt.Errorf("failed to inject meter lifecycle extension: %w", err)
+	}
+
+	// if the otel log level is unset, use the most verbose level across agent and all units
+	minLogLevel := component.MinLogLevel(cfgUpdate.AgentLogLevel, cfgUpdate.Components)
+	if err := maybeInjectLogLevel(overlay, minLogLevel); err != nil {
+		return nil, err
+	}
+
+	// Inject health check extension with port 0 as a placeholder. The actual port is resolved
+	// per-start by the execution layer and passed to the collector via a CLI flag, where a
+	// confmap converter overrides the placeholder with the real port.
+	if err := injectHealthCheckV2Extension(overlay, m.healthCheckExtComponentID, 0); err != nil {
+		return nil, fmt.Errorf("failed to inject health check extension: %w", err)
+	}
+
+	if err := addCollectorMetricsReader(overlay, m.collectorMetricsPort); err != nil {
+		return nil, fmt.Errorf("failed to add collector metrics reader: %w", err)
+	}
+
+	if componentOtelCfg == nil {
+		return overlay, nil
+	}
+
+	// This is a plain merge on purpose: the extensions in the overlay are already the union with the ones
+	// in the base.
+	if err := componentOtelCfg.Merge(overlay); err != nil {
+		return nil, fmt.Errorf("failed to merge component otel config: %w", err)
+	}
+	return componentOtelCfg, nil
+}
+
+func useElasticsearchAuthForStorage(overlay, componentCfg, collectorCfg *confmap.Conf, logger *logp.Logger) error {
+	storageKey := "extensions::" + elasticsearchStorageExtensionID
+	if !componentCfg.IsSet(storageKey) {
+		return nil
+	}
+	authID := elasticsearchAuthExtensionID(collectorCfg, logger)
+	if authID == "" {
+		return nil
+	}
+	// The overlay is merged into the component config last, so this authenticator replaces beatsauth.
+	return mergeWithExtensions(overlay, confmap.NewFromStringMap(map[string]any{
+		storageKey + "::auth::authenticator": authID,
+		"service::extensions":                []any{authID},
+	}))
+}
+
+// elasticsearchAuthExtensionID returns the ID of the only elasticsearchauth extension in config, or an empty ID
+// if there is none or more than one.
+func elasticsearchAuthExtensionID(config *confmap.Conf, logger *logp.Logger) string {
+	extensions, _ := config.Get("extensions").(map[string]any)
+	var ids []string
+	for key := range extensions {
+		var id otelcomponent.ID
+		if err := id.UnmarshalText([]byte(key)); err == nil && id.Type().String() == elasticsearchAuthExtensionType {
+			ids = append(ids, key)
+		}
+	}
+	switch len(ids) {
+	case 0:
+		return ""
+	case 1:
+		return ids[0]
+	default:
+		slices.Sort(ids)
+		logger.Warnf("The collector config has more than one %s extension (%s), the Elasticsearch storage uses the output credentials",
+			elasticsearchAuthExtensionType, strings.Join(ids, ", "))
+		return ""
+	}
+}
+
+// seedOverlay copies the parts of the component config that the steps merging into the overlay read, so that
+// they see what they would see when merging into the component config itself: the extensions, which
+// mergeWithExtensions needs to order, the exporters, which the monitoring receiver looks at, and the collector
+// telemetry, which the log level and the metrics readers depend on. They are small compared to the whole config.
+func seedOverlay(overlay, componentCfg *confmap.Conf) error {
+	seed := map[string]any{}
+	extensions, err := serviceExtensionsList(componentCfg)
+	if err != nil {
+		return err
+	}
+	if extensions != nil {
+		seed["service::extensions"] = extensions
+	}
+	for _, key := range []string{"exporters", "service::telemetry"} {
+		if componentCfg.IsSet(key) {
+			seed[key] = componentCfg.Get(key)
+		}
+	}
+	return overlay.Merge(confmap.NewFromStringMap(seed))
+}
+
+// maybeInjectLogLevel adds the given log level to the collector config if it's not set.
+func maybeInjectLogLevel(config *confmap.Conf, logplevel logp.Level) error {
+	if config.IsSet("service::telemetry::logs::level") {
+		return nil
+	}
+	level, err := translate.LogpLevelToOTel(logplevel)
+	if err != nil {
+		return fmt.Errorf("failed to translate log level: %s", logplevel)
+	}
+	if err := mergeWithExtensions(config, confmap.NewFromStringMap(map[string]any{"service::telemetry::logs::level": level})); err != nil {
+		return fmt.Errorf("failed to set log level in otel config: %w", err)
+	}
+	return nil
+}
+
+// injectMeterLifecycleExtension forces on the extension that releases a
+// component's meters when it stops. Without it the collector retains the meters
+// of every receiver generation under partial reload; see
+// internal/edot/extensions/meterlifecycle.
+func injectMeterLifecycleExtension(config *confmap.Conf) error {
+	return mergeWithExtensions(config, confmap.NewFromStringMap(map[string]any{
+		"extensions": map[string]any{
+			"elastic_meter_lifecycle": map[string]any{},
+		},
+		"service": map[string]any{
+			"extensions": []any{"elastic_meter_lifecycle"},
+		},
+	}))
+>>>>>>> 95e6e46 (Update the OTel configuration when the hostname changes (#18344))
 }
 
 func injectDiagnosticsExtension(config *confmap.Conf) error {
@@ -462,6 +694,271 @@ func injectDiagnosticsExtension(config *confmap.Conf) error {
 	}))
 }
 
+<<<<<<< HEAD
+=======
+func injectHeaderSetterExtension(config *confmap.Conf, agentInfo info.Agent) error {
+	extensionName := fmt.Sprintf("%s/%s", "headers_setter", translate.OtelNamePrefix)
+	return mergeWithExtensions(config, confmap.NewFromStringMap(map[string]any{
+		"extensions": map[string]any{
+			extensionName: map[string]any{
+				"headers": []any{
+					map[string]any{
+						"action": "upsert",
+						"key":    "User-Agent",
+						"value":  generateUserAgent(agentInfo),
+					},
+				},
+			},
+		},
+		"service": map[string]any{
+			"extensions": []any{extensionName},
+		},
+	}))
+}
+
+// generateUserAgent builds the User-Agent the same way libbeat's Beat.GenerateUserAgent does.
+func generateUserAgent(agentInfo info.Agent) string {
+	// A standalone Elastic Agent maps to "Unmanaged": in libbeat's terms, "Standalone"
+	// means a Beat that is not running under Elastic Agent at all.
+	mode := useragent.AgentManagementModeManaged
+	if agentInfo.IsStandalone() {
+		mode = useragent.AgentManagementModeUnmanaged
+	}
+
+	unprivileged := useragent.AgentUnprivilegedModePrivileged
+	if agentInfo.Unprivileged() {
+		unprivileged = useragent.AgentUnprivilegedModeUnprivileged
+	}
+
+	var uaOpts []string
+	if fbfeatures.IsElasticsearchStateStoreEnabled() {
+		uaOpts = append(uaOpts, "agentless")
+	}
+
+	return useragent.UserAgentWithBeatTelemetry("Agent", agentInfo.Version(), mode, unprivileged, release.FIPSDistribution(), uaOpts...)
+}
+
+func monitoringEventTemplate(monitoring *monitoringCfg.MonitoringConfig, agentInfo info.Agent, hostname string) map[string]any {
+	namespace := "default"
+	if monitoring.Namespace != "" {
+		namespace = monitoring.Namespace
+	}
+
+	result := map[string]any{
+		"data_stream": map[string]any{
+			"dataset":   "elastic_agent.elastic_agent",
+			"namespace": namespace,
+			"type":      "metrics",
+		},
+		"event": map[string]any{
+			"dataset": "elastic_agent.elastic_agent",
+		},
+		"elastic_agent": map[string]any{
+			"id":       agentInfo.AgentID(),
+			"process":  "elastic-otel-collector",
+			"snapshot": agentInfo.Snapshot(),
+			"version":  agentInfo.Version(),
+		},
+		"agent": map[string]any{
+			"id":      agentInfo.AgentID(),
+			"version": agentInfo.Version(),
+		},
+		"component": map[string]any{
+			"binary": "elastic-otel-collector",
+			"id":     "elastic-otel-collector",
+		},
+		"metricset": map[string]any{
+			"name": "stats",
+		},
+	}
+
+	if hostname != "" {
+		result["agent"].(map[string]any)["name"] = hostname
+		result["host"] = map[string]any{
+			"hostname": hostname,
+		}
+	}
+
+	return result
+}
+
+func monitoringInputEventTemplate(monitoring *monitoringCfg.MonitoringConfig, agentInfo info.Agent, hostname string) map[string]any {
+	tmpl := monitoringEventTemplate(monitoring, agentInfo, hostname)
+	tmpl["data_stream"] = map[string]any{
+		"dataset":   "elastic_agent.filebeat_input",
+		"namespace": tmpl["data_stream"].(map[string]any)["namespace"],
+		"type":      "metrics",
+	}
+	tmpl["event"] = map[string]any{
+		"dataset": "elastic_agent.filebeat_input",
+	}
+	return tmpl
+}
+
+// exporterIDToOutputNameLookup compiles the mapping from raw collector
+// exporter IDs to the policy output names that generated them, so internal
+// telemetry monitoring can associate metrics with the user-defined name.
+func exporterIDToOutputNameLookup(components []component.Component) (map[string]string, error) {
+	lookup := map[string]string{}
+	for _, comp := range components {
+		exporterType, err := translate.OutputTypeToExporterType(comp.OutputType)
+		if err != nil {
+			return nil, err
+		}
+		exporterID := translate.GetExporterID(exporterType, comp.OutputName)
+		// There may be collisions since multiple components can be generated
+		// from the same output, but this is fine since they will all have
+		// the same name as well.
+		lookup[exporterID.String()] = fmt.Sprintf("%v-%v", exporterType, comp.OutputName)
+	}
+	return lookup, nil
+}
+
+// internalTelemetryDiagnosticsFileName is the filename for the diagnostics file.
+// It is written to paths.BuildLogs() so that it sits alongside the
+// other elastic-agent log files and is automatically included in diagnostics bundles.
+// The file contains uncompressed OTLP JSON records (one per line). Plain NDJSON is
+// used here deliberately: the diagnostics collector packages files into a zip archive
+// using deflate, and repetitive JSON compresses to roughly 4% of its original size —
+// far better than the ~94% stored size of a pre-zstd file. Keeping the file
+// uncompressed also makes individual records immediately readable with standard tools.
+const internalTelemetryDiagnosticsFileName = "elastic-agent-metrics.ndjson"
+
+// defaultDiagnosticsFileSizeMB is the max size in megabytes for the internal telemetry
+// diagnostics file.
+const defaultDiagnosticsFileSizeMB = 10
+
+func injectMonitoringReceiver(
+	config *confmap.Conf,
+	monitoring *monitoringCfg.MonitoringConfig,
+	agentInfo info.Agent,
+	hostname string,
+	components []component.Component,
+	logger *logp.Logger,
+) error {
+	// Check whether OTel-based monitoring is configured — it produces an ES exporter
+	// named "monitoring" that the internal telemetry pipeline can share.
+	exporterType := otelcomponent.MustNewType("elasticsearch")
+	exporterID := translate.GetExporterID(exporterType, componentmonitoring.MonitoringOutput).String()
+	monitoringExporterFound := false
+	if config.IsSet("exporters") {
+		for exporter := range config.Get("exporters").(map[string]any) {
+			if exporter == exporterID {
+				monitoringExporterFound = true
+			}
+		}
+	}
+
+	outputNameLookup, err := exporterIDToOutputNameLookup(components)
+	if err != nil {
+		return fmt.Errorf("couldn't map exporter IDs to output names: %w", err)
+	}
+
+	receiverType := otelcomponent.MustNewType(elasticMonitoringReceiverName)
+	connectorType := otelcomponent.MustNewType(elasticMonitoringConnectorName)
+	receiverName := "internal-telemetry-monitoring"
+	receiverID := translate.GetReceiverID(receiverType, receiverName).String()
+	processorID := translate.GetProcessorID(receiverName).String()
+
+	diagName := translate.OtelNamePrefix + receiverName
+	connectorID := otelcomponent.NewIDWithName(connectorType, diagName).String()
+	monitoringProcessorType := otelcomponent.MustNewType(elasticMonitoringProcessorName)
+	monitoringProcessorID := otelcomponent.NewIDWithName(monitoringProcessorType, diagName).String()
+	metricsPipelineID := "metrics/" + translate.OtelNamePrefix + receiverName
+	logsPipelineID := "logs/" + translate.OtelNamePrefix + receiverName
+
+	// Build a file exporter for writing internal telemetry to disk as a diagnostics
+	// artifact. The file is written to the default logs directory.
+	// Records are written as plain OTLP JSON (one record per line). No compression.
+	// This data format compresses very well, so impact on diagnostics is minimal.
+	fileExporterID := otelcomponent.NewIDWithName(otelcomponent.MustNewType("file"), diagName).String()
+	diagFilePath := filepath.Join(paths.BuildLogs(), internalTelemetryDiagnosticsFileName)
+
+	// The metrics pipeline always writes to the file exporter (for diagnostics in
+	// proper OTel metrics format). When OTel-based monitoring is also configured,
+	// the connector is included as an additional exporter so that metrics are
+	// converted to Beats-format logs and forwarded to Elasticsearch.
+	metricsPipelineExporters := []string{fileExporterID}
+	if monitoringExporterFound {
+		metricsPipelineExporters = append(metricsPipelineExporters, connectorID)
+	}
+	metricsPipelineCfg := map[string]any{
+		"receivers":  []string{receiverID},
+		"processors": []string{monitoringProcessorID},
+		"exporters":  metricsPipelineExporters,
+	}
+
+	collectorCfg := map[string]any{
+		"receivers": map[string]any{
+			receiverID: map[string]any{
+				"interval": monitoring.MetricsPeriod,
+			},
+		},
+		"processors": map[string]any{
+			monitoringProcessorID: map[string]any{
+				"exporter_names": outputNameLookup,
+			},
+		},
+		"exporters": map[string]any{
+			fileExporterID: map[string]any{
+				"path":   diagFilePath,
+				"format": "json",
+				"rotation": map[string]any{
+					"max_megabytes": defaultDiagnosticsFileSizeMB,
+					"max_backups":   1,
+				},
+			},
+		},
+		"service": map[string]any{
+			"pipelines": map[string]any{
+				metricsPipelineID: metricsPipelineCfg,
+			},
+		},
+	}
+
+	// When OTel-based monitoring is configured, add the connector and a logs
+	// pipeline so that metrics are converted to Beats-format monitoring events
+	// and forwarded to Elasticsearch.
+	if monitoringExporterFound {
+		logsPipelineCfg := map[string]any{
+			"receivers": []string{connectorID},
+			"exporters": []string{exporterID},
+		}
+
+		// Find the monitoring output component so per-output default_processors
+		// config is respected alongside the global flags. All monitoring components
+		// share the same output, so which one is found first does not matter; the
+		// processor list itself is always the generic, beat-agnostic one.
+		var monitoringComp *component.Component
+		for i := range components {
+			if components[i].OutputName == componentmonitoring.MonitoringOutput {
+				monitoringComp = &components[i]
+				break
+			}
+		}
+		defaultProcessors, err := translate.EffectiveDefaultMonitoringProcessors(monitoringComp)
+		if err != nil {
+			return fmt.Errorf("could not get effective default processors for monitoring: %w", err)
+		}
+		if len(defaultProcessors) > 0 {
+			collectorCfg["processors"].(map[string]any)[processorID] = map[string]any{
+				"processors": defaultProcessors,
+			}
+			logsPipelineCfg["processors"] = []string{processorID}
+		}
+		collectorCfg["connectors"] = map[string]any{
+			connectorID: map[string]any{
+				"event_template":       monitoringEventTemplate(monitoring, agentInfo, hostname),
+				"input_event_template": monitoringInputEventTemplate(monitoring, agentInfo, hostname),
+			},
+		}
+		collectorCfg["service"].(map[string]any)["pipelines"].(map[string]any)[logsPipelineID] = logsPipelineCfg
+	}
+
+	return mergeWithExtensions(config, confmap.NewFromStringMap(collectorCfg))
+}
+
+>>>>>>> 95e6e46 (Update the OTel configuration when the hostname changes (#18344))
 func (m *OTelManager) applyMergedConfig(
 	ctx context.Context,
 	collectorStatusCh chan *status.AggregateStatus,
@@ -493,13 +990,26 @@ func (m *OTelManager) applyMergedConfig(
 	return err
 }
 
+<<<<<<< HEAD
 // Update sends collector configuration and component updates to the manager's run loop.
 func (m *OTelManager) Update(cfg *confmap.Conf, components []component.Component) {
 	cfgUpdate := configUpdate{
 		collectorCfg: cfg,
 		components:   components,
 	}
+=======
+// ConfigUpdate contains the coordinator inputs for rendering the collector configuration.
+type ConfigUpdate struct {
+	CollectorConfig  *confmap.Conf
+	MonitoringConfig *monitoringCfg.MonitoringConfig
+	AgentLogLevel    logp.Level
+	Components       []component.Component
+	Hostname         string
+}
+>>>>>>> 95e6e46 (Update the OTel configuration when the hostname changes (#18344))
 
+// Update sends collector configuration and component updates to the manager's run loop.
+func (m *OTelManager) Update(cfgUpdate ConfigUpdate) {
 	// we care only about the latest config update
 	select {
 	case <-m.updateCh:
