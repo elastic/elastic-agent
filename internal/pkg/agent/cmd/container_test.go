@@ -22,13 +22,7 @@ import (
 	"testing"
 	"time"
 
-<<<<<<< HEAD
 	"gopkg.in/yaml.v2"
-=======
-	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths/pathstest"
-
-	"gopkg.in/yaml.v3"
->>>>>>> 1c9a1d7 (test: restore the global paths after each test (#18137))
 
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -37,6 +31,7 @@ import (
 	"github.com/elastic/beats/v7/pkg/testing/certutil"
 	"github.com/elastic/beats/v7/pkg/transport/tlscommon"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
+	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths/pathstest"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/secret"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/configuration"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/storage"
@@ -1818,9 +1813,7 @@ func TestContainerEnvOverridesFleetServerTLS(t *testing.T) {
 	envCAPath := filepath.Join(t.TempDir(), "ca.crt")
 	require.NoError(t, os.WriteFile(envCAPath, rootPair.Cert, 0o644))
 
-	origCfg := paths.Config()
-	t.Cleanup(func() { paths.SetConfig(origCfg) })
-	paths.SetConfig(t.TempDir())
+	pathstest.SetConfig(t, t.TempDir())
 	t.Setenv("FLEET_SERVER_ENABLE", "1")
 	for _, key := range []string{"FLEET_SERVER_CERT", "FLEET_SERVER_CERT_KEY", "FLEET_SERVER_CERT_KEY_PASSPHRASE", "FLEET_SERVER_CLIENT_AUTH", "FLEET_CA"} {
 		if orig, ok := os.LookupEnv(key); ok {
