@@ -17,9 +17,9 @@ products:
 
 The [Kubernetes setup](docs-content://solutions/observability/get-started/opentelemetry/quickstart/index.md) uses the OpenTelemetry Operator to automate orchestration of {{agent}} instances:
 
-* [{{agent}} Cluster](#cluster-collector-pipeline): Collection of cluster metrics.
-* [{{agent}} Daemon](#daemonset-collectors-pipeline): Collection of node metrics, logs and application telemetry.
-* [{{agent}} Gateway](#gateway-collectors-pipeline): Pre-processing, aggregation and ingestion of data into Elastic.
+* [Cluster collector](#cluster-collector-pipeline): Collection of cluster metrics.
+* [DaemonSet collectors](#daemonset-collectors-pipeline): Collection of node metrics, logs and application telemetry.
+* [Gateway](#gateway-collectors-pipeline): Pre-processing, aggregation and ingestion of data into Elastic.
 
 The following `values.yaml` files are used depending on the ingest scenario:
 
@@ -34,15 +34,15 @@ If you're running {{agent}} 9.x with {{stack}} 8.18 or 8.19, use the Helm `value
 
 The following sections describe the default pipelines for the different roles of {{agent}} in a Kubernetes setup.
 
-## Cluster Collector pipeline
+## Cluster collector pipeline
 
-The main purpose of the Cluster collector is to collect Kubernetes cluster-level metrics and events using the [`k8s_cluster`] and the [`k8sobjects`] receivers.
+The main purpose of the cluster collector is to collect Kubernetes cluster-level metrics and events using the [`k8s_cluster`] and the [`k8sobjects`] receivers.
 
 The [`resource`] and [`resourcedetection`] processors enrich the cluster-level data with corresponding meta information. Data then goes to the gateway through `OTLP`. 
 
-## Daemonset collectors pipeline
+## DaemonSet collectors pipeline
 
-The Daemonset collectors gather telemetry associated with corresponding, individual Kubernetes nodes:
+The DaemonSet collectors gather telemetry associated with corresponding, individual Kubernetes nodes:
 
 ### Host metrics and container logs
 
@@ -61,9 +61,9 @@ The `from_context: client_metadata` option in the `resource` processor only appl
 
 ### Application telemetry through OTLP from OTel SDKs
 
-The Daemonset collectors also receive the application telemetry from OTel SDKs that instrument services and pods running on corresponding Kubernetes nodes.
+The DaemonSet collectors also receive the application telemetry from OTel SDKs that instrument services and pods running on corresponding Kubernetes nodes.
 
-The Daemonset collectors receive that data through [`OTLP`], batch the data ([`batch`] processor) and pass it on to the gateway through the OTLP exporter.
+The DaemonSet collectors receive that data through [`OTLP`], batch the data ([`batch`] processor) and pass it on to the gateway through the OTLP exporter.
 
 ## Gateway collectors pipeline
 
