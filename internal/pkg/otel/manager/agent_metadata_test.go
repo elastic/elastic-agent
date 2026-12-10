@@ -59,15 +59,20 @@ func TestInjectAgentMetadataProcessor(t *testing.T) {
 						"processors": []any{"batch"},
 						"exporters":  []any{"nop"},
 					},
-					"metrics": map[string]any{
-						"receivers":  []any{"nop"},
-						"processors": []any{"batch"},
-						"exporters":  []any{"nop"},
-					},
 					"logs/typed": map[string]any{
 						"receivers":  []string{"nop"},
 						"processors": []string{"batch"},
 						"exporters":  []string{"nop"},
+					},
+					"logs/already_added": map[string]any{
+						"receivers":  []any{"nop"},
+						"processors": []any{agentMetadataProcessorID},
+						"exporters":  []any{"nop"},
+					},
+					"metrics": map[string]any{
+						"receivers":  []any{"nop"},
+						"processors": []any{"batch"},
+						"exporters":  []any{"nop"},
 					},
 					"traces/foo": map[string]any{
 						"receivers": []any{"nop"},
@@ -79,27 +84,35 @@ func TestInjectAgentMetadataProcessor(t *testing.T) {
 	}
 	input := newCfg()
 
-	result, err := injectAgentMetadataProcessor(input, testAgentInfo(t), "Test-Host")
-	require.NoError(t, err)
+	// Injecting into an empty config shows what's added: only the processor and the processor lists of the logs
+	// pipelines that don't have it yet.
+	added := confmap.New()
+	require.NoError(t, injectAgentMetadataProcessor(added, input, testAgentInfo(t), "Test-Host"))
+	assert.Equal(t, newCfg().ToStringMap(), input.ToStringMap(), "collector config must not be modified")
+	assert.Equal(t, map[string]any{
+		"processors": map[string]any{
+			agentMetadataProcessorID: confmap.NewFromStringMap(
+				AgentMetadataProcessorConfig(newAgentMetadata(testAgentInfo(t), "Test-Host"))).ToStringMap(),
+		},
+		"service": map[string]any{
+			"pipelines": map[string]any{
+				"logs":                 map[string]any{"processors": []any{agentMetadataProcessorID}},
+				"logs/with_processors": map[string]any{"processors": []any{"batch", agentMetadataProcessorID}},
+				"logs/typed":           map[string]any{"processors": []any{"batch", agentMetadataProcessorID}},
+			},
+		},
+	}, added.ToStringMap())
 
-	assert.Equal(t, newCfg().ToStringMap(), input.ToStringMap(), "input config must not be modified")
+	merged := newCfg()
+	require.NoError(t, injectAgentMetadataProcessor(merged, input, testAgentInfo(t), "Test-Host"))
+	assert.Equal(t, []any{"batch", agentMetadataProcessorID}, merged.Get("service::pipelines::logs/with_processors::processors"))
+	assert.Equal(t, []any{agentMetadataProcessorID}, merged.Get("service::pipelines::logs/already_added::processors"))
+	assert.Equal(t, []any{"batch"}, merged.Get("service::pipelines::metrics::processors"))
+	assert.True(t, merged.IsSet("processors::batch"), "existing processors must be kept")
 
-	assert.Equal(t, []any{agentMetadataProcessorID}, result.Get("service::pipelines::logs::processors"))
-	assert.Equal(t, []any{"batch", agentMetadataProcessorID}, result.Get("service::pipelines::logs/with_processors::processors"))
-	assert.Equal(t, []any{"batch", agentMetadataProcessorID}, result.Get("service::pipelines::logs/typed::processors"))
-	assert.Equal(t, []any{"batch"}, result.Get("service::pipelines::metrics::processors"))
-	assert.False(t, result.IsSet("service::pipelines::traces/foo::processors"))
-
-	assert.True(t, result.IsSet("processors::batch"), "existing processors must be kept")
-	expected := AgentMetadataProcessorConfig(newAgentMetadata(testAgentInfo(t), "Test-Host"))
-	assert.Equal(t, confmap.NewFromStringMap(expected).ToStringMap(),
-		result.Get("processors::"+agentMetadataProcessorID))
-
-	t.Run("idempotent", func(t *testing.T) {
-		again, err := injectAgentMetadataProcessor(result, testAgentInfo(t), "Test-Host")
-		require.NoError(t, err)
-		assert.Equal(t, result.ToStringMap(), again.ToStringMap())
-	})
+	again := confmap.New()
+	require.NoError(t, injectAgentMetadataProcessor(again, merged, testAgentInfo(t), "Test-Host"))
+	assert.Empty(t, again.ToStringMap(), "nothing must be added once every logs pipeline has the processor")
 }
 
 func TestInjectAgentMetadataProcessorNoHostname(t *testing.T) {
@@ -121,10 +134,10 @@ func TestInjectAgentMetadataProcessorNoHostname(t *testing.T) {
 		},
 	})
 
-	result, err := injectAgentMetadataProcessor(cfg, agentInfo, "")
-	require.NoError(t, err)
+	added := confmap.New()
+	require.NoError(t, injectAgentMetadataProcessor(added, cfg, agentInfo, ""))
 	expected := AgentMetadataProcessorConfig(newAgentMetadata(agentInfo, ""))
-	assert.Equal(t, confmap.NewFromStringMap(expected).ToStringMap(), result.Get("processors::"+agentMetadataProcessorID),
+	assert.Equal(t, confmap.NewFromStringMap(expected).ToStringMap(), added.Get("processors::"+agentMetadataProcessorID),
 		"agent.name must be skipped when the hostname is unknown")
 }
 
@@ -142,10 +155,11 @@ func TestInjectAgentMetadataProcessorNoLogsPipelines(t *testing.T) {
 		},
 	})
 
-	result, err := injectAgentMetadataProcessor(cfg, testAgentInfo(t), "Test-Host")
-	require.NoError(t, err)
-	assert.Same(t, cfg, result)
-	assert.False(t, result.IsSet("processors"), "processor must not be defined when no pipeline uses it")
+	added := confmap.New()
+	require.NoError(t, injectAgentMetadataProcessor(added, cfg, testAgentInfo(t), "Test-Host"))
+	assert.False(t, added.IsSet("processors"), "processor must not be defined when no pipeline uses it")
+	require.NoError(t, injectAgentMetadataProcessor(added, nil, testAgentInfo(t), "Test-Host"))
+	assert.Empty(t, added.ToStringMap())
 }
 
 func TestAgentMetadataProcessorConfig(t *testing.T) {

@@ -117,17 +117,15 @@ func ottlString(s string) string {
 	return fmt.Sprintf("%q", s)
 }
 
-// injectAgentMetadataProcessor returns a copy of the collector configuration with the agent metadata processor
-// appended to every logs pipeline. The input configuration isn't modified. Configurations without logs pipelines
-// are returned as is.
-func injectAgentMetadataProcessor(cfg *confmap.Conf, agentInfo info.Agent, hostname string) (*confmap.Conf, error) {
-	if cfg == nil {
-		return nil, nil
+// injectAgentMetadataProcessor adds the agent metadata processor to config and appends it to the logs pipelines of
+// collectorCfg, which config must already include. Only the pipelines are copied from collectorCfg, as the rest of
+// it can be large.
+func injectAgentMetadataProcessor(config, collectorCfg *confmap.Conf, agentInfo info.Agent, hostname string) error {
+	if collectorCfg == nil {
+		return nil
 	}
-	raw := cfg.ToStringMap()
-	service, _ := raw["service"].(map[string]any)
-	pipelines, _ := service["pipelines"].(map[string]any)
-	injected := false
+	pipelines, _ := collectorCfg.Get("service::pipelines").(map[string]any)
+	updated := map[string]any{}
 	for pipelineID, pipelineCfg := range pipelines {
 		if signal, _, _ := strings.Cut(pipelineID, "/"); signal != "logs" {
 			continue
@@ -155,21 +153,19 @@ func injectAgentMetadataProcessor(cfg *confmap.Conf, agentInfo info.Agent, hostn
 		}
 		// Last, so the processor sees the same scope attributes and client metadata as the exporter, and keeps
 		// the agent sections set by the pipeline's own processors.
-		pipeline["processors"] = append(processors, agentMetadataProcessorID)
-		injected = true
+		updated[pipelineID] = map[string]any{"processors": append(processors, agentMetadataProcessorID)}
 	}
-	if !injected {
-		return cfg, nil
+	if len(updated) == 0 {
+		return nil
 	}
-
-	processorsCfg, ok := raw["processors"].(map[string]any)
-	if !ok {
-		if raw["processors"] != nil {
-			return nil, fmt.Errorf("processors section has unexpected type %T", raw["processors"])
-		}
-		processorsCfg = map[string]any{}
-		raw["processors"] = processorsCfg
-	}
-	processorsCfg[agentMetadataProcessorID] = AgentMetadataProcessorConfig(newAgentMetadata(agentInfo, hostname))
-	return confmap.NewFromStringMap(raw), nil
+	// Merging replaces the processor lists, with or without the confmap.enableMergeAppendOption feature gate, which
+	// only appends to the receiver, exporter and extension lists.
+	return config.Merge(confmap.NewFromStringMap(map[string]any{
+		"processors": map[string]any{
+			agentMetadataProcessorID: AgentMetadataProcessorConfig(newAgentMetadata(agentInfo, hostname)),
+		},
+		"service": map[string]any{
+			"pipelines": updated,
+		},
+	}))
 }

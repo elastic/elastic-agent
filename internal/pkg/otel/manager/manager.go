@@ -504,13 +504,13 @@ func (m *OTelManager) buildMergedConfig(
 	// the service::extensions lists so that component-generated extensions (e.g.
 	// beatsauth) are not silently overwritten by the collector config's list.
 	if cfgUpdate.CollectorConfig != nil {
-		// Beat receivers set the agent metadata themselves, so only pipelines from the collector config need it.
-		collectorCfg, err := injectAgentMetadataProcessor(cfgUpdate.CollectorConfig, agentInfo, cfgUpdate.Hostname)
-		if err != nil {
-			return nil, fmt.Errorf("failed to inject agent metadata processor: %w", err)
-		}
-		if err := mergeWithExtensions(overlay, collectorCfg); err != nil {
+		if err := mergeWithExtensions(overlay, cfgUpdate.CollectorConfig); err != nil {
 			return nil, fmt.Errorf("failed to merge collector otel config: %w", err)
+		}
+
+		// Beat receivers set the agent metadata themselves, so only pipelines from the collector config need it.
+		if err := injectAgentMetadataProcessor(overlay, cfgUpdate.CollectorConfig, agentInfo, cfgUpdate.Hostname); err != nil {
+			return nil, fmt.Errorf("failed to inject agent metadata processor: %w", err)
 		}
 
 		if componentOtelCfg != nil {
