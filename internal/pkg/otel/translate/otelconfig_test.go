@@ -609,7 +609,8 @@ func TestGetOtelConfig(t *testing.T) {
 		cfg["heartbeat"] = map[string]any{
 			"monitors": []map[string]any{
 				{
-					"id": "test-1",
+					// No origin: monitor.id is the input id, as in classic heartbeat.
+					"id": "test",
 					"data_stream": map[string]any{
 						"dataset": "generic-1",
 					},
@@ -4057,6 +4058,91 @@ func TestKeepScheduledMonitors(t *testing.T) {
 	})
 }
 
+// TestUseInputIDForMonitorsWithoutOrigin verifies that Fleet-integration monitors (no
+// origin) get the input id as monitor id, mirroring classic heartbeat.
+func TestUseInputIDForMonitorsWithoutOrigin(t *testing.T) {
+	cfg := component.MustExpectedConfig(map[string]any{"id": "input-id", "type": "synthetics/http"})
+	noID := component.MustExpectedConfig(map[string]any{"type": "synthetics/http"})
+	stream := func(origin string) receiverInput {
+		c := map[string]any{"id": "stream-id"}
+		if origin != "" {
+			c["origin"] = origin
+		}
+		return receiverInput{streamID: "stream-id", config: c}
+	}
+
+	tests := []struct {
+		name   string
+		inputs []receiverInput
+		cfg    *proto.UnitExpectedConfig
+		wantID []string
+	}{
+		{"no origin uses input id", []receiverInput{stream("")}, cfg, []string{"input-id"}},
+		{"origin ui keeps stream id", []receiverInput{stream("ui")}, cfg, []string{"stream-id"}},
+		{"origin project keeps stream id", []receiverInput{stream("project")}, cfg, []string{"stream-id"}},
+		{"empty input id keeps stream id", []receiverInput{stream("")}, noID, []string{"stream-id"}},
+		{"multiple inputs unchanged", []receiverInput{stream(""), stream("")}, cfg, []string{"stream-id", "stream-id"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := useInputIDForMonitorsWithoutOrigin(tt.inputs, tt.cfg)
+			require.Len(t, got, len(tt.wantID), "number of inputs must not change")
+			for i, want := range tt.wantID {
+				assert.Equal(t, want, got[i].config["id"], "monitor id of input %d", i)
+				assert.Equal(t, "stream-id", got[i].streamID, "receiver stream id must not change")
+			}
+		})
+	}
+}
+
+// TestGetInputsForUnitSyntheticsHTTPInputID verifies the input id override end to end
+// through getInputsForUnit.
+func TestGetInputsForUnitSyntheticsHTTPInputID(t *testing.T) {
+	newUnit := func(origin string) component.Unit {
+		s := map[string]any{
+			"id":          "stream-no-origin",
+			"data_stream": map[string]any{"dataset": "http"},
+			"schedule":    "@every 5s",
+		}
+		if origin != "" {
+			s["origin"] = origin
+		}
+		return component.Unit{
+			ID:   "heartbeat-http-unit",
+			Type: client.UnitTypeInput,
+			Config: component.MustExpectedConfig(map[string]any{
+				"id":         "input-no-origin",
+				"use_output": "default",
+				"type":       "synthetics/http",
+				"streams":    []any{s},
+			}),
+		}
+	}
+	comp := &component.Component{
+		InputType: "synthetics/http",
+		InputSpec: &component.InputRuntimeSpec{
+			BinaryName: "elastic-otel-collector",
+			Spec: component.InputSpec{
+				Name: "synthetics/http",
+				Command: &component.CommandSpec{
+					Args: []string{"heartbeat"},
+				},
+			},
+		},
+	}
+
+	inputs, err := getInputsForUnit(newUnit(""), "synthetics", comp, nil)
+	require.NoError(t, err)
+	require.Len(t, inputs, 1)
+	assert.Equal(t, "input-no-origin", inputs[0].config["id"], "no origin must use the input id")
+	assert.Equal(t, "stream-no-origin", inputs[0].streamID, "receiver name must keep the stream id")
+
+	inputs, err = getInputsForUnit(newUnit("ui"), "synthetics", comp, nil)
+	require.NoError(t, err)
+	require.Len(t, inputs, 1)
+	assert.Equal(t, "stream-no-origin", inputs[0].config["id"], "origin must keep the stream id")
+}
+
 // TestGetReceiversConfigForComponentFeatures verifies that all agent feature flags
 // are propagated into the generated Beat receiver config.
 // Regression test: two inputs of the same type in one component may contain streams with
@@ -4396,46 +4482,6 @@ func TestVerifyComponentIsOtelSupported(t *testing.T) {
 			},
 		},
 		{
-			name: "unsupported configuration",
-			component: &component.Component{
-				ID:         "unsupported-config",
-				InputType:  "filestream",
-				OutputType: "elasticsearch",
-				OutputName: "default",
-				InputSpec: &component.InputRuntimeSpec{
-					BinaryName: "elastic-otel-collector",
-					Spec: component.InputSpec{
-						Command: &component.CommandSpec{
-							Args: []string{"filebeat"},
-						},
-					},
-				},
-				Units: []component.Unit{
-					{
-						ID:   "filestream-unit",
-						Type: client.UnitTypeInput,
-						Config: component.MustExpectedConfig(map[string]any{
-							"streams": []any{
-								map[string]any{
-									"paths": []any{"/var/log/*.log"},
-								},
-							},
-						}),
-					},
-					{
-						ID:   "filestream-default",
-						Type: client.UnitTypeOutput,
-						Config: component.MustExpectedConfig(map[string]any{
-							"type":    "elasticsearch",
-							"hosts":   []any{"localhost:9200"},
-							"indices": []any{},
-						}),
-					},
-				},
-			},
-			expectedError: "unsupported configuration for unsupported-config: error translating config for output: default, unit: filestream-default, error: indices is currently not supported: unsupported operation",
-		},
-		{
 			// A unit with nil Config contributes no inputs. The component falls back to
 			// the no-op receiver and remains supported.
 			name: "input unit with nil config is supported",
@@ -4544,24 +4590,23 @@ func TestVerifyOutputIsOtelSupported(t *testing.T) {
 			outputCfg:  map[string]any{},
 		},
 		{
-			name:       "unsupported configuration - indices field",
+			name:       "unsupported configuration - loadbalance:false field",
 			outputType: "elasticsearch",
 			outputCfg: map[string]any{
-				"type":    "elasticsearch",
-				"hosts":   []any{"localhost:9200"},
-				"indices": []any{},
+				"type":        "elasticsearch",
+				"hosts":       []any{"localhost:9200"},
+				"loadbalance": false,
 			},
 			expectedError: "unsupported configuration for elasticsearch:",
 		},
 		{
-			name:       "unsupported configuration - negative retries",
+			name:       "supported configuration - negative retries",
 			outputType: "elasticsearch",
 			outputCfg: map[string]any{
 				"type":        "elasticsearch",
 				"hosts":       []any{"localhost:9200"},
 				"max_retries": -1,
 			},
-			expectedError: "unsupported configuration for elasticsearch:",
 		},
 		{
 			name:       "supported configuration - 0 retries",

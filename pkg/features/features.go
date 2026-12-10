@@ -34,9 +34,16 @@ const defaultEncryptedConfig = false
 // 9.6 - disabled
 const defaultIncludeTagsInEvents = false
 
+// The default value for the remote uninstall capability feature flag. Enabled
+// by default so that an installed, privileged, supervised agent advertises the
+// Fleet remote UNINSTALL capability; Fleet can set enabled: false to disable it
+// for a specific agent (it then falls back to the legacy unenroll behavior).
+const defaultRemoteUninstall = true
+
 var (
 	current = Flags{
 		tamperProtection:  defaultTamperProtection,
+		remoteUninstall:   defaultRemoteUninstall,
 		defaultProcessors: defaultProcessors(),
 	}
 )
@@ -127,6 +134,7 @@ type Flags struct {
 	defaultProcessors       DefaultProcessors
 	encryptedConfig         bool
 	includeTagsInEvents     bool
+	remoteUninstall         bool
 }
 
 type cfg struct {
@@ -148,6 +156,9 @@ type cfg struct {
 			IncludeTagsInEvents *struct {
 				Enabled bool `json:"enabled" yaml:"enabled" config:"enabled"`
 			} `json:"include_tags_in_events,omitempty" yaml:"include_tags_in_events,omitempty" config:"include_tags_in_events,omitempty"`
+			RemoteUninstall *struct {
+				Enabled bool `json:"enabled" yaml:"enabled" config:"enabled"`
+			} `json:"remote_uninstall,omitempty" yaml:"remote_uninstall,omitempty" config:"remote_uninstall,omitempty"`
 		} `json:"features" yaml:"features" config:"features"`
 	} `json:"agent" yaml:"agent" config:"agent"`
 }
@@ -192,6 +203,13 @@ func (f *Flags) IncludeTagsInEvents() bool {
 	defer f.mu.RUnlock()
 
 	return f.includeTagsInEvents
+}
+
+func (f *Flags) RemoteUninstall() bool {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+
+	return f.remoteUninstall
 }
 
 func (f *Flags) AsProto() *proto.Features {
@@ -275,6 +293,13 @@ func (f *Flags) setIncludeTagsInEvents(newValue bool) {
 	defer f.mu.Unlock()
 
 	f.includeTagsInEvents = newValue
+}
+
+func (f *Flags) setRemoteUninstall(newValue bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.remoteUninstall = newValue
 }
 
 // setSource preserves the original agent.features subtree so consumers can
@@ -377,6 +402,14 @@ func Parse(policy any) (*Flags, error) {
 		flags.setIncludeTagsInEvents(defaultIncludeTagsInEvents)
 	}
 
+	// Remote uninstall is optional; fall back to the default when the flag is
+	// missing so existing policies keep the capability enabled.
+	if parsedFlags.Agent.Features.RemoteUninstall != nil {
+		flags.setRemoteUninstall(parsedFlags.Agent.Features.RemoteUninstall.Enabled)
+	} else {
+		flags.setRemoteUninstall(defaultRemoteUninstall)
+	}
+
 	if err := flags.setSource(c); err != nil {
 		return nil, fmt.Errorf("error creating feature flags source: %w", err)
 	}
@@ -403,6 +436,7 @@ func Apply(c *config.Config) error {
 	current.setDefaultProcessors(parsed.DefaultProcessors())
 	current.setEncryptedConfig(parsed.EncryptedConfig())
 	current.setIncludeTagsInEvents(parsed.IncludeTagsInEvents())
+	current.setRemoteUninstall(parsed.RemoteUninstall())
 	return err
 }
 
@@ -434,4 +468,12 @@ func EncryptedConfig() bool {
 // IncludeTagsInEvents reports if the agent tags must be attached to collected events.
 func IncludeTagsInEvents() bool {
 	return current.IncludeTagsInEvents()
+}
+
+// RemoteUninstall reports whether the agent may advertise and honor the Fleet
+// remote UNINSTALL capability. Fleet can disable it for a specific agent via the
+// policy (agent.features.remote_uninstall.enabled: false), in which case the
+// agent stops advertising "uninstallable" and rejects UNINSTALL actions.
+func RemoteUninstall() bool {
+	return current.RemoteUninstall()
 }

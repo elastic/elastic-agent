@@ -413,6 +413,50 @@ func (_c *MockAgent_ReloadID_Call) RunAndReturn(run func(ctx context.Context) er
 	return _c
 }
 
+// RunningFleetServer provides a mock function for the type MockAgent
+func (_mock *MockAgent) RunningFleetServer() bool {
+	ret := _mock.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for RunningFleetServer")
+	}
+
+	var r0 bool
+	if returnFunc, ok := ret.Get(0).(func() bool); ok {
+		r0 = returnFunc()
+	} else {
+		r0 = ret.Get(0).(bool)
+	}
+	return r0
+}
+
+// MockAgent_RunningFleetServer_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'RunningFleetServer'
+type MockAgent_RunningFleetServer_Call struct {
+	*mock.Call
+}
+
+// RunningFleetServer is a helper method to define mock.On call
+func (_e *MockAgent_Expecter) RunningFleetServer() *MockAgent_RunningFleetServer_Call {
+	return &MockAgent_RunningFleetServer_Call{Call: _e.mock.On("RunningFleetServer")}
+}
+
+func (_c *MockAgent_RunningFleetServer_Call) Run(run func()) *MockAgent_RunningFleetServer_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *MockAgent_RunningFleetServer_Call) Return(b bool) *MockAgent_RunningFleetServer_Call {
+	_c.Call.Return(b)
+	return _c
+}
+
+func (_c *MockAgent_RunningFleetServer_Call) RunAndReturn(run func() bool) *MockAgent_RunningFleetServer_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // SetLogLevelOverride provides a mock function for the type MockAgent
 func (_mock *MockAgent) SetLogLevelOverride(ctx context.Context, level string) error {
 	ret := _mock.Called(ctx, level)

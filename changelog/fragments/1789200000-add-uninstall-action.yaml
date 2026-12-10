@@ -13,17 +13,40 @@ kind: feature
 
 # REQUIRED for all kinds
 # Change summary; a 80ish characters long description of the change.
-summary: Add support for the Fleet RESTART action.
+summary: Add support for the Fleet UNINSTALL action.
 
 # REQUIRED for breaking-change, deprecation, known-issue
 # Long description; in case the summary is not enough to describe the change
 # this field accommodate a description without length limits.
 description: >
-  Managed Elastic Agents now handle a dedicated RESTART action from Fleet. The
-  action is persisted, the agent re-executes reusing the upgrade restart
-  machinery, and the action is acknowledged on the next startup once the restart
-  has completed. The acknowledgement is retried until Fleet confirms receipt or
-  the action expires.
+  Managed Elastic Agents now handle a dedicated UNINSTALL action from Fleet. The
+  action's signature is verified on receipt when tamper protection is enabled;
+  an action with a missing or invalid signature is rejected immediately and never
+  scheduled. The UNINSTALL is a regular scheduled action: its Fleet-provided
+  start_time is honored as-is, giving operators a window to cancel it with a Fleet
+  CANCEL action before it runs. While it waits, the agent reports an "Uninstall
+  pending" state. The pending uninstall is held in the persisted action queue, so
+  it survives agent restarts. When the start_time is reached the agent spawns a
+  detached process that uninstalls it (the uninstall cannot run in-process because
+  it stops the agent service). Because the uninstall is terminal, the action is
+  acknowledged to Fleet by the detached uninstaller at the point of no return,
+  before the agent's credentials are removed. If the uninstall fails before that
+  point the action is acknowledged with the error so Fleet learns it did not
+  complete and the agent remains installed.
+
+  The protection against an accidental (especially bulk) uninstall is the two-step
+  flow itself: the agent only acts on an UNINSTALL after it has been unenrolled,
+  so an accidental mass uninstall does nothing without a preceding mass unenroll.
+
+  The agent is the authoritative source of its own state and enforces the
+  remote-uninstall action policy itself: it rejects an UNINSTALL unless it has
+  been unenrolled first, and while it is awaiting an uninstall it only acts on
+  UNINSTALL, its CANCEL and REQUEST_DIAGNOSTICS, rejecting any other action.
+
+  The capability can be disabled for a specific agent from Fleet via the policy
+  feature flag agent.features.remote_uninstall.enabled: false. A disabled agent
+  stops advertising the capability (so Fleet keeps the legacy unenroll behavior
+  for it) and rejects any UNINSTALL action it still receives.
 
 # REQUIRED for breaking-change, deprecation, known-issue
 # impact:

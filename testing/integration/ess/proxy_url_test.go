@@ -32,6 +32,7 @@ import (
 	"github.com/elastic/beats/v7/pkg/testing/proxytest"
 	atesting "github.com/elastic/elastic-agent/pkg/testing"
 	"github.com/elastic/elastic-agent/pkg/testing/define"
+	"github.com/elastic/elastic-agent/pkg/testing/tools"
 	"github.com/elastic/elastic-agent/pkg/testing/tools/check"
 	"github.com/elastic/elastic-agent/pkg/testing/tools/fleettools"
 	"github.com/elastic/elastic-agent/pkg/testing/tools/testcontext"
@@ -915,9 +916,6 @@ func TestFleetDownloadProxyURL(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	err = upgradetest.ConfigureFastWatcher(ctx, startFixture)
-	require.NoError(t, err, "unable to write fast watcher config")
-
 	t.Log("Installing Elastic Agent...")
 	installOpts := atesting.InstallOpts{
 		Force: true,
@@ -929,6 +927,9 @@ func TestFleetDownloadProxyURL(t *testing.T) {
 	output, err := startFixture.Install(ctx, &installOpts)
 	t.Logf("Install agent output:\n%s", string(output))
 	require.NoError(t, err)
+
+	err = upgradetest.ConfigureFastFleetWatcher(ctx, startFixture)
+	require.NoError(t, err, "unable to write fast watcher config")
 
 	t.Log("Waiting for Agent to be correct version and healthy...")
 	err = upgradetest.WaitHealthyAndVersion(ctx, startFixture, startVersionInfo.Binary, 2*time.Minute, 10*time.Second, t)
@@ -985,13 +986,10 @@ func TestFleetDownloadProxyURL(t *testing.T) {
 	})
 	require.NoError(t, err, "Unable to update policy with new download timeout")
 
-	t.Logf("Verify agent is online and has updated to revision %d", updatedPolicy.Revision)
-	require.EventuallyWithT(t, func(c *assert.CollectT) {
-		agentResp, err := kibClient.GetAgent(ctx, kibana.GetAgentRequest{ID: agentID})
-		require.NoError(c, err)
-		require.Equal(c, "online", agentResp.Status)
-		require.Equal(c, updatedPolicy.Revision, agentResp.PolicyRevision)
-	}, time.Minute, time.Second, "Expected agent to be online and policy has updated")
+	// Fleet can still report "updating" while the failed download is retryable.
+	// The second upgrade needs the agent to have applied the new download proxy.
+	require.Eventually(t, tools.IsMinPolicyRevision(ctx, t, kibClient, agentID, updatedPolicy.Revision),
+		6*time.Minute, time.Second, "agent did not apply policy revision %d", updatedPolicy.Revision)
 
 	t.Logf("Upgrading from version \"%s-%s\" to version \"%s-%s\", with proxy...",
 		startParsedVersion, startVersionInfo.Binary.Commit,
@@ -1016,7 +1014,7 @@ func TestFleetDownloadProxyURL(t *testing.T) {
 	t.Log("Waiting for upgraded Agent status to be online...")
 	require.Eventually(t, func() bool {
 		return check.FleetAgentStatus(ctx, t, kibClient, agentID, "online")()
-	}, time.Minute*10, time.Second*10, "Agent did not come online")
+	}, fleetUpgradeOnlineTimeout, time.Second*10, "Agent did not come online")
 
 	t.Log("Check agent version")
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
@@ -1141,9 +1139,6 @@ func TestFleetDownloadAuthUpgrade(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	err = upgradetest.ConfigureFastWatcher(t.Context(), startFixture)
-	require.NoError(t, err, "unable to write fast watcher config")
-
 	t.Log("Installing Elastic Agent...")
 	installOpts := atesting.InstallOpts{
 		Force: true,
@@ -1155,6 +1150,9 @@ func TestFleetDownloadAuthUpgrade(t *testing.T) {
 	output, err := startFixture.Install(t.Context(), &installOpts)
 	t.Logf("Install agent output:\n%s", string(output))
 	require.NoError(t, err)
+
+	err = upgradetest.ConfigureFastFleetWatcher(t.Context(), startFixture)
+	require.NoError(t, err, "unable to write fast watcher config")
 
 	t.Log("Waiting for Agent to be correct version and healthy...")
 	err = upgradetest.WaitHealthyAndVersion(t.Context(), startFixture, startVersionInfo.Binary, 2*time.Minute, 10*time.Second, t)
@@ -1189,7 +1187,7 @@ func TestFleetDownloadAuthUpgrade(t *testing.T) {
 	t.Log("Waiting for upgraded Agent status to be online...")
 	require.Eventually(t, func() bool {
 		return check.FleetAgentStatus(t.Context(), t, kibClient, agentID, "online")()
-	}, time.Minute*10, time.Second*10, "Agent did not come online")
+	}, fleetUpgradeOnlineTimeout, time.Second*10, "Agent did not come online")
 
 	t.Log("Check agent version")
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
