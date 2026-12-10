@@ -775,15 +775,16 @@ func mapFromRawYAML(t *testing.T, str string) map[string]interface{} {
 }
 
 type fakeAgentInfo struct {
-	agentID          string
-	headers          map[string]string
-	tags             []string
-	LogLevelPolicy   string
-	LogLevelOverride string
-	snapshot         bool
-	version          string
-	unprivileged     bool
-	isStandalone     bool
+	agentID            string
+	headers            map[string]string
+	tags               []string
+	LogLevelPolicy     string
+	LogLevelOverride   string
+	snapshot           bool
+	version            string
+	unprivileged       bool
+	isStandalone       bool
+	runningFleetServer bool
 }
 
 func (a fakeAgentInfo) AgentID() string {
@@ -823,6 +824,10 @@ func (a fakeAgentInfo) Unprivileged() bool {
 
 func (a fakeAgentInfo) IsStandalone() bool {
 	return a.isStandalone
+}
+
+func (a fakeAgentInfo) RunningFleetServer() bool {
+	return a.runningFleetServer
 }
 
 func (a fakeAgentInfo) ReloadID(ctx context.Context) error { panic("implement me") }
