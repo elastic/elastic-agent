@@ -200,7 +200,9 @@ func ESToOTelConfig(output *config.C, outputName string, logger *logp.Logger) (e
 		if err := defaults.Merge(output); err != nil {
 			return nil, nil, nil, fmt.Errorf("failed applying persistent queue defaults: %w", err)
 		}
-		output = defaults
+		if err := output.Merge(defaults); err != nil {
+			return nil, nil, nil, fmt.Errorf("failed applying persistent queue defaults: %w", err)
+		}
 		storedPreset = "balanced"
 		appliedLabel = "persistent queue defaults (balanced)"
 	}

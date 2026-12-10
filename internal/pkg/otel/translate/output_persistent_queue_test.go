@@ -422,6 +422,29 @@ queue:
 	}
 }
 
+func TestESToOTelConfigPersistentQueueNoPresetBeatsQueue(t *testing.T) {
+	pathstest.SetTop(t, t.TempDir())
+
+	cfg := config.MustNewConfigFrom(`
+hosts: ["localhost:9200"]
+queue:
+  persistent:
+    file_storage:
+      max_size: 262144000
+`)
+	_, _, _, err := ESToOTelConfig(cfg, "default", logp.NewNopLogger())
+	require.NoError(t, err)
+
+	q, err := cfg.Child("queue", -1)
+	require.NoError(t, err)
+	events, err := q.Int("mem.events", -1)
+	require.NoError(t, err)
+	minEvents, err := q.Int("mem.flush.min_events", -1)
+	require.NoError(t, err)
+	require.EqualValues(t, 400, events)
+	require.EqualValues(t, 100, minEvents)
+}
+
 func TestESToOTelConfigPersistentQueueSharedStorage(t *testing.T) {
 	top := t.TempDir()
 	pathstest.SetTop(t, top)
