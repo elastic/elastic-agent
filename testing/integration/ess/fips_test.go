@@ -183,7 +183,8 @@ func enrollLocalFIPSAgentInFleetServer(t *testing.T, info *define.Info) (*atesti
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
 
-	require.NoError(t, fleettools.UpdateESOutputPreset(ctx, info.KibanaClient, fleettools.DefaultFleetOutputID, fleettools.OutputPresetLatency))
+	require.NoError(t, fleettools.AssignOutputLikeDefault(ctx, info.KibanaClient, &basePolicy, fleettools.ElasticsearchOutputSettings{Preset: fleettools.OutputPresetLatency}))
+
 	policyResp, _, err := tools.InstallAgentWithPolicy(ctx, t, installOpts, fixture, info.KibanaClient, basePolicy)
 	require.NoError(t, err)
 

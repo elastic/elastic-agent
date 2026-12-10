@@ -29,8 +29,9 @@ type uninstallCoordinator interface {
 
 // Uninstall is a handler for the UNINSTALL action. It verifies the action
 // signature and, when it passes, hands off to the coordinator which spawns a
-// detached uninstaller. Expiry and grace-period are enforced by the dispatcher
-// on receipt, not here: reaching the handler is the point of no return.
+// detached uninstaller. The UNINSTALL is a regular scheduled action honoring its
+// start_time; expiry is enforced by the dispatcher (on receipt and while queued),
+// not here: reaching the handler is the point of no return.
 //
 // The success path is NOT acknowledged here: the uninstall is terminal, so the
 // detached uninstaller acknowledges the action to Fleet at the point of no
@@ -41,6 +42,15 @@ type Uninstall struct {
 	log       *logger.Logger
 	agentInfo info.Agent
 	coord     uninstallCoordinator
+
+	// signatureValidationKeyFn returns the key used to verify the UNINSTALL
+	// action signature. It defaults to the live protection key. Managed mode
+	// overrides it to use the key captured at unenroll time while the agent is
+	// awaiting a remote uninstall, because by then the empty unenroll policy has
+	// reset the live protection config (see state_store UninstallContext). Using
+	// the live (now empty) key would skip cryptographic verification entirely and
+	// accept a tampered action.
+	signatureValidationKeyFn func() []byte
 }
 
 // NewUninstall creates a new Uninstall handler.
@@ -49,7 +59,16 @@ func NewUninstall(log *logger.Logger, agentInfo info.Agent, coord uninstallCoord
 		log:       log,
 		agentInfo: agentInfo,
 		coord:     coord,
+		signatureValidationKeyFn: func() []byte {
+			return coord.Protection().SignatureValidationKey
+		},
 	}
+}
+
+// SetSignatureValidationKeyFn overrides the source of the signature validation
+// key used to verify the UNINSTALL action. See the signatureValidationKeyFn field.
+func (h *Uninstall) SetSignatureValidationKeyFn(fn func() []byte) {
+	h.signatureValidationKeyFn = fn
 }
 
 // Handle handles the UNINSTALL action.
@@ -63,26 +82,23 @@ func (h *Uninstall) Handle(ctx context.Context, a fleetapi.Action, ack acker.Ack
 	// Verify the action signature before doing anything destructive. When a
 	// signature validation key is configured (tamper protection), the action must
 	// be signed and valid; a missing or invalid signature rejects the action so it
-	// is not executed. The dispatcher performs the same check on receipt (so an
-	// invalid action is never scheduled); this is the defensive check at execution
-	// time, also covering actions restored from the persisted queue on restart.
-	// The error is returned (not acked) so a potentially tampered action is not
-	// acknowledged, mirroring the MIGRATE handler.
-	// Verify the action signature (tamper protection). Only the signature is
-	// re-checked here; the grace-period window and expiry are enforced by the
-	// dispatcher on receipt (an expired or out-of-window action is rejected before
-	// it is ever scheduled). Reaching the handler is the point of no return: the
-	// host may have hibernated and the action expired while it waited out its
-	// grace period, but re-rejecting it here would needlessly leave the agent
-	// installed, so once invoked we commit to the uninstall.
-	if _, err := protection.VerifyActionSignature(action, h.coord.Protection().SignatureValidationKey, h.agentInfo.AgentID()); err != nil {
+	// is not executed. The error is returned (not acked) so a potentially tampered
+	// action is never acknowledged. The dispatcher performs the same check on
+	// receipt (so an invalid action is never scheduled); this re-check is the
+	// defensive one at execution time, and is the only signature check for an
+	// action restored from the persisted queue on restart.
+	//
+	// Only the signature is re-checked here. Reaching the handler is the point of
+	// no return: an action that expired while it waited out its start_time in the
+	// queue is dropped by the dispatcher before dispatch, so by the time the
+	// handler runs we commit to the uninstall.
+	if _, err := protection.VerifyActionSignature(action, h.signatureValidationKeyFn(), h.agentInfo.AgentID()); err != nil {
 		return fmt.Errorf("uninstall action %s rejected: signature verification failed: %w", action.ActionID, err)
 	}
 
-	// The dispatcher may have rejected the action on receipt (e.g. its start_time
-	// is outside the allowed grace-period window, or it could never run before
-	// expiring) by setting action.Err and dispatching it immediately without
-	// scheduling. Ack that failure now.
+	// The dispatcher may have rejected the action on receipt (e.g. an expired
+	// queued action, or a missing/invalid signature) by setting action.Err and
+	// dispatching it immediately without scheduling. Ack that failure now.
 	if action.Err != nil {
 		h.log.Warnf("handlerUninstall: action '%s' rejected before scheduling: %v", action.ActionID, action.Err)
 		return h.ackNow(ctx, ack, action)

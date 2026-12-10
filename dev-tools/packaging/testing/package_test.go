@@ -863,6 +863,14 @@ func checkDockerUser(t *testing.T, p *packageFile, info *dockerInfo, expectRoot 
 	})
 }
 
+// nonGoFIPSComponents lists the components of the FIPS packages that are not Go
+// binaries, so carry no Go build info to check. Their FIPS mode comes from their
+// own build (Elastic Defend uses the OpenSSL FIPS provider), not from GOFIPS140.
+// They are still checked to be present and executable.
+var nonGoFIPSComponents = map[string]bool{
+	"endpoint-security": true,
+}
+
 func checkFIPS(t *testing.T, agentPackageRootDir string) {
 	extractedPackageDir := getExtractedPackageDir(agentPackageRootDir, t)
 	t.Logf("Checking agent binary in %q for FIPS compliance", extractedPackageDir)
@@ -896,6 +904,10 @@ func checkFIPS(t *testing.T, agentPackageRootDir string) {
 			fileInfo, err := os.Stat(binary)
 			require.NoErrorf(t, err, "error collecting info on component %s", binary)
 			require.Truef(t, fileInfo.Mode().IsRegular() && (fileInfo.Mode().Perm()&0111 > 0), "component %s exists and has a spec file but it's not an executable regular file", binary)
+
+			if nonGoFIPSComponents[filepath.Base(binary)] {
+				t.Skipf("%s is not a Go binary; its FIPS mode comes from its own build", filepath.Base(binary))
+			}
 
 			info, err := buildinfo.ReadFile(binary)
 			require.NoError(t, err)
@@ -1074,6 +1086,9 @@ func readTarContents(tarName string, data io.Reader) (*packageFile, error) {
 		if excludedPathsPattern.MatchString(header.Name) {
 			continue
 		}
+		if _, found := p.Contents[header.Name]; found {
+			return nil, fmt.Errorf("duplicate entry %q in %s", header.Name, tarName)
+		}
 		p.Contents[header.Name] = packageEntry{
 			File: header.Name,
 			UID:  header.Uid,
@@ -1100,6 +1115,9 @@ func readZip(t *testing.T, zipFile string, inspectors ...inspector) (*packageFil
 	for _, f := range r.File {
 		if excludedPathsPattern.MatchString(f.Name) {
 			continue
+		}
+		if _, found := p.Contents[f.Name]; found {
+			return nil, fmt.Errorf("duplicate entry %q in %s", f.Name, zipFile)
 		}
 		p.Contents[f.Name] = packageEntry{
 			File: f.Name,
