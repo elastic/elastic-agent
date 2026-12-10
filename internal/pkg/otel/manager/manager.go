@@ -499,15 +499,6 @@ func (m *OTelManager) buildMergedConfig(
 		if err := mergeWithExtensions(overlay, cfgUpdate.CollectorConfig); err != nil {
 			return nil, fmt.Errorf("failed to merge collector otel config: %w", err)
 		}
-<<<<<<< HEAD
-=======
-
-		if componentOtelCfg != nil {
-			if err := useElasticsearchAuthForStorage(overlay, componentOtelCfg, cfgUpdate.CollectorConfig, logger); err != nil {
-				return nil, fmt.Errorf("failed to configure the Elasticsearch storage authenticator: %w", err)
-			}
-		}
->>>>>>> 95e6e46 (Update the OTel configuration when the hostname changes (#18344))
 	}
 
 	if err := injectDiagnosticsExtension(overlay); err != nil {
