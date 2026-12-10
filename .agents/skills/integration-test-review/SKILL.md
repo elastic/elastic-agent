@@ -47,7 +47,7 @@ Each of these has caused real CI failures; they are close to always-wrong.
 | Test-spawned OTel collector config without `service.telemetry.metrics.level: none` | Every collector binds `:8888` by default → port collision between parallel tests | Disable internal telemetry metrics |
 | Fixed listening ports of any kind | Parallel tests on one host collide | `:0`, or disable the listener if unasserted |
 | Exact-count asserts on live-pipeline data: `Equal(0, len(...))`, exact doc counts, exact component counts from one status snapshot | Retries, restarts, and re-ingestion legitimately vary counts | Threshold (`LessOrEqual`/`GreaterOrEqual`) or poll until stable |
-| `==` on a monotonic counter computed as `snapshot + 1` (e.g. policy revision) | Any concurrent bump skips past the expected value forever | Use the value returned by the mutating API call, compare with `>=` (`IsMinPolicyRevision`) |
+| `==` on a monotonic counter computed as `snapshot + 1` (e.g. policy revision) | Any concurrent bump skips past the expected value forever | Use the value returned by the mutating API call (`IsPolicyRevision`). A wait that never matches means another writer changed the policy: remove the writer, don't loosen the check |
 | Duplicate keys in inline YAML configs | Parser silently keeps the last; the test believes it configured something it didn't | Deduplicate; read the final merged config critically |
 | `filelog`/`filestream` receiver reading a file the test pre-populates, without `start_at: beginning` | Defaults to `end`; if the collector starts after the write, content is silently skipped forever | `start_at: beginning` |
 | Non-fatal `assert.Eventually*` followed by unguarded indexing (`Hits.Hits[0]`) | On timeout, execution continues into an index-out-of-range panic | `require.Eventually*`, or guard the access |
@@ -133,8 +133,8 @@ Each of these has caused real CI failures; they are close to always-wrong.
   per-test/namespace — a hardcoded shared name means the second test silently overwrites
   the first.
 - **Never mutate well-known shared Fleet objects** (`fleet-default-output`) mid-suite on
-  a shared stack; it bumps policy revisions for every enrolled agent. If unavoidable, do
-  it before enrollment.
+  a shared stack; it bumps policy revisions for every enrolled agent. Create a dedicated
+  output with `fleettools.CreateESOutputLikeDefault` and set it on the test's policy.
 - **Cleanup must survive the failure path**: registered via `t.Cleanup` (LIFO), with
   credentials (uninstall tokens) re-fetched *after* the state changes they must survive.
   A failed cleanup that leaves an installed/tamper-protected agent or root-owned
@@ -153,7 +153,7 @@ Hand-rolled equivalents of these have all caused flakes:
 - **Logs**: `fixture.Exec(ctx, []string{"logs", ...})` instead of scraping process output.
 - **Health**: `fixture.IsHealthy` only when everything is genuinely expected healthy;
   `IsHealthyOrDegradedFromOutput` when the output is intentionally absent.
-- **Policy propagation barrier**: `tools.IsMinPolicyRevision` with the revision returned
+- **Policy propagation barrier**: `tools.IsPolicyRevision` with the revision returned
   by `UpdatePolicy`.
 - **Placeholder ES**: `integration.StartMockES`, not a dead `localhost:9200`
   (and never `status_reporting.enabled: false` — it masks real product bugs).
