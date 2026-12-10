@@ -144,20 +144,6 @@ const (
 	OutputPresetScale      OutputPreset = "scale"
 )
 
-<<<<<<< HEAD
-// UpdateESOutputPreset updates the Fleet Elasticsearch output with the given ID
-// to use the given preset. Use DefaultFleetOutputID to target the default output
-// and OutputPresetLatency to lower the flush interval from 10s to 1s, which
-// speeds up tests that poll Elasticsearch for ingested data.
-//
-// Call this before enrolling the agent so that the preset is in effect from the
-// agent's first check-in, avoiding an extra policy revision bump mid-test.
-func UpdateESOutputPreset(ctx context.Context, client *kibana.Client, outputID string, preset OutputPreset) error {
-	updateBytes, err := json.Marshal(map[string]any{"preset": preset})
-	if err != nil {
-		return fmt.Errorf("marshaling Fleet output update: %w", err)
-	}
-=======
 // ElasticsearchOutputSettings contains settings of a Fleet Elasticsearch output.
 type ElasticsearchOutputSettings struct {
 	Preset     OutputPreset `json:"preset,omitempty"`
@@ -176,7 +162,6 @@ func CreateESOutputLikeDefault(ctx context.Context, client *kibana.Client, setti
 	// The name is also the ID, so a request that is retried after its response
 	// was lost finds the output it already created.
 	name := "test_output_" + strings.ReplaceAll(uuid.Must(uuid.NewV4()).String(), "-", "_")
->>>>>>> e6ad8b1 (Stop integration tests from changing each other's policy revisions (#18270))
 
 	resp, err := client.SendWithContext(ctx, http.MethodGet, "/api/fleet/outputs/"+DefaultFleetOutputID, nil, nil, nil)
 	if err != nil {
@@ -245,8 +230,6 @@ func postOutput(ctx context.Context, client *kibana.Client, output map[string]an
 	}
 	return nil
 }
-<<<<<<< HEAD
-=======
 
 func outputExists(ctx context.Context, client *kibana.Client, outputID string) (bool, error) {
 	resp, err := client.SendWithContext(ctx, http.MethodGet, "/api/fleet/outputs/"+outputID, nil, nil, nil)
@@ -268,4 +251,3 @@ func AssignOutputLikeDefault(ctx context.Context, client *kibana.Client, policy 
 	policy.DataOutputID, policy.MonitoringOutputID = outputID, outputID
 	return nil
 }
->>>>>>> e6ad8b1 (Stop integration tests from changing each other's policy revisions (#18270))

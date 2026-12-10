@@ -89,20 +89,7 @@ func TestFQDN(t *testing.T) {
 		NonInteractive: true,
 		Force:          true,
 	}
-<<<<<<< HEAD
-	require.NoError(t, fleettools.UpdateESOutputPreset(ctx, kibClient, fleettools.DefaultFleetOutputID, fleettools.OutputPresetLatency))
-=======
-
 	require.NoError(t, fleettools.AssignOutputLikeDefault(ctx, kibClient, &createPolicyReq, fleettools.ElasticsearchOutputSettings{Preset: fleettools.OutputPresetLatency}))
-
-	// Capture startedAt before the agent starts so the @timestamp filter in
-	// verifyHostNameInIndices includes the startup monitoring log burst.
-	// InstallAgentWithPolicy waits for Kibana Fleet to confirm the agent is
-	// online (10 s polling), which outlasts the startup burst; capturing the
-	// timestamp afterwards would exclude all non-dropped monitoring log entries.
-	startedAt := time.Now().UTC().Format(time.RFC3339)
-
->>>>>>> e6ad8b1 (Stop integration tests from changing each other's policy revisions (#18270))
 	policy, agentID, err := tools.InstallAgentWithPolicy(ctx, t, installOpts, agentFixture, kibClient, createPolicyReq)
 	require.NoError(t, err)
 
@@ -130,77 +117,11 @@ func TestFQDN(t *testing.T) {
 	verifyHostNameInIndices(t, "logs-*", shortName, info.Namespace, info.ESClient)
 	verifyHostNameInIndices(t, "metrics-*", shortName, info.Namespace, info.ESClient)
 
-<<<<<<< HEAD
 	t.Log("Update Agent policy to enable FQDN")
 	policy.AgentFeatures = []map[string]interface{}{
 		{
 			"name":    "fqdn",
 			"enabled": true,
-=======
-	// Use a map so iteration order is not guaranteed; each subtest is self-contained and must
-	// pass regardless of the order the runtimes run in.
-	runtimes := map[string]component.RuntimeManager{
-		"process":      component.ProcessRuntimeManager,
-		"beatreceiver": component.OtelRuntimeManager,
-	}
-	for name, runtime := range runtimes {
-		t.Run(name, func(t *testing.T) {
-			t.Logf("Update Agent policy to enable FQDN with monitoring runtime %q", runtime)
-			updatePolicyReq := kibana.AgentPolicyUpdateRequest{
-				Name:      policy.Name,
-				Namespace: info.Namespace,
-				AgentFeatures: []map[string]interface{}{
-					{
-						"name":    "fqdn",
-						"enabled": true,
-					},
-				},
-				Overrides: map[string]interface{}{
-					"agent": map[string]interface{}{
-						"monitoring": map[string]interface{}{
-							"_runtime_experimental": string(runtime),
-						},
-					},
-				},
-			}
-			updatedPolicy, err := kibClient.UpdatePolicy(ctx, policy.ID, updatePolicyReq)
-			require.NoError(t, err)
-
-			t.Log("Wait until policy has been applied by Agent")
-			require.Eventually(
-				t,
-				tools.IsPolicyRevision(ctx, t, kibClient, agent.ID, updatedPolicy.Revision),
-				2*time.Minute,
-				1*time.Second,
-			)
-
-			t.Logf("Verify that the monitoring beats are running as %q", runtime)
-			assertMonitoringRuntime(ctx, t, agentFixture, runtime)
-
-			// Capture the timestamp only after the runtime switch has been applied, so the
-			// document check below can't be satisfied by documents produced under the previous
-			// runtime.
-			since := time.Now().UTC().Format(time.RFC3339)
-
-			t.Log("Verify that agent name is FQDN")
-			verifyAgentName(ctx, t, agentID, fqdn, info.KibanaClient)
-
-			t.Log("Verify that hostname in `logs-*` and `metrics-*` is FQDN")
-			verifyHostNameInIndices(t, "logs-*", fqdn, since, info.Namespace, info.ESClient)
-			verifyHostNameInIndices(t, "metrics-*", fqdn, since, info.Namespace, info.ESClient)
-		})
-	}
-
-	t.Log("Update Agent policy to disable FQDN")
-	updatePolicyReq := kibana.AgentPolicyUpdateRequest{
-		Name:      policy.Name,
-		Namespace: info.Namespace,
-		AgentFeatures: []map[string]interface{}{
-			{
-				"name":    "fqdn",
-				"enabled": false,
-			},
->>>>>>> e6ad8b1 (Stop integration tests from changing each other's policy revisions (#18270))
 		},
 	}
 	updatePolicyReq := kibana.AgentPolicyUpdateRequest{
@@ -244,7 +165,7 @@ func TestFQDN(t *testing.T) {
 	t.Log("Wait until policy has been applied by Agent")
 	require.Eventually(
 		t,
-		tools.IsMinPolicyRevision(ctx, t, kibClient, agent.ID, updatedPolicy.Revision),
+		tools.IsPolicyRevision(ctx, t, kibClient, agent.ID, updatedPolicy.Revision),
 		2*time.Minute,
 		1*time.Second,
 	)
