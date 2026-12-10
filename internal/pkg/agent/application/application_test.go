@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths/pathstest"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -91,9 +93,7 @@ agent:
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			origCfg := paths.Config()
-			t.Cleanup(func() { paths.SetConfig(origCfg) })
-			paths.SetConfig(t.TempDir())
+			pathstest.SetConfig(t, t.TempDir())
 			testutils.InitStorage(t)
 			require.NoError(t, os.WriteFile(paths.ConfigFile(), []byte(tc.baseCfg), 0o644))
 
@@ -156,10 +156,7 @@ func TestApplicationStandaloneEncrypted(t *testing.T) {
 	fipsutils.SkipIfFIPSOnly(t, "encrypted disk storage does not use NewGCMWithRandomNonce.")
 	log, _ := loggertest.New("TestApplicationStandaloneEncrypted")
 
-	cfgPath := paths.Config()
-	t.Cleanup(func() { paths.SetConfig(cfgPath) })
-
-	paths.SetConfig(t.TempDir())
+	pathstest.SetConfig(t, t.TempDir())
 	err := os.WriteFile(paths.ConfigFile(), []byte(`agent:
   features:
     encrypted_config:
@@ -321,9 +318,7 @@ func TestApplicationStandaloneEncryptedWithFleetEnabled(t *testing.T) {
 	fipsutils.SkipIfFIPSOnly(t, "encrypted disk storage does not use NewGCMWithRandomNonce.")
 	log, _ := loggertest.New("TestApplicationStandaloneEncryptedWithFleetEnabled")
 
-	cfgPath := paths.Config()
-	t.Cleanup(func() { paths.SetConfig(cfgPath) })
-	paths.SetConfig(t.TempDir())
+	pathstest.SetConfig(t, t.TempDir())
 
 	err := os.WriteFile(paths.ConfigFile(), DefaultAgentFleetConfig, 0640)
 	require.NoError(t, err)
