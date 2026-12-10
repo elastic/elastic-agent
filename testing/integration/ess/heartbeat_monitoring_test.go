@@ -97,7 +97,17 @@ func (runner *HeartbeatRunner) SetupSuite() {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
 
-	require.NoError(t, fleettools.UpdateESOutputPreset(ctx, runner.info.KibanaClient, fleettools.DefaultFleetOutputID, fleettools.OutputPresetLatency))
+	// Exporter requests retain output parameters, but the Beatsauth endpoint used
+	// by Heartbeat's monitor-state client must not include them. The parameters
+	// are set on a dedicated output, because the default output is shared by all tests.
+	require.NoError(t, fleettools.AssignOutputLikeDefault(ctx, runner.info.KibanaClient, &basePolicy,
+		fleettools.ElasticsearchOutputSettings{
+			Preset: fleettools.OutputPresetLatency,
+			ConfigYAML: `parameters:
+  pretty: "true"
+`,
+		}), "creating a Fleet Elasticsearch output with query parameters")
+
 	policyResp, agentID, err := tools.InstallAgentWithPolicy(ctx, t, installOpts, runner.agentFixture, runner.info.KibanaClient, basePolicy)
 	require.NoError(t, err)
 
@@ -345,7 +355,8 @@ func (runner *HeartbeatOTelRunner) SetupSuite() {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()
 
-	require.NoError(t, fleettools.UpdateESOutputPreset(ctx, runner.info.KibanaClient, fleettools.DefaultFleetOutputID, fleettools.OutputPresetLatency))
+	require.NoError(t, fleettools.AssignOutputLikeDefault(ctx, runner.info.KibanaClient, &basePolicy,
+		fleettools.ElasticsearchOutputSettings{Preset: fleettools.OutputPresetLatency}))
 	policyResp, agentID, err := tools.InstallAgentWithPolicy(ctx, t, installOpts, runner.agentFixture, runner.info.KibanaClient, basePolicy)
 	require.NoError(t, err)
 
