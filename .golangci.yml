@@ -45,6 +45,15 @@ linters:
     forbidigo:
       forbid:
         - pattern: fmt.Print.*
+<<<<<<< HEAD
+=======
+        - pattern: ^context\.Background$
+          msg: "use t.Context() in tests so the context is cancelled when the test ends"
+        - pattern: ^paths\.(SetTop|SetConfig|SetLogs|SetDownloads|SetInstall|SetInstallNamespace|SetControlSocket|SetDiagnosticsExtensionSocket|SetVersionHome)$
+          msg: "tests must restore the global paths, use the pathstest helpers (add one if the setter has none)"
+        - pattern: ^fleettools\.DefaultFleetOutputID$
+          msg: "tests share the default Fleet output, do not use it: updating it changes the revision of every test's policy, use fleettools.CreateESOutputLikeDefault"
+>>>>>>> e6ad8b1 (Stop integration tests from changing each other's policy revisions (#18270))
       exclude-godoc-examples: true
     gomoddirectives:
       replace-allow-list:
@@ -101,6 +110,21 @@ linters:
       - linters:
           - forbidigo
         path: (.*magefile.go|.*dev-tools/mage/.*)
+<<<<<<< HEAD
+=======
+      - linters:
+          - forbidigo
+        path-except: "testing/integration/.*_test\\.go$"
+        text: "use t\\.Context\\(\\) in tests"
+      - linters:
+          - forbidigo
+        path-except: "_test\\.go$"
+        text: "tests must restore the global paths"
+      - linters:
+          - forbidigo
+        path-except: "testing/integration/"
+        text: "tests share the default Fleet output"
+>>>>>>> e6ad8b1 (Stop integration tests from changing each other's policy revisions (#18270))
     paths:
       - third_party$
       - builtin$
