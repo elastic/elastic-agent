@@ -15,7 +15,7 @@ products:
 
 # {{agent}} deployment patterns
 
-You can deploy {{agent}} in different patterns to meet your architectural needs. The two primary patterns are edge collector and gateway. Depending on your Elastic deployment type — Elastic self-managed, {{ecloud}}, or {{serverless-full}} — you might need several {{agent}} instances, each deployed in one of these patterns, to support the target architecture.
+{{agent}} configured as an OTel Collector supports two primary deployment patterns: edge collector and gateway. Depending on your Elastic deployment type — Elastic self-managed, {{ecloud}}, or {{serverless-full}} — you might run several {{agent}} instances, some as edge collectors and some as gateways.
 
 Use the information in the following sections to better understand the deployment patterns for your specific environment.
 
@@ -78,7 +78,7 @@ In Kubernetes, edge collectors take two forms:
 
 ### Gateway in Kubernetes [gateway-mode-in-kubernetes]
 
-The gateway in Kubernetes receives data from all Daemon and Cluster instances. The gateway performs additional pre-processing and aggregation for self-managed and {{ech}} deployments, and handles the final export to the appropriate Elastic backend.
+The gateway in Kubernetes receives data from all daemon and cluster instances. The gateway performs additional pre-processing and aggregation for self-managed and {{ech}} deployments, and handles the final export to the appropriate Elastic backend.
 
 This multi-tier architecture in Kubernetes provides an efficient way to collect and process telemetry data at different levels of the infrastructure while minimizing resource usage and network traffic.
 

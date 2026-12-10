@@ -17,12 +17,14 @@ products:
 
 The default configuration of the {{agent}} includes pipelines for the collection of logs, host metrics, and data from OpenTelemetry SDKs.
 
-You can deploy the {{agent}} as an edge collector or as a gateway. These correspond to the OpenTelemetry [agent](https://opentelemetry.io/docs/collector/deploy/agent/) and [gateway](https://opentelemetry.io/docs/collector/deploy/gateway/) deployment patterns:
+You can deploy {{agent}} as an edge collector or as a gateway:
 
-- Edge collector: The {{agent}} ingests data from infrastructure and SDKs and forwards it to Elastic or to a gateway.
-- Gateway: The {{agent}} ingests data from edge collectors and forwards it to Elastic.
+- Edge collector: {{agent}} ingests data from infrastructure and SDKs and forwards it to Elastic or to a gateway.
+- Gateway: {{agent}} ingests data from edge collectors and forwards it to Elastic.
 
-## Edge collector [agent-mode]
+These correspond to the OpenTelemetry [agent](https://opentelemetry.io/docs/collector/deploy/agent/) and [gateway](https://opentelemetry.io/docs/collector/deploy/gateway/) deployment patterns.
+
+## Edge collector configuration [agent-mode]
 
 The following sample config files for edge collectors are available:
 
@@ -152,11 +154,11 @@ When the {{motlp}} isn't an option, {{agent}} deployed as an edge collector can 
 
 Like the {{motlp}} path, this approach keeps the edge configuration vendor-agnostic: no Elastic-specific components are required on the edge collector. Data enrichment and the authenticated export to {{es}} happen centrally on the gateway. For guidance on when to use a gateway, and the components it requires in self-managed environments, refer to [Deployment patterns](/reference/edot-collector/modes.md#edot-collector-as-gateway).
 
-The receivers and processors are the same as in the {{motlp}} configuration. Only the export destination changes, from the {{motlp}} to the OTLP endpoint of your own Gateway:
+The receivers and processors are the same as in the {{motlp}} configuration. Only the export destination changes, from the {{motlp}} to the OTLP endpoint of your own gateway:
 
 ```yaml
 exporters:
-  # Forwards all signals to a self-managed Gateway over OTLP/gRPC.
+  # Forwards all signals to a self-managed gateway over OTLP/gRPC.
   otlp_grpc/gateway:
     endpoint: "gateway-host:4317"
     tls:
@@ -204,7 +206,7 @@ Data from OTel SDKs stays in separate `fromsdk` pipelines without processors, so
 The component names in this example apply to recent {{agent}} versions. Earlier versions might not include a component, or might use a different name for it. To check which {{agent}} version added each embedded component, refer to [Components included in {{agent}}](/reference/edot-collector/components.md).
 :::
 
-The edge collector configuration needs no [`elasticsearch`] exporter and none of the `elasticapm` or [`elasticinframetrics`] components, because enrichment and the authenticated export to Elastic happen on the gateway. To configure the receiving side, refer to [Gateway](#gateway-mode).
+The edge collector configuration needs no [`elasticsearch`] exporter and none of the `elasticapm` or [`elasticinframetrics`] components, because enrichment and the authenticated export to Elastic happen on the gateway. To configure the receiving side, refer to [Gateway configuration](#gateway-mode).
 
 :::{note}
 With a self-managed gateway, you own authentication, scaling, and availability. Authentication to {{es}} is configured on the gateway, not on the edge collector, so the `otlp_grpc/gateway` exporter needs no Elastic API key. To secure the connection between the two, use TLS or mutual TLS as described in [Secure connection](#secure-connection), or the `apikeyauth` extension.
@@ -238,9 +240,9 @@ The previous configuration leverages an in-memory queue and optimized batching d
 The previous configuration is already included in the {{edot}} Collector.
 :::
 
-## Gateway [gateway-mode]
+## Gateway configuration [gateway-mode]
 
-As a gateway, the Collector ingests data from edge collectors and forwards it to Elastic.
+As a gateway, {{agent}} receives data from edge collectors and forwards it to Elastic.
 
 ### Example configuration
 
@@ -277,9 +279,9 @@ Use the previous example configurations as a reference when configuring or custo
 
 ### Data collection
 
-The gateway collects data from other Collectors using the OTLP protocol. 
+The gateway receives data from edge collectors and other OpenTelemetry Collectors over OTLP.
 
-By default, the sample Gateway configuration listens on port `4317` for gRPC and port `4318` for HTTP.
+By default, the sample gateway configuration listens on port `4317` for gRPC and port `4318` for HTTP.
 
 ```yaml
 receivers:
@@ -293,7 +295,7 @@ receivers:
 
 ### Data processing and transformation
 
-The Gateway configuration includes several processors to transform and optimize the collected data:
+The gateway configuration includes several processors to transform and optimize the collected data:
 
 ```yaml
 processors:
@@ -321,19 +323,19 @@ processors:
 :::{note}
 :applies_to: edot_collector: ga 9.2
 
-The `elasticapm` processor replaces the deprecated `elastictrace` processor. If you're running {{agent}} 9.x with Elastic Stack 8.18 or 8.19, use the `elastictrace` processor and the `elasticinframetrics` processor as specified in the Gateway configuration for your Stack version.
+The `elasticapm` processor replaces the deprecated `elastictrace` processor. If you're running {{agent}} 9.x with Elastic Stack 8.18 or 8.19, use the `elastictrace` processor and the `elasticinframetrics` processor as specified in the gateway configuration for your Stack version.
 :::
 
 ### Data export
 
-The Gateway exports the data it receives to {{es}}.
+The gateway exports the data it receives to {{es}}.
 
 #### Export by signal
 ```{applies_to}
 edot_collector: ga 9.6+
 ```
 
-The Gateway uses a different exporter for metrics than for traces and logs:
+The gateway uses a different exporter for metrics than for traces and logs:
 
 | Signal | Exporter | {{es}} API |
 |---|---|---|
@@ -360,7 +362,7 @@ exporters:
     timeout: 15s
 ```
 
-The `/_otlp` endpoint is a native {{es}} ingest API: it stores records as it receives them and doesn't run the [`elasticapm` processor] or the [`elasticapm` connector]. Neither does the bulk API. The Gateway runs both components in its own pipelines before the export, so traces are enriched and pre-aggregated APM metrics are produced regardless of which exporter carries the data.
+The `/_otlp` endpoint is a native {{es}} ingest API: it stores records as it receives them and doesn't run the [`elasticapm` processor] or the [`elasticapm` connector]. Neither does the bulk API. The gateway runs both components in its own pipelines before the export, so traces are enriched and pre-aggregated APM metrics are produced regardless of which exporter carries the data.
 
 {applies_to}`stack: ga 9.6+` The API key in `ELASTIC_API_KEY` also needs `create_doc` and `auto_configure` privileges on `exemplars-*`, where `/_otlp` stores the [metric exemplars](docs-content://manage-data/ingest/otlp-endpoint.md#metric-exemplars) that arrive with metric data points.
 
@@ -369,14 +371,14 @@ The `/_otlp` endpoint is a native {{es}} ingest API: it stores records as it rec
 edot_collector: ga 9.2-9.5
 ```
 
-The Gateway exports all signals in OTel-native format through the `elasticsearch/otel` exporter.
+The gateway exports all signals in OTel-native format through the `elasticsearch/otel` exporter.
 
 #### OTel-native and ECS export
 ```{applies_to}
 edot_collector: ga 9.0-9.1
 ```
 
-The Gateway exports data in two formats: OTel-native format through the `elasticsearch/otel` exporter, and {{product.ecs}} format for infrastructure metrics through the `elasticsearch/ecs` exporter.
+The gateway exports data in two formats: OTel-native format through the `elasticsearch/otel` exporter, and {{product.ecs}} format for infrastructure metrics through the `elasticsearch/ecs` exporter.
 
 ### Pipeline configuration
 
@@ -535,7 +537,7 @@ Enable TLS in the OTLP receiver:
 
 ```yaml
 receivers:
-      # Receives data from edge collectors
+      # Receives data from EDOT SDKs
       otlp:
         protocols:
           grpc:
@@ -615,7 +617,7 @@ If you're upgrading {{agent}} to 9.x but keeping your {{stack}} on 8.18 or 8.19:
 - Continue using deprecated components (such as `elasticinframetrics` and `elastictrace` processors) that are included in the configuration for your Stack version.
 - These deprecated components are retained in {{agent}} 9.x specifically to maintain backwards compatibility during the official deprecation window.
 
-For gateway configurations by Stack version, refer to the [Gateway section](#gateway-mode).
+For gateway configurations by Stack version, refer to [Gateway configuration](#gateway-mode).
 ::::
 
 [`attributes`]: https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/processor/attributesprocessor

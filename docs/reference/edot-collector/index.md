@@ -28,7 +28,7 @@ To install {{agent}} with basic settings in your environment, follow the [quicks
 
 ## Deployment patterns
 
-You can deploy {{agent}} in different patterns to meet your architectural needs. The two primary patterns are edge collector and gateway. Depending on your Elastic deployment type, you might need several {{agent}} instances, each deployed in one of these patterns, to support the target architecture. Refer to [Deployment patterns](/reference/edot-collector/modes.md) for more details.
+{{agent}} configured as an OTel Collector supports two primary deployment patterns: edge collector and gateway. Depending on your Elastic deployment type, you might run several {{agent}} instances, some as edge collectors and some as gateways. Refer to [Deployment patterns](/reference/edot-collector/modes.md) for more details.
 
 ## Configure
 
