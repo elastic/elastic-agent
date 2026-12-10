@@ -63,11 +63,11 @@ func setTestTopPath(t testing.TB) {
 }
 
 // buildTestMergedConfig builds the merged config for update, with the agent log level at warn.
-func buildTestMergedConfig(t *testing.T, update configUpdate) *confmap.Conf {
+func buildTestMergedConfig(t *testing.T, update ConfigUpdate) *confmap.Conf {
 	t.Helper()
-	update.agentLogLevel = logp.WarnLevel
-	m := &OTelManager{healthCheckExtComponentID: "healthcheckv2/test", collectorMetricsPort: 8888, hostInfo: testHostInfo}
-	got, err := m.buildMergedConfig(t.Context(), update, &info.AgentInfo{}, logp.NewNopLogger())
+	update.AgentLogLevel = logp.WarnLevel
+	m := &OTelManager{healthCheckExtComponentID: "healthcheckv2/test", collectorMetricsPort: 8888}
+	got, err := m.buildMergedConfig(update, &info.AgentInfo{}, logp.NewNopLogger())
 	require.NoError(t, err)
 	require.NotNil(t, got)
 	return got
@@ -83,9 +83,9 @@ func TestBuildMergedConfigExtensions(t *testing.T) {
 	}
 
 	forEachMergeAppendGate(t, func(t *testing.T, gateEnabled bool) {
-		got := buildTestMergedConfig(t, configUpdate{
-			components: []component.Component{testComponent("default-output")},
-			collectorCfg: confmap.NewFromStringMap(map[string]any{
+		got := buildTestMergedConfig(t, ConfigUpdate{
+			Components: []component.Component{testComponent("default-output")},
+			CollectorConfig: confmap.NewFromStringMap(map[string]any{
 				"extensions": map[string]any{"zpages": map[string]any{}},
 				"service":    map[string]any{"extensions": []any{"zpages", "beatsauth/_agent-component/"}},
 			}),
@@ -99,9 +99,9 @@ func TestBuildMergedConfigKeepsCollectorAndComponentConfigs(t *testing.T) {
 	setTestTopPath(t)
 
 	forEachMergeAppendGate(t, func(t *testing.T, _ bool) {
-		got := buildTestMergedConfig(t, configUpdate{
-			components:   []component.Component{testComponent("default-output")},
-			collectorCfg: confmap.NewFromStringMap(testConfig),
+		got := buildTestMergedConfig(t, ConfigUpdate{
+			Components:      []component.Component{testComponent("default-output")},
+			CollectorConfig: confmap.NewFromStringMap(testConfig),
 		})
 
 		receivers, ok := got.Get("receivers").(map[string]any)
@@ -129,9 +129,9 @@ func TestBuildMergedConfigCollectorTelemetry(t *testing.T) {
 	}}}}
 
 	t.Run("the log level and readers of the collector config are kept", func(t *testing.T) {
-		got := buildTestMergedConfig(t, configUpdate{
-			components: components,
-			collectorCfg: confmap.NewFromStringMap(map[string]any{"service": map[string]any{"telemetry": map[string]any{
+		got := buildTestMergedConfig(t, ConfigUpdate{
+			Components: components,
+			CollectorConfig: confmap.NewFromStringMap(map[string]any{"service": map[string]any{"telemetry": map[string]any{
 				"logs":    map[string]any{"level": "debug"},
 				"metrics": map[string]any{"readers": []any{consoleReader}},
 			}}}),
@@ -142,7 +142,7 @@ func TestBuildMergedConfigCollectorTelemetry(t *testing.T) {
 	})
 
 	t.Run("the agent log level and a reader are added otherwise", func(t *testing.T) {
-		got := buildTestMergedConfig(t, configUpdate{components: components})
+		got := buildTestMergedConfig(t, ConfigUpdate{Components: components})
 
 		assert.Equal(t, "WARN", got.Get("service::telemetry::logs::level"))
 		assert.Equal(t, []any{prometheusReader}, got.Get("service::telemetry::metrics::readers"))
@@ -165,9 +165,9 @@ func TestBuildMergedConfigMonitoringReceiver(t *testing.T) {
 	monitoringOutputComp.OutputName = componentmonitoring.MonitoringOutput
 
 	t.Run("without a monitoring exporter the metrics only go to a file", func(t *testing.T) {
-		got := buildTestMergedConfig(t, configUpdate{
-			components:    []component.Component{defaultOutputComp},
-			monitoringCfg: monitoring,
+		got := buildTestMergedConfig(t, ConfigUpdate{
+			Components:       []component.Component{defaultOutputComp},
+			MonitoringConfig: monitoring,
 		})
 
 		assert.ElementsMatch(t, []string{fileExporter}, got.Get(metricsPipeline+"::exporters"))
@@ -175,9 +175,9 @@ func TestBuildMergedConfigMonitoringReceiver(t *testing.T) {
 	})
 
 	t.Run("with a monitoring exporter the metrics also go to it", func(t *testing.T) {
-		got := buildTestMergedConfig(t, configUpdate{
-			components:    []component.Component{defaultOutputComp, monitoringOutputComp},
-			monitoringCfg: monitoring,
+		got := buildTestMergedConfig(t, ConfigUpdate{
+			Components:       []component.Component{defaultOutputComp, monitoringOutputComp},
+			MonitoringConfig: monitoring,
 		})
 
 		assert.ElementsMatch(t, []string{fileExporter, connector}, got.Get(metricsPipeline+"::exporters"))
@@ -220,19 +220,19 @@ func BenchmarkBuildMergedConfig(b *testing.B) {
 
 	const inputs = 10_000
 	comp := testComponentWithInputs("bench", inputs)
-	m := &OTelManager{healthCheckExtComponentID: "healthcheckv2/test", collectorMetricsPort: 8888, hostInfo: testHostInfo}
+	m := &OTelManager{healthCheckExtComponentID: "healthcheckv2/test", collectorMetricsPort: 8888}
 	agentInfo := &info.AgentInfo{}
 	logger := logp.NewNopLogger()
 
 	b.Run(fmt.Sprintf("inputs=%d", inputs), func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			update := configUpdate{
-				collectorCfg:  confmap.NewFromStringMap(testConfig),
-				components:    []component.Component{comp},
-				agentLogLevel: logp.InfoLevel,
+			update := ConfigUpdate{
+				CollectorConfig: confmap.NewFromStringMap(testConfig),
+				Components:      []component.Component{comp},
+				AgentLogLevel:   logp.InfoLevel,
 			}
-			if _, err := m.buildMergedConfig(b.Context(), update, agentInfo, logger); err != nil {
+			if _, err := m.buildMergedConfig(update, agentInfo, logger); err != nil {
 				b.Fatal(err)
 			}
 		}
