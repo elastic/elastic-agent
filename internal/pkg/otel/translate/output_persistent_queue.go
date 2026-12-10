@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/docker/go-units"
 	otelcomponent "go.opentelemetry.io/collector/component"
 
 	"github.com/elastic/beats/v7/pkg/config"
@@ -26,19 +27,16 @@ const (
 	persistentQueueConfigPath = persistentQueueKey + ".file_storage"
 	PersistentQueueStorageKey = "storage_name"
 	persistentQueueDirName    = "exporter-queue"
-	kib                       = 1 << 10
-	mib                       = 1 << 20
-	gib                       = 1 << 30
 	persistentQueueMaxRetries = math.MaxInt32
-	persistentMinMaxSize      = 2 * mib
+	persistentMinMaxSize      = 2 * units.MiB
 
 	persistentSizingBulkMaxSize          = 100
 	persistentSizingLatencyBulkMaxSize   = 50
-	persistentSizingLatencyBatchMinBytes = 512 * kib
+	persistentSizingLatencyBatchMinBytes = 512 * units.KiB
 	persistentSizingQueuePercent         = 95
-	persistentSizingBatchMinBytes        = 1 * mib
-	persistentSizingBatchMaxBytes        = 90 * mib
-	persistentSizingQueueMaxBytes        = 4 * gib
+	persistentSizingBatchMinBytes        = 1 * units.MiB
+	persistentSizingBatchMaxBytes        = 90 * units.MiB
+	persistentSizingQueueMaxBytes        = 4 * units.GiB
 )
 
 func getFileStorageExtensionID(outputName string) otelcomponent.ID {
@@ -146,7 +144,7 @@ func validatePersistentThresholds(fsCfg *config.C, compaction map[string]any) er
 		if err != nil {
 			return fmt.Errorf("%s must be an integer: %w", path, err)
 		}
-		if v*mib > maxSize {
+		if v*units.MiB > maxSize {
 			return fmt.Errorf("%s (%d MiB) must not be greater than %s.max_size (%d bytes)", path, v, persistentQueueConfigPath, maxSize)
 		}
 	}
@@ -199,10 +197,10 @@ func getFileStorageExtensionConfig(fsCfg *config.C, outputName string) (map[stri
 	}
 	if maxSize, err := fsCfg.Int("max_size", -1); err == nil && maxSize > 0 {
 		if _, ok := compaction["rebound_needed_threshold_mib"]; !ok {
-			compaction["rebound_needed_threshold_mib"] = max(maxSize/2/mib, 1)
+			compaction["rebound_needed_threshold_mib"] = max(maxSize/2/units.MiB, 1)
 		}
 		if _, ok := compaction["rebound_trigger_threshold_mib"]; !ok {
-			compaction["rebound_trigger_threshold_mib"] = max(maxSize/10/mib, 1)
+			compaction["rebound_trigger_threshold_mib"] = max(maxSize/10/units.MiB, 1)
 		}
 	}
 

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/docker/go-units"
 	"github.com/stretchr/testify/require"
 
 	"github.com/elastic/beats/v7/pkg/config"
@@ -156,14 +157,14 @@ queue:
 }
 
 func bytesQueue(flush string, consumers int) map[string]any {
-	return bytesQueueWithMin(flush, consumers, 1*mib)
+	return bytesQueueWithMin(flush, consumers, 1*units.MiB)
 }
 
 func bytesQueueWithMin(flush string, consumers, minSize int) map[string]any {
 	return map[string]any{
 		"batch": map[string]any{
 			"flush_timeout": flush,
-			"max_size":      90 * mib,
+			"max_size":      90 * units.MiB,
 			"min_size":      minSize,
 			"sizer":         "bytes",
 		},
@@ -189,7 +190,7 @@ func TestESToOTelConfigPersistentQueueFullConfig(t *testing.T) {
 		{"balanced", 1, "3s", 1 * time.Second, 60 * time.Second, bytesQueue("10s", 2)},
 		{"throughput", 4, "15s", 1 * time.Second, 60 * time.Second, bytesQueue("5s", 5)},
 		{"scale", 1, "1s", 5 * time.Second, 300 * time.Second, bytesQueue("20s", 2)},
-		{"latency", 1, "1m0s", 1 * time.Second, 60 * time.Second, bytesQueueWithMin("1s", 2, 512*kib)},
+		{"latency", 1, "1m0s", 1 * time.Second, 60 * time.Second, bytesQueueWithMin("1s", 2, 512*units.KiB)},
 	}
 
 	for _, tc := range tests {
@@ -308,11 +309,11 @@ queue:
 		wantQueue   int
 	}{
 		{"      max_size: 52428800\n", 52428800 * 95 / 100, 52428800 * 95 / 100},
-		{"      max_size: 157286400\n", 90 * mib, 157286400 * 95 / 100},
-		{"      max_size: 1073741824\n", 90 * mib, 1073741824 * 95 / 100},
-		{"      max_size: 4294967296\n", 90 * mib, 4294967296 * 95 / 100},
-		{"      max_size: 8589934592\n", 90 * mib, 4 * gib},
-		{"      max_size: 0\n", 90 * mib, 4 * gib},
+		{"      max_size: 157286400\n", 90 * units.MiB, 157286400 * 95 / 100},
+		{"      max_size: 1073741824\n", 90 * units.MiB, 1073741824 * 95 / 100},
+		{"      max_size: 4294967296\n", 90 * units.MiB, 4294967296 * 95 / 100},
+		{"      max_size: 8589934592\n", 90 * units.MiB, 4 * units.GiB},
+		{"      max_size: 0\n", 90 * units.MiB, 4 * units.GiB},
 	} {
 		sq := build(tc.fileStorage)
 		require.Equal(t, tc.wantBatch, sq["batch"].(map[string]any)["max_size"])
