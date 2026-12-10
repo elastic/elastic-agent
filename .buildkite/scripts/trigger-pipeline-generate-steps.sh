@@ -78,19 +78,6 @@ fi
 
 echo 'steps:' >pipeline_steps.yaml
 
-# Optional BUILD_ENV_VARS: comma-separated KEY=VALUE pairs to pass into each
-# triggered build's env block (e.g. "DRA_WORKFLOW=snapshot,FOO=bar").
-BUILD_ENV_YAML=""
-if [[ -n "${BUILD_ENV_VARS:-}" ]]; then
-  BUILD_ENV_YAML="      env:"$'\n'
-  IFS="," read -ra _ENV_PAIRS <<< "${BUILD_ENV_VARS}"
-  for _pair in "${_ENV_PAIRS[@]}"; do
-    _key="${_pair%%=*}"
-    _val="${_pair#*=}"
-    BUILD_ENV_YAML+="        ${_key}: \"${_val}\""$'\n'
-  done
-fi
-
 for PIPELINE in "${PIPELINES[@]}"; do
   for BRANCH in "${BRANCHES[@]}"; do
       cat >>pipeline_steps.yaml <<EOF
@@ -100,7 +87,6 @@ for PIPELINE in "${PIPELINES[@]}"; do
       branch: "$BRANCH"
       message: ":testexecute: Scheduled build for ${BRANCH}"
 EOF
-      printf '%s' "${BUILD_ENV_YAML}" >> pipeline_steps.yaml
   done
 done
 
