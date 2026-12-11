@@ -1,0 +1,109 @@
+name: go-cache-merge
+
+# Builds a single Go build cache shared across main/9.6/9.5/9.4 instead of each
+# branch keeping its own multi-GB copy. Those branches' go.sum content overlaps
+# ~85-90%, so one shared cache, refreshed daily, covers nearly all of them and
+# avoids the per-branch cache eviction churn tracked in
+# https://github.com/elastic/observability-robots/issues/5374.
+#
+# 8.19 is intentionally excluded: its dependency graph has little overlap with
+# main/9.x, so merging it in would mostly add dead weight to this cache instead
+# of reducing it. It keeps its own branch-scoped cache in macos-unit-tests.yml.
+#
+# The cache is warmed both with plain builds (used by the macOS lint) and with
+# race-instrumented test builds (macos-unit-tests runs with RACE_DETECTOR=true).
+# One entry is saved per architecture. Both unit-test targets restore it through
+# the same `test:unit-merged-` prefix, since the cache content is identical.
+#
+# Run it manually with workflow_dispatch to rebuild the cache on demand. Every
+# run saves a new entry (run id and attempt are part of the key) and restores
+# pick the most recent one, so a manual rebuild or a re-run is never blocked by
+# an existing entry. Old entries are evicted by GitHub when the repository cache
+# quota is exceeded.
+#
+# All branches built here must use the same Go version as main (read from
+# .go-version), otherwise their entries would not match the consumers' keys.
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    # A manual run from another ref would save into a ref-scoped cache that no
+    # other ref can read, so only run on the default branch of this repository.
+    if: github.repository == 'elastic/elastic-agent' && github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, xcode-27]
+    name: go-cache-merge (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          submodules: true
+          fetch-depth: 1
+
+      - uses: actions/setup-go@v7
+        id: go
+        with:
+          go-version-file: .go-version
+          cache: false
+
+      - name: Restore previous merged cache
+        # Seed from the last merged cache (either bucket works as a starting
+        # point, they're built from the same branches) instead of starting cold.
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ steps.go.outputs.GOCACHE }}
+          key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-test:unit-merged-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-test:unit-merged-
+
+      - name: Build each branch into the shared cache
+        # A step timeout fails only this step, so the saves below still run.
+        timeout-minutes: 70
+        run: |
+          set -o pipefail
+          failed=0
+          warm() {
+            echo "+ $*"
+            "$@" || { echo "::warning::'$*' failed on $branch"; failed=1; }
+          }
+          for branch in main 9.6 9.5 9.4; do
+            echo "::group::build $branch"
+            git fetch --depth=1 origin "$branch"
+            git checkout -qf FETCH_HEAD
+            git clean -ffdx
+            git submodule sync --recursive
+            git submodule update --init --recursive
+            warm go build ./...
+            warm go -C internal/edot build ./...
+            # Warm the race-instrumented test builds that mage test:unit and
+            # test:unitEdot compile. -run '^$' compiles and links every test
+            # binary without running any test.
+            warm go test -race -run '^$' ./...
+            warm go -C internal/edot test -race -run '^$' ./...
+            echo "::endgroup::"
+          done
+          # Keep going on failures so a partial cache is still saved, but turn
+          # the job red so a broken warm-up does not go unnoticed.
+          exit "$failed"
+
+      - name: Save merged cache
+        if: always()
+        uses: actions/cache/save@v6
+        continue-on-error: true
+        with:
+          path: ${{ steps.go.outputs.GOCACHE }}
+          key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-test:unit-merged-${{ github.run_id }}-${{ github.run_attempt }}

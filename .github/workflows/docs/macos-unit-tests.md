@@ -22,7 +22,7 @@ It runs on pull requests, pushes to `main`, `8.19`, and numbered `9.x` release b
 
 | Job or step | Runs when | Depends on | What it does |
 | --- | --- | --- | --- |
-| `unit-tests` | Every matching event | None | Runs `test:unit` and `test:unitEdot` on `macos-15-intel` and `xcode-27`. Checks out submodules and full Git history and installs make and Mage. Pull requests use restore-only caching. Pushes to `main` and numbered release branches can also save a new entry after the tests pass. |
+| `unit-tests` | Every matching event | None | Runs `test:unit` and `test:unitEdot` on `macos-15-intel` and `xcode-27`. Checks out submodules and full Git history and installs make and Mage. Every run restores the Go build cache and none saves it, except pushes to `8.19`, which save their own entry after the tests pass. The shared cache for `main` and the numbered `9.x` branches is built by [`go-cache-merge`](go-cache-merge.md). |
 
 ## Inputs, outputs, and access
 
@@ -36,7 +36,7 @@ It runs on pull requests, pushes to `main`, `8.19`, and numbered `9.x` release b
 
 The checkout comment identifies full Git history as necessary for `TestGetReleaseBranches`.
 
-The workflow persists `GOCACHE` separately for each architecture, Go version, and test target. macOS lint can restore the root-module cache. After release-branch runs, list compressed archive sizes by ref and check overall repository usage.
+`main` and the numbered `9.x` branches restore the shared merged `GOCACHE` built daily by `go-cache-merge`, through the `test:unit-merged-` prefix, for both test targets. `8.19` has little dependency overlap with them, so it keeps a branch-scoped cache per architecture, Go version, and test target. macOS lint restores the same shared cache through the `test:unit-` prefix. To check cache sizes and overall repository usage:
 
 ```bash
 gh cache list --repo elastic/elastic-agent --key go-build-macOS- --limit 100 --json key,ref,sizeInBytes
