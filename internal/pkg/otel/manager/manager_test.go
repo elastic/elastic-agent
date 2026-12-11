@@ -2893,7 +2893,6 @@ func TestAddCollectorMetricsPort(t *testing.T) {
 
 func TestMonitoringReceiverProcessors(t *testing.T) {
 	exporterName := "elasticsearch/" + translate.OtelNamePrefix + "monitoring"
-	procName := translate.GetProcessorID("internal-telemetry-monitoring").String()
 	// Processors are injected on the logs pipeline (connector → ES), which is only
 	// created when an OTel-based monitoring exporter is present.
 	logsPipelineName := "logs/" + translate.OtelNamePrefix + "internal-telemetry-monitoring"
@@ -2941,7 +2940,13 @@ func TestMonitoringReceiverProcessors(t *testing.T) {
 		if !ok {
 			return nil
 		}
-		beatProcAny, ok := procs[procName]
+		// The beat processor's ID is derived from its config, so find it through the
+		// pipeline that references it.
+		pipelineProcs, _ := cfg.Get("service::pipelines::" + logsPipelineName + "::processors").([]string)
+		if len(pipelineProcs) == 0 {
+			return nil
+		}
+		beatProcAny, ok := procs[pipelineProcs[0]]
 		if !ok {
 			return nil
 		}
@@ -2998,8 +3003,12 @@ func TestMonitoringReceiverProcessors(t *testing.T) {
 			names,
 			"all four default processors should be present",
 		)
+		defaultProcessors, err := translate.EffectiveDefaultMonitoringProcessors(nil)
+		require.NoError(t, err)
+		procID, _, err := translate.BeatProcessor(defaultProcessors)
+		require.NoError(t, err)
 		result := mapstr.M(cfg.ToStringMap()).Flatten()
-		assert.ElementsMatch(t, []string{procName}, result["service.pipelines."+logsPipelineName+".processors"])
+		assert.ElementsMatch(t, []string{procID.String()}, result["service.pipelines."+logsPipelineName+".processors"])
 	})
 
 	t.Run("globally disabled processor omitted from monitoring pipeline", func(t *testing.T) {
