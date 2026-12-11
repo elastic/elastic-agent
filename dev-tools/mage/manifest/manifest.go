@@ -169,10 +169,21 @@ func DownloadComponents(ctx context.Context, expectedBinaries []packaging.Binary
 				fmt.Printf("Downloading [%s] [%s]\n", spec.BinaryName, p)
 				pkgFilename := path.Base(p)
 				downloadTarget := filepath.Join(targetPath, pkgFilename)
+				isAsc := strings.HasSuffix(p, ".asc")
 				if _, err := os.Stat(downloadTarget); err != nil {
-					errGrp.Go(func(ctx context.Context, url, target string) func() error {
-						return func() error { return DownloadPackage(ctx, url, target) }
-					}(downloadsCtx, p, downloadTarget))
+					errGrp.Go(func(ctx context.Context, url, target string, optional bool) func() error {
+						return func() error {
+							err := DownloadPackage(ctx, url, target)
+							if err != nil && optional {
+								// .asc files may not exist yet when GPG signing runs after packaging
+								// (e.g. dra_signing flow). Treat 404 as a warning, not a failure.
+								log.Printf("WARNING: optional .asc file not available, skipping: %s (%v)", url, err)
+								_ = os.Remove(target)
+								return nil
+							}
+							return err
+						}
+					}(downloadsCtx, p, downloadTarget, isAsc))
 				}
 			}
 		}
