@@ -108,7 +108,7 @@ The following actions are possible and grouped based on the actions.
   If FLEET_SERVER_ENABLE and FLEET_ENROLL is set but no FLEET_ENROLLMENT_TOKEN, the token is automatically fetched from Kibana.
 
   FLEET_SERVER_ENABLE - set to 1 enables bootstrapping of Fleet Server inside Elastic Agent (forces FLEET_ENROLL enabled)
-  FLEET_SERVER_ELASTICSEARCH_HOST - Elasticsearch host for Fleet Server to communicate with [$ELASTICSEARCH_HOST]
+  FLEET_SERVER_ELASTICSEARCH_HOST - Elasticsearch host for Fleet Server to communicate with, a comma separated list is accepted [$ELASTICSEARCH_HOST]
   FLEET_SERVER_ELASTICSEARCH_CA - path to certificate authority to use to communicate with Elasticsearch [$ELASTICSEARCH_CA]
   FLEET_SERVER_ELASTICSEARCH_CA_TRUSTED_FINGERPRINT - The sha-256 fingerprint value of the certificate authority to trust
   FLEET_SERVER_ELASTICSEARCH_INSECURE - disables cert validation for communication with Elasticsearch
@@ -563,15 +563,22 @@ func buildEnrollArgs(cfg setupConfig, token string, policyID string) ([]string, 
 }
 
 func buildFleetServerConnStr(cfg fleetServerConfig) (string, error) {
-	u, err := url.Parse(cfg.Elasticsearch.Host)
-	if err != nil {
-		return "", err
+	entries := strings.Split(cfg.Elasticsearch.Host, ",")
+	conns := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		u, err := url.Parse(strings.TrimSpace(entry))
+		if err != nil {
+			return "", err
+		}
+		// Keep the path escaped, so an encoded comma in it is not taken as
+		// a separator by ElasticsearchFromConnStr.
+		path := ""
+		if p := u.EscapedPath(); p != "" {
+			path += "/" + strings.TrimLeft(p, "/")
+		}
+		conns = append(conns, fmt.Sprintf("%s://%s%s", u.Scheme, u.Host, path))
 	}
-	path := ""
-	if u.Path != "" {
-		path += "/" + strings.TrimLeft(u.Path, "/")
-	}
-	return fmt.Sprintf("%s://%s%s", u.Scheme, u.Host, path), nil
+	return strings.Join(conns, ","), nil
 }
 
 // kibanaFetchPolicy will find the kibanaPolicy the container needs.
