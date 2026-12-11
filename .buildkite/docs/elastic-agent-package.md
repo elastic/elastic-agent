@@ -1,6 +1,6 @@
 # `elastic-agent-package`
 
-This pipeline builds full Elastic Agent packages for DRA workflows and publishes or returns the artifacts to the triggering release pipeline.
+This pipeline builds full Elastic Agent packages for DRA workflows and publishes them via the `dra-prep` Buildkite plugin and the unified-release DRA processing pipeline.
 
 ## At a glance
 
@@ -8,47 +8,59 @@ This pipeline builds full Elastic Agent packages for DRA workflows and publishes
 | --- | --- |
 | Platform | Buildkite |
 | Source | [`pipeline.elastic-agent-package.yml`](../pipeline.elastic-agent-package.yml), registered as `elastic-agent-package` in [`catalog-info.yaml`](../../catalog-info.yaml) |
-| Trigger | `catalog-info.yaml` disables branch builds and configures PR builds; the primary pipeline also triggers generated PR checks. |
+| Trigger | Poller pipeline (`elastic-agent-package-poller`) on dependency change, or manually via input form |
 
 ## Purpose
 
-The pipeline packages agent binaries for x86_64 and ARM64, with separate FIPS and non-FIPS steps, then publishes them using the selected DRA workflow. A special path supports the independent-agent-release staging pipeline by returning artifacts and recording metadata for the upstream job. PR checks trigger both locally built-core and manifest-sourced package variants.
+The pipeline packages agent binaries for x86_64 and ARM64 (FIPS and non-FIPS), stages them into `artifacts/` for `elastic/dra-prep`, and triggers `unified-release-dra-processing` to sign and publish them. A separate path supports the independent-agent-release staging pipeline.
 
 ## When it runs
 
-The registered pipeline is configured for PR builds (excluding forks and gated by the Buildkite PR filter), but not branch builds. The primary pipeline's PR trigger scripts provide `snapshot` or `staging` DRA parameters and set dry-run mode. The publish step chooses its route based on `BUILDKITE_TRIGGERED_FROM_BUILD_PIPELINE_SLUG`.
+- **Poller-triggered**: the `elastic-agent-package-poller` pipeline detects when any dependency (beats, apm-server, fleet-server, elastic-agent-core, etc.) has published a newer DRA artifact and triggers this pipeline with `DRA_WORKFLOW`, `DRA_VERSION`, and `MANIFEST_URL` set.
+- **Manual**: triggered directly with the input form (`DRA_WORKFLOW`, `DRA_VERSION`, optional `MANIFEST_URL`).
+- **IAR**: triggered by `independent-agent-release-staging` via `BUILDKITE_TRIGGERED_FROM_BUILD_PIPELINE_SLUG`.
 
 ## Execution flow
 
 ```mermaid
 flowchart TD
-  A[Build parameters] --> B[Package x86_64 / ARM64, FIPS / non-FIPS]
+  A[Build parameters / env] --> B[Package x86_64 / ARM64, FIPS / non-FIPS]
   B --> C{Triggered by IAR staging?}
-  C -->|No| D[DRA publish]
-  C -->|Yes| E[Validate and expose artifacts through Buildkite API]
+  C -->|No| D[run-dra-prep.sh]
+  D --> E[dra-prep plugin: upload to GCS with dep recording]
+  E --> F[DRA processing trigger]
+  C -->|Yes| G[Validate and expose artifacts through Buildkite API]
 ```
 
-| Job or step | Runs when | Depends on | What it does |
+| Step | Runs when | Depends on | What it does |
 | --- | --- | --- | --- |
-| Build parameters | Manual or triggered pipeline build | None declared | Collects manifest URL, verbosity, DRA workflow/version, and dry-run choice. |
-| Package group | Every pipeline build | Build parameters | Runs [`package.sh`](../scripts/steps/package.sh) for x86_64/ARM64 with FIPS enabled/disabled and uploads `build/distributions/**/*`. |
-| Publishing to DRA | Not triggered by `independent-agent-release-staging` | Package group | Downloads artifacts, adjusts permissions, restores DRA inputs, and invokes [`dra-publish.sh`](../scripts/steps/dra-publish.sh). |
-| Independent-agent release publish | Triggered by `independent-agent-release-staging` | Package group | Validates DRA collection in dry-run mode, uploads artifact paths, and sets upstream job metadata when `TRIGGER_JOB_ID` is present. |
+| Build parameters | `DRA_WORKFLOW` or `DRA_VERSION` not set in env | — | Collects `MANIFEST_URL`, `DRA_WORKFLOW`, `DRA_VERSION`, `DRA_DRY_RUN` via input form. Values are written to Buildkite meta-data for downstream steps. |
+| Package group | Every build | Build parameters | Runs [`package.sh`](../scripts/steps/package.sh) for x86_64/ARM64 with FIPS enabled/disabled; uploads `build/distributions/**/*`. |
+| DRA Prep | Not triggered by `independent-agent-release-staging` | Package group | [`run-dra-prep.sh`](../scripts/run-dra-prep.sh) downloads artifacts, stages them into `artifacts/`, resolves `dep_manifests` from `MANIFEST_URL`, and exports `BUILDKITE_PLUGIN_DRA_PREP_DEPENDENCIES_N` env vars so the `elastic/dra-prep` plugin records them via `--dependency` flags when calling dractl. |
+| DRA processing trigger | main or release branch, not dry-run | DRA Prep | Triggers `unified-release-dra-processing` to sign and publish artifacts. |
+| IAR publish | Triggered by `independent-agent-release-staging` | Package group | Validates DRA collection in dry-run mode, uploads artifact paths, sets upstream job metadata when `TRIGGER_JOB_ID` is present. |
 
-## Inputs, outputs, and access
+## Dependency manifest
 
-| Item | Details |
-| --- | --- |
-| Inputs | `MANIFEST_URL`, `MAGEFILE_VERBOSE`, `DRA_WORKFLOW`, `DRA_VERSION`, `DRA_DRY_RUN`, `DRA_BRANCH`, and Buildkite trigger metadata. |
-| Outputs | Cross-platform packages and dependency report CSV under `build/distributions/**`; artifacts are either collected by DRA or returned through Buildkite artifacts. |
-| Permissions | Google OIDC and Docker registry login are configured. The Release Manager container reads Vault credential environment variables supplied at runtime; their injection is not defined in this repository. |
-| Secrets | The Docker plugin references `elastic_docker_registry`; the script expects `VAULT_ADDR_SECRET`, `VAULT_ROLE_ID_SECRET`, and `VAULT_SECRET`. Values are external. |
+If `MANIFEST_URL` is set, `package.sh` uses the merged dependency manifest as the source of truth for dep packages (beats, fleet-server, etc.). The merged manifest is produced by [`merge-dep-manifests.sh`](../scripts/merge-dep-manifests.sh), uploaded to GCS by the poller, and its URL passed as `MANIFEST_URL`. It includes a `dep_manifests` array (top-level manifest URL per dep) used by `dra-prep dependencies:` for provenance recording.
 
-## Operational notes
+## Poller
 
-If a manifest URL is supplied, `package.sh` treats it as the agent-core source of truth; otherwise it reads the package version from `.package-version`. FIPS packaging omits the helm and Iron Bank Mage targets. Slack notifications are configured in `catalog-info.yaml`, not in the pipeline YAML itself.
+The `elastic-agent-package-poller` pipeline (`catalog-info.yaml` schedules, one per branch, hourly) polls each dependency's `latest/<branch>.json`. It compares the dep's current `manifest_url` against `build_uri` entries in the last successful elastic-agent-package DRA manifest. On any change it merges manifests, uploads to GCS, and triggers this pipeline via `buildkite-agent pipeline upload` with an async trigger step.
 
-## Sources and history
+## Inputs
 
-- Pipeline and registration: [`pipeline.elastic-agent-package.yml`](../pipeline.elastic-agent-package.yml), [`catalog-info.yaml`](../../catalog-info.yaml)
-- Package triggers: [`trigger-elastic-agent-package.sh`](../scripts/steps/trigger-elastic-agent-package.sh), [`trigger-elastic-agent-package-iar.sh`](../scripts/steps/trigger-elastic-agent-package-iar.sh), [`trigger-elastic-agent-package-staging.sh`](../scripts/steps/trigger-elastic-agent-package-staging.sh)
+| Variable | Source | Description |
+| --- | --- | --- |
+| `DRA_WORKFLOW` | env or meta-data | `snapshot` or `staging` |
+| `DRA_VERSION` | env or meta-data | stack version (e.g. `9.6.0-SNAPSHOT`) |
+| `MANIFEST_URL` | env or meta-data | GCS URL to merged dep manifest (optional on manual builds) |
+| `DRA_DRY_RUN` | env or meta-data | `--dry-run` to skip actual publishing |
+
+## Sources
+
+- Pipeline: [`pipeline.elastic-agent-package.yml`](../pipeline.elastic-agent-package.yml)
+- Poller pipeline: [`pipeline.elastic-agent-package-poller.yml`](../pipeline.elastic-agent-package-poller.yml)
+- Poller script: [`poll-agent-package-deps.sh`](../scripts/poll-agent-package-deps.sh)
+- Manifest merge: [`merge-dep-manifests.sh`](../scripts/merge-dep-manifests.sh)
+- Artifact staging: [`run-dra-prep.sh`](../scripts/run-dra-prep.sh)

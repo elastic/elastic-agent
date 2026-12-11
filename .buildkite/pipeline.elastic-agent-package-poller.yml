@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/buildkite/pipeline-schema/main/schema.json
+# Scheduled poller pipeline for elastic-agent-package DRA builds.
+#
+# Runs hourly per branch via schedules in catalog-info.yaml. Polls snapshot
+# (and staging on release branches) in a single build. Triggers an
+# elastic-agent-package build when any dependency has a newer DRA artifact.
+#
+# Set DRA_WORKFLOW env to restrict to one workflow on manual runs.
+
+steps:
+  - label: ":mag: Poll elastic-agent-package dependencies"
+    key: poll-deps
+    command: ".buildkite/scripts/poll-agent-package-deps.sh"
+    agents:
+      image: "docker.elastic.co/release-eng/wolfi-build-essential-release-eng:latest"
+      cpu: "1"
+      memory: "1Gi"
+    plugins:
+      - elastic/oblt-google-auth#v1.3.5:
+          lifetime: 3600
+          project-id: "elastic-observability-ci"
+          project-number: "911195782929"
+      - elastic/vault-secrets#v0.1.1:
+          path: "kv/ci-shared/platform-ingest/buildkite_token"
+          field: "value"
+          env_var: "BUILDKITE_API_TOKEN"
