@@ -195,6 +195,7 @@ func (s *Server) Upgrade(ctx context.Context, request *cproto.UpgradeRequest) (*
 		coordinator.WithSkipDefaultPgp(request.SkipDefaultPgp),
 		coordinator.WithPgpBytes(request.PgpBytes),
 		coordinator.WithRollback(request.Rollback),
+		coordinator.WithProxyURL(request.ProxyURL),
 	)
 	if err != nil {
 		//nolint:nilerr // ignore the error, return a failure upgrade response

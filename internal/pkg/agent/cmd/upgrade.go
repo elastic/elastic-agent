@@ -19,6 +19,7 @@ import (
 	"google.golang.org/grpc/status"
 	"gopkg.in/yaml.v3"
 
+	"github.com/elastic/beats/v7/pkg/transport/httpcommon"
 	"github.com/elastic/elastic-agent/pkg/control"
 	"github.com/elastic/elastic-agent/pkg/control/v2/client"
 	"github.com/elastic/elastic-agent/pkg/utils"
@@ -31,6 +32,7 @@ import (
 
 const (
 	flagSourceURI      = "source-uri"
+	flagProxyURL       = "proxy-url"
 	flagSkipVerify     = "skip-verify"
 	flagSkipDefaultPgp = "skip-default-pgp"
 	flagPGPBytes       = "pgp"
@@ -67,6 +69,7 @@ func newUpgradeCommandWithArgs(args []string, streams *cli.IOStreams) *cobra.Com
 	}
 
 	cmd.Flags().StringP(flagSourceURI, "s", "", "Source URI to download the new version from")
+	cmd.Flags().String(flagProxyURL, "", "Proxy URL to use when downloading the new version, overrides the agent.download.proxy_url setting")
 	cmd.Flags().BoolP(flagSkipVerify, "", false, "Skips package verification")
 	cmd.Flags().BoolP(flagSkipDefaultPgp, "", false, "Skips package verification with embedded key")
 	cmd.Flags().String(flagPGPBytes, "", "PGP to use for package verification")
@@ -296,6 +299,16 @@ func upgradeCmdWithClient(input *upgradeInput) error {
 		sources = append(sources, sourceURI)
 	}
 
+	proxyURL, err := cmd.Flags().GetString(flagProxyURL)
+	if err != nil {
+		return fmt.Errorf("failed to retrieve command flag information %q while trying to upgrade the agent: %w", flagProxyURL, err)
+	}
+	if proxyURL != "" {
+		if _, err := httpcommon.NewProxyURIFromString(proxyURL); err != nil {
+			return fmt.Errorf("invalid value for flag %q: %w", flagProxyURL, err)
+		}
+	}
+
 	force, err := cmd.Flags().GetBool(flagForce)
 	if err != nil {
 		return fmt.Errorf("failed to retrieve command flag information while trying to upgrade the agent: %w", err)
@@ -363,7 +376,7 @@ func upgradeCmdWithClient(input *upgradeInput) error {
 		}
 	}
 	skipDefaultPgp, _ := cmd.Flags().GetBool(flagSkipDefaultPgp)
-	version, err = c.Upgrade(context.Background(), version, rollbackFlag, sources, skipVerification, skipDefaultPgp, pgpChecks...)
+	version, err = c.Upgrade(context.Background(), version, rollbackFlag, sources, skipVerification, skipDefaultPgp, proxyURL, pgpChecks...)
 	if err != nil {
 		s, ok := status.FromError(err)
 		// Sometimes the gRPC server shuts down before replying to the command which is expected

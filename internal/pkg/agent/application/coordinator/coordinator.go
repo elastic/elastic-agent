@@ -20,6 +20,7 @@ import (
 
 	"go.opentelemetry.io/collector/component/componentstatus"
 
+	"github.com/elastic/beats/v7/pkg/transport/httpcommon"
 	"github.com/elastic/elastic-agent/internal/pkg/composable"
 
 	k8sutil "github.com/elastic/elastic-agent/internal/pkg/agent/application/kubernetes"
@@ -1194,6 +1195,7 @@ type upgradeOpts struct {
 	pgpBytes           []string
 	upgradeOpts        []upgrade.Option
 	rollback           bool
+	proxyURL           string
 }
 
 type UpgradeOpt func(*upgradeOpts)
@@ -1222,6 +1224,14 @@ func WithPreUpgradeCallback(preUpgradeCallback func(ctx context.Context, log *lo
 	}
 }
 
+// WithProxyURL overrides the proxy used to download the upgrade artifact
+// for this upgrade only.
+func WithProxyURL(proxyURL string) UpgradeOpt {
+	return func(opts *upgradeOpts) {
+		opts.proxyURL = proxyURL
+	}
+}
+
 func WithRollback(rollback bool) UpgradeOpt {
 	return func(opts *upgradeOpts) {
 		opts.rollback = rollback
@@ -1234,6 +1244,14 @@ func (c *Coordinator) Upgrade(ctx context.Context, version string, sources []str
 	var uOpts upgradeOpts
 	for _, opt := range opts {
 		opt(&uOpts)
+	}
+
+	if uOpts.proxyURL != "" {
+		proxyURI, err := httpcommon.NewProxyURIFromString(uOpts.proxyURL)
+		if err != nil {
+			return fmt.Errorf("invalid upgrade proxy URL: %w", err)
+		}
+		uOpts.upgradeOpts = append(uOpts.upgradeOpts, upgrade.WithProxyURL(proxyURI))
 	}
 
 	// A previous upgrade may be cancelled and needs some time to
