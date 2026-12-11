@@ -6,6 +6,7 @@ package cmd
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/fatih/color"
@@ -34,6 +36,9 @@ const (
 	// when follow logs, on each interval we check log file updates and if a new file appeared
 	watchInterval = 500 * time.Millisecond
 )
+
+// eventLogsRetryInterval is how often a missing event logs directory is checked for when following the logs.
+var eventLogsRetryInterval = 5 * time.Second
 
 var (
 	logFilePattern  = regexp.MustCompile(`(?:elastic-agent|elastic-otel-collector)(-event-log)?-(\d+)(-\d+)?\.ndjson$`)
@@ -206,44 +211,166 @@ func logsCmd(streams *cli.IOStreams, cmd *cobra.Command, logsDir, eventLogsDir s
 		modifier = addColorModifier
 	}
 
-	// uncomment for debugging
-	// fmt.Fprintf(streams.Err, "logs dir: %q", logsDir)
-
-	errChan := make(chan error)
-
-	go func() {
-		err := printLogs(cmd.Context(), streams.Out, logsDir, lines, follow, filter, modifier)
-		if err != nil {
-			errChan <- fmt.Errorf("failed to get logs: %w", err)
-			return
-		}
-		errChan <- nil
-	}()
-
-	if !excludeEvents {
-		go func() {
-			done := false
-			// The event log folder might not exist, so we keep trying every five seconds
-			for !done {
-				err := printLogs(cmd.Context(), streams.Out, eventLogsDir, lines, follow, filter, modifier)
-				if err != nil {
-					if !isMissingDir(err, eventLogsDir) {
-						errChan <- fmt.Errorf("failed to get event logs: %w", err)
-						return
-					}
-					time.Sleep(5 * time.Second)
-				}
-
-				done = true
-			}
-		}()
+	ctx := cmd.Context()
+	if ctx == nil {
+		ctx = context.Background()
 	}
 
-	if err := <-errChan; err != nil {
+	return runLogs(ctx, streams.Out, logsParams{
+		logsDir:       logsDir,
+		eventLogsDir:  eventLogsDir,
+		lines:         lines,
+		follow:        follow,
+		excludeEvents: excludeEvents,
+		filter:        filter,
+		modifier:      modifier,
+	})
+}
+
+// logsParams holds what runLogs needs to print the Agent logs and the event logs.
+type logsParams struct {
+	logsDir       string
+	eventLogsDir  string
+	lines         int
+	follow        bool
+	excludeEvents bool
+	filter        filterFunc
+	modifier      modifierFunc
+}
+
+// runLogs prints the Agent logs and, unless excluded, the event logs to w, and returns only when both are done.
+//
+// Without follow the Agent logs are printed first and the event logs second, so the output is never interleaved. A
+// missing event logs directory means there are no events yet and is not an error. A failure of one part does not
+// stop the other one, and the errors of both are returned.
+//
+// With follow both parts run at the same time and write whole lines through one shared writer. An event logs
+// directory that does not exist yet, or has no log files yet, is polled until a file appears or ctx is done. A failure
+// of one part stops the other, a cancellation of ctx is returned once.
+func runLogs(ctx context.Context, w io.Writer, p logsParams) error {
+	if !p.follow {
+		err := printLogs(ctx, w, p.logsDir, p.lines, false, p.filter, p.modifier)
+		if err != nil {
+			err = fmt.Errorf("failed to get logs: %w", err)
+		}
+		if p.excludeEvents {
+			return err
+		}
+		evErr := printLogs(ctx, w, p.eventLogsDir, p.lines, false, p.filter, p.modifier)
+		if evErr != nil && !isMissingDir(evErr, p.eventLogsDir) {
+			err = errors.Join(err, fmt.Errorf("failed to get event logs: %w", evErr))
+		}
 		return err
 	}
 
+	parent := ctx
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+
+	out := &lockedWriter{w: w}
+	var (
+		wg                sync.WaitGroup
+		logsErr, eventErr error
+	)
+
+	// A part never ends on its own while following, it only returns when ctx is done or on a failure. The
+	// shared context is cancelled only on a failure, so that the other part stops too.
+	wg.Go(func() {
+		lw := &lineWriter{out: out}
+		defer lw.Flush()
+		if err := printLogs(ctx, lw, p.logsDir, p.lines, true, p.filter, p.modifier); err != nil {
+			logsErr = fmt.Errorf("failed to get logs: %w", err)
+			cancel()
+		}
+	})
+
+	if !p.excludeEvents {
+		wg.Go(func() {
+			lw := &lineWriter{out: out}
+			defer lw.Flush()
+			if err := followEventLogs(ctx, lw, p); err != nil {
+				eventErr = fmt.Errorf("failed to get event logs: %w", err)
+				cancel()
+			}
+		})
+	}
+
+	wg.Wait()
+
+	// A part that was only stopped because of a cancellation, from the other part failing or from the caller,
+	// is not a failure of its own. Cancellation of the caller is reported once, not once per part.
+	var errs []error
+	for _, err := range []error{logsErr, eventErr} {
+		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+			errs = append(errs, err)
+		}
+	}
+	if len(errs) > 0 {
+		return errors.Join(errs...)
+	}
+	if err := parent.Err(); err != nil {
+		return fmt.Errorf("stopped following the logs: %w", err)
+	}
 	return nil
+}
+
+// followEventLogs follows the event logs. The directory is created by the Agent when it logs its first event, so
+// while it is missing it is polled every eventLogsRetryInterval until it appears or ctx is done.
+func followEventLogs(ctx context.Context, w io.Writer, p logsParams) error {
+	for {
+		err := printLogs(ctx, w, p.eventLogsDir, p.lines, true, p.filter, p.modifier)
+		if err == nil || !isMissingDir(err, p.eventLogsDir) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("waiting for %s interrupted: %w", p.eventLogsDir, ctx.Err())
+		case <-time.After(eventLogsRetryInterval):
+		}
+	}
+}
+
+// lockedWriter serialises writes from several goroutines.
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+// Write implements `io.Writer`
+func (l *lockedWriter) Write(b []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(b)
+}
+
+// lineWriter buffers what is written to it and passes only complete lines on to out, in a single write, so that
+// lines from different lineWriters sharing one out never get mixed. It must not be used from several goroutines.
+type lineWriter struct {
+	out io.Writer
+	buf []byte
+}
+
+// Write implements `io.Writer`
+func (l *lineWriter) Write(b []byte) (int, error) {
+	l.buf = append(l.buf, b...)
+	i := bytes.LastIndexByte(l.buf, '\n')
+	if i < 0 {
+		return len(b), nil
+	}
+	if _, err := l.out.Write(l.buf[:i+1]); err != nil {
+		return 0, err
+	}
+	l.buf = append(l.buf[:0], l.buf[i+1:]...)
+	return len(b), nil
+}
+
+// Flush writes the incomplete last line, if any, followed by a new line.
+func (l *lineWriter) Flush() {
+	if len(l.buf) == 0 {
+		return
+	}
+	_, _ = l.out.Write(append(l.buf, '\n'))
+	l.buf = nil
 }
 
 // isMissingDir reports whether err was caused by the directory dir not existing. The error is classified, not the
@@ -266,7 +393,15 @@ func printLogs(ctx context.Context, w io.Writer, dir string, lines int, follow b
 		return fmt.Errorf("failed to fetch log filenames: %w", err)
 	}
 	if len(files) == 0 {
-		return nil
+		if !follow {
+			return nil
+		}
+		// nothing to print yet, wait for the first log file to be created and follow it from its start
+		first, err := waitForLogFile(ctx, dir)
+		if err != nil {
+			return err
+		}
+		return watchLogsDir(ctx, dir, first, 0, followOutput(ctx, w, filter, modifier))
 	}
 
 	stackWriter := &stackWriter{
@@ -318,18 +453,42 @@ func printLogs(ctx context.Context, w io.Writer, dir string, lines int, follow b
 	}
 
 	if follow {
-		output := w
-
-		if filter != nil || modifier != nil {
-			output = newWrappedWriter(ctx, w, filter, modifier)
-		}
-		err = watchLogsDir(ctx, dir, fileToFollow, followOffset, output)
+		err = watchLogsDir(ctx, dir, fileToFollow, followOffset, followOutput(ctx, w, filter, modifier))
 		if err != nil {
 			return fmt.Errorf("failed to follow the logs: %w", err)
 		}
 	}
 
 	return nil
+}
+
+// followOutput returns the writer used for the lines written after the initial output.
+func followOutput(ctx context.Context, w io.Writer, filter filterFunc, modifier modifierFunc) io.Writer {
+	if filter != nil || modifier != nil {
+		return newWrappedWriter(ctx, w, filter, modifier)
+	}
+	return w
+}
+
+// waitForLogFile polls `dir` every `watchInterval` until it contains a log file and returns the oldest one, or
+// until `ctx` is done.
+func waitForLogFile(ctx context.Context, dir string) (string, error) {
+	ticker := time.NewTicker(watchInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return "", fmt.Errorf("waiting for log files in %s interrupted: %w", dir, ctx.Err())
+		case <-ticker.C:
+			files, err := getLogFilenames(dir)
+			if err != nil {
+				return "", fmt.Errorf("failed to wait for log files: %w", err)
+			}
+			if len(files) > 0 {
+				return files[0], nil
+			}
+		}
+	}
 }
 
 // printLogFile reads the target file defined by the absolute path `filename` backwards in chunks

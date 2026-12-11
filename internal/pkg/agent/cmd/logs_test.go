@@ -15,10 +15,12 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
 
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -852,3 +854,297 @@ func TestIsMissingDirDirectoryCreatedAfterError(t *testing.T) {
 
 	assert.True(t, isMissingDir(err, dir), "the missing directory must be tolerated after it was created")
 }
+
+// newTestLogsCmd returns the logs command with the flags set from flags.
+func newTestLogsCmd(t *testing.T, streams *cli.IOStreams, flags map[string]string) *cobra.Command {
+	t.Helper()
+	cmd := newLogsCommandWithArgs(nil, streams)
+	require.NoError(t, cmd.Flags().Set("no-color", "true"))
+	for name, value := range flags {
+		require.NoError(t, cmd.Flags().Set(name, value))
+	}
+	cmd.SetContext(t.Context())
+	return cmd
+}
+
+// TestLogsCmdPrintsAgentLogsThenEventLogs checks that a run without --follow prints everything, Agent logs first and
+// event logs second, every time. The event logs are large so that they take longer to print than the Agent logs.
+func TestLogsCmdPrintsAgentLogsThenEventLogs(t *testing.T) {
+	const numLines = 2000
+	logsDir := t.TempDir()
+	eventLogsDir := filepath.Join(logsDir, "events")
+	require.NoError(t, os.Mkdir(eventLogsDir, 0o750))
+	createFileContent(t, logsDir, "elastic-agent-20260101.ndjson", bytes.NewBufferString(generateLines("agent", 1, 3)))
+	createFileContent(t, eventLogsDir, "elastic-agent-event-log-20260101.ndjson",
+		bytes.NewBufferString(generateLines("event", 1, numLines)))
+
+	expected := generateLines("agent", 1, 3) + generateLines("event", 1, numLines)
+
+	for i := 0; i < 20; i++ {
+		streams, _, out, _ := cli.NewTestingIOStreams()
+		cmd := newTestLogsCmd(t, streams, map[string]string{"number": fmt.Sprint(numLines)})
+
+		require.NoError(t, logsCmd(streams, cmd, logsDir, eventLogsDir))
+		require.Equal(t, expected, out.String(), "run %d", i)
+	}
+}
+
+func TestLogsCmdWithoutEventLogsDirectoryNotFollowing(t *testing.T) {
+	logsDir := t.TempDir()
+	createFileContent(t, logsDir, "elastic-agent-20260101.ndjson", bytes.NewBufferString(generateLines("agent", 1, 3)))
+
+	streams, _, out, _ := cli.NewTestingIOStreams()
+	cmd := newTestLogsCmd(t, streams, nil)
+
+	require.NoError(t, logsCmd(streams, cmd, logsDir, filepath.Join(logsDir, "events")))
+	assert.Equal(t, generateLines("agent", 1, 3), out.String())
+}
+
+// TestLogsCmdFailingPartDoesNotHideTheOther makes the event logs part fail and checks that the Agent logs are
+// printed and that the error is returned. An events path that is a file makes the listing fail with an error other
+// than a missing directory on every operating system.
+func TestLogsCmdFailingPartDoesNotHideTheOther(t *testing.T) {
+	logsDir := t.TempDir()
+	createFileContent(t, logsDir, "elastic-agent-20260101.ndjson", bytes.NewBufferString(generateLines("agent", 1, 3)))
+	eventLogsDir := filepath.Join(logsDir, "events")
+	createFileContent(t, logsDir, "events", nil)
+
+	streams, _, out, _ := cli.NewTestingIOStreams()
+	cmd := newTestLogsCmd(t, streams, nil)
+
+	err := logsCmd(streams, cmd, logsDir, eventLogsDir)
+	require.ErrorContains(t, err, "failed to get event logs")
+	assert.Equal(t, generateLines("agent", 1, 3), out.String())
+}
+
+// TestLogsCmdFailingAgentLogsStillPrintsEvents is the opposite order of the test above.
+func TestLogsCmdFailingAgentLogsStillPrintsEvents(t *testing.T) {
+	dir := t.TempDir()
+	logsDir := filepath.Join(dir, "missing")
+	eventLogsDir := filepath.Join(dir, "events")
+	require.NoError(t, os.Mkdir(eventLogsDir, 0o750))
+	createFileContent(t, eventLogsDir, "elastic-agent-event-log-20260101.ndjson",
+		bytes.NewBufferString(generateLines("event", 1, 3)))
+
+	streams, _, out, _ := cli.NewTestingIOStreams()
+	cmd := newTestLogsCmd(t, streams, nil)
+
+	err := logsCmd(streams, cmd, logsDir, eventLogsDir)
+	require.ErrorContains(t, err, "failed to get logs")
+	assert.Equal(t, generateLines("event", 1, 3), out.String())
+}
+
+func TestLogsCmdExcludeEvents(t *testing.T) {
+	logsDir := t.TempDir()
+	eventLogsDir := filepath.Join(logsDir, "events")
+	require.NoError(t, os.Mkdir(eventLogsDir, 0o750))
+	createFileContent(t, logsDir, "elastic-agent-20260101.ndjson", bytes.NewBufferString(generateLines("agent", 1, 3)))
+	createFileContent(t, eventLogsDir, "elastic-agent-event-log-20260101.ndjson",
+		bytes.NewBufferString(generateLines("event", 1, 3)))
+
+	streams, _, out, _ := cli.NewTestingIOStreams()
+	cmd := newTestLogsCmd(t, streams, map[string]string{"exclude-events": "true"})
+
+	require.NoError(t, logsCmd(streams, cmd, logsDir, eventLogsDir))
+	assert.Equal(t, generateLines("agent", 1, 3), out.String())
+}
+
+// TestLogsCmdFollowPicksUpEventLogsDirectory creates the events directory after the command started.
+func TestLogsCmdFollowPicksUpEventLogsDirectory(t *testing.T) {
+	prev := eventLogsRetryInterval
+	eventLogsRetryInterval = 10 * time.Millisecond
+	t.Cleanup(func() { eventLogsRetryInterval = prev })
+
+	logsDir := t.TempDir()
+	eventLogsDir := filepath.Join(logsDir, "events")
+	createFileContent(t, logsDir, "elastic-agent-20260101.ndjson", bytes.NewBufferString("agent-line\n"))
+
+	streams, _, out, _ := cli.NewTestingIOStreams()
+	cmd := newTestLogsCmd(t, streams, map[string]string{"follow": "true"})
+	ctx, cancel := context.WithCancel(t.Context())
+	cmd.SetContext(ctx)
+
+	var cmdErr error
+	returned := make(chan struct{})
+	go func() {
+		defer close(returned)
+		cmdErr = logsCmd(streams, cmd, logsDir, eventLogsDir)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-returned
+	})
+
+	require.Eventually(t, func() bool { return strings.Contains(out.String(), "agent-line") },
+		30*time.Second, 10*time.Millisecond, "the Agent logs were not printed")
+
+	require.NoError(t, os.Mkdir(eventLogsDir, 0o750))
+	createFileContent(t, eventLogsDir, "elastic-agent-event-log-20260101.ndjson", bytes.NewBufferString("event-line\n"))
+
+	require.Eventually(t, func() bool { return strings.Contains(out.String(), "event-line") },
+		30*time.Second, 10*time.Millisecond, "the event logs created after the start were not printed")
+
+	select {
+	case <-returned:
+		t.Fatalf("the command returned while following: %v", cmdErr)
+	default:
+	}
+}
+
+// TestLogsCmdFollowStopsWhenAPartFails checks that a failing part ends the command when following.
+func TestLogsCmdFollowStopsWhenAPartFails(t *testing.T) {
+	logsDir := t.TempDir()
+	createFileContent(t, logsDir, "elastic-agent-20260101.ndjson", bytes.NewBufferString("agent-line\n"))
+	createFileContent(t, logsDir, "events", nil)
+
+	streams, _, _, _ := cli.NewTestingIOStreams()
+	cmd := newTestLogsCmd(t, streams, map[string]string{"follow": "true"})
+
+	err := logsCmd(streams, cmd, logsDir, filepath.Join(logsDir, "events"))
+	require.ErrorContains(t, err, "failed to get event logs")
+	assert.NotErrorIs(t, err, context.Canceled)
+}
+
+// startFollowing runs runLogs in the background and returns what it returned once it is done.
+func startFollowing(t *testing.T, ctx context.Context, w io.Writer, p logsParams) <-chan error {
+	t.Helper()
+	p.follow = true
+	done := make(chan error, 1)
+	go func() { done <- runLogs(ctx, w, p) }()
+	return done
+}
+
+// syncBuffer is a bytes.Buffer safe for concurrent use.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// TestRunLogsFollowWaitsForLogFileInExistingDirectory checks that an existing but empty events directory is
+// followed until a log file shows up in it.
+func TestRunLogsFollowWaitsForLogFileInExistingDirectory(t *testing.T) {
+	prev := eventLogsRetryInterval
+	eventLogsRetryInterval = 10 * time.Millisecond
+	t.Cleanup(func() { eventLogsRetryInterval = prev })
+
+	logsDir := t.TempDir()
+	eventLogsDir := filepath.Join(logsDir, "events")
+	require.NoError(t, os.Mkdir(eventLogsDir, 0o750))
+	createFileContent(t, logsDir, "elastic-agent-20260101.ndjson", bytes.NewBufferString("agent-line\n"))
+
+	out := &syncBuffer{}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := startFollowing(t, ctx, out, logsParams{logsDir: logsDir, eventLogsDir: eventLogsDir, lines: 10})
+
+	require.Eventually(t, func() bool { return strings.Contains(out.String(), "agent-line") },
+		30*time.Second, 10*time.Millisecond)
+	time.Sleep(2 * watchInterval)
+	select {
+	case err := <-done:
+		t.Fatalf("returned while the events directory was empty: %v", err)
+	default:
+	}
+
+	createFileContent(t, eventLogsDir, "elastic-agent-event-log-20260101.ndjson", bytes.NewBufferString("event-line\n"))
+	require.Eventually(t, func() bool { return strings.Contains(out.String(), "event-line") },
+		30*time.Second, 10*time.Millisecond, "the event log file created later was not printed")
+}
+
+// TestRunLogsFollowEarlyReturnOfOnePartDoesNotStopTheOther checks that a part that finds nothing to print does
+// not end the other one: the Agent logs directory is empty at first and the event logs are still followed.
+func TestRunLogsFollowEarlyReturnOfOnePartDoesNotStopTheOther(t *testing.T) {
+	logsDir := t.TempDir()
+	eventLogsDir := filepath.Join(t.TempDir(), "events")
+	require.NoError(t, os.Mkdir(eventLogsDir, 0o750))
+	createFileContent(t, eventLogsDir, "elastic-agent-event-log-20260101.ndjson", bytes.NewBufferString("event-1\n"))
+
+	out := &syncBuffer{}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := startFollowing(t, ctx, out, logsParams{logsDir: logsDir, eventLogsDir: eventLogsDir, lines: 10})
+
+	require.Eventually(t, func() bool { return strings.Contains(out.String(), "event-1") },
+		30*time.Second, 10*time.Millisecond)
+	time.Sleep(2 * watchInterval)
+	select {
+	case err := <-done:
+		t.Fatalf("returned while the event logs were still followed: %v", err)
+	default:
+	}
+
+	f, err := os.OpenFile(filepath.Join(eventLogsDir, "elastic-agent-event-log-20260101.ndjson"), os.O_APPEND|os.O_WRONLY, 0o600)
+	require.NoError(t, err)
+	_, err = f.WriteString("event-2\n")
+	require.NoError(t, err)
+	require.NoError(t, f.Close())
+	createFileContent(t, logsDir, "elastic-agent-20260101.ndjson", bytes.NewBufferString("agent-late\n"))
+
+	require.Eventually(t, func() bool {
+		return strings.Contains(out.String(), "event-2") && strings.Contains(out.String(), "agent-late")
+	}, 30*time.Second, 10*time.Millisecond, "output: %q", out.String())
+}
+
+// TestRunLogsFollowCancellationReportedOnce checks that stopping a follow run returns a single cancellation error.
+func TestRunLogsFollowCancellationReportedOnce(t *testing.T) {
+	logsDir := t.TempDir()
+	eventLogsDir := filepath.Join(t.TempDir(), "events")
+	require.NoError(t, os.Mkdir(eventLogsDir, 0o750))
+	createFileContent(t, logsDir, "elastic-agent-20260101.ndjson", bytes.NewBufferString("agent-line\n"))
+	createFileContent(t, eventLogsDir, "elastic-agent-event-log-20260101.ndjson", bytes.NewBufferString("event-line\n"))
+
+	out := &syncBuffer{}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := startFollowing(t, ctx, out, logsParams{logsDir: logsDir, eventLogsDir: eventLogsDir, lines: 10})
+
+	require.Eventually(t, func() bool {
+		return strings.Contains(out.String(), "agent-line") && strings.Contains(out.String(), "event-line")
+	}, 30*time.Second, 10*time.Millisecond)
+	cancel()
+
+	select {
+	case err := <-done:
+		require.ErrorIs(t, err, context.Canceled)
+		assert.Equal(t, 1, strings.Count(err.Error(), "context canceled"), "error: %v", err)
+		assert.NotContains(t, err.Error(), "failed to get")
+	case <-time.After(30 * time.Second):
+		t.Fatal("runLogs did not return after the cancellation")
+	}
+}
+
+func TestLineWriter(t *testing.T) {
+	var sink bytes.Buffer
+	var writes []string
+	out := writerFunc(func(b []byte) (int, error) {
+		writes = append(writes, string(b))
+		return sink.Write(b)
+	})
+
+	lw := &lineWriter{out: out}
+	for _, part := range []string{"one", "\ntw", "o\nthr", "ee"} {
+		n, err := lw.Write([]byte(part))
+		require.NoError(t, err)
+		require.Equal(t, len(part), n)
+	}
+	assert.Equal(t, []string{"one\n", "two\n"}, writes, "only complete lines are written, each in one write")
+
+	lw.Flush()
+	assert.Equal(t, "one\ntwo\nthree\n", sink.String())
+}
+
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(b []byte) (int, error) { return f(b) }
