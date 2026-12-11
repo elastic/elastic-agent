@@ -6,6 +6,7 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -66,12 +67,17 @@ func (h *AppAction) Handle(ctx context.Context, a fleetapi.Action, acker acker.A
 	// action = &validated
 
 	state := h.coord.State()
-	comp, unit, ok := findUnitFromInputType(state, action.InputType)
+	inputID := actionInputID(action.Data)
+	comp, unit, ok := findUnitForAction(state, action.InputType, inputID)
 	if !ok {
 		// If the matching action is not found ack the action with the error for action result document
 		action.StartedAt = time.Now().UTC().Format(time.RFC3339Nano)
 		action.CompletedAt = action.StartedAt
 		action.Error = fmt.Sprintf("matching app is not found for action input: %s", action.InputType)
+		if inputID != "" {
+			action.Error = fmt.Sprintf("matching app is not found for action input: %s, input id: %s", action.InputType, inputID)
+		}
+		h.restrictAckData(action)
 		return acker.Ack(ctx, action)
 	}
 
@@ -114,7 +120,38 @@ func (h *AppAction) Handle(ctx context.Context, a fleetapi.Action, acker acker.A
 		appendActionResponse(action, action.InputType, res)
 	}
 
+	h.restrictAckData(action)
 	return acker.Ack(ctx, action)
+}
+
+// restrictAckData drops action data fields the input's spec does not allow in
+// acks, so credentials sent to a component are not stored in Fleet action results.
+func (h *AppAction) restrictAckData(action *fleetapi.ActionApp) {
+	spec, _ := h.coord.InputSpec(action.InputType)
+	if spec.Spec.AckActionData == nil {
+		return
+	}
+	action.Data = filterActionData(action.Data, spec.Spec.AckActionData.Fields)
+}
+
+// filterActionData keeps only the listed top-level fields of data. Data that is
+// not a JSON object is replaced entirely, since its contents can't be vetted.
+func filterActionData(data json.RawMessage, fields []string) json.RawMessage {
+	var all map[string]json.RawMessage
+	if err := json.Unmarshal(data, &all); err != nil {
+		return json.RawMessage("{}")
+	}
+	kept := make(map[string]json.RawMessage, len(fields))
+	for _, f := range fields {
+		if v, ok := all[f]; ok {
+			kept[f] = v
+		}
+	}
+	out, err := json.Marshal(kept)
+	if err != nil {
+		return json.RawMessage("{}")
+	}
+	return out
 }
 
 var (
@@ -169,10 +206,26 @@ func readMapString(m map[string]interface{}, key string, def string) string {
 	return def
 }
 
-func findUnitFromInputType(state coordinator.State, inputType string) (component.Component, component.Unit, bool) {
+// actionInputID returns the policy input an action targets, if its data names one.
+func actionInputID(data json.RawMessage) string {
+	var target struct {
+		InputID string `json:"input_id"`
+	}
+	_ = json.Unmarshal(data, &target)
+	return target.InputID
+}
+
+// findUnitForAction returns the unit of inputType that runs the policy input
+// inputID, or the first unit of inputType when inputID is empty. Input types
+// such as cel run one unit per policy input, so the first match may belong to
+// another integration.
+func findUnitForAction(state coordinator.State, inputType string, inputID string) (component.Component, component.Unit, bool) {
 	for _, comp := range state.Components {
 		for _, unit := range comp.Component.Units {
-			if unit.Type == client.UnitTypeInput && unit.Config != nil && unit.Config.Type == inputType {
+			if unit.Type != client.UnitTypeInput || unit.Config == nil || unit.Config.Type != inputType {
+				continue
+			}
+			if inputID == "" || unit.Config.Id == inputID {
 				return comp.Component, unit, true
 			}
 		}
