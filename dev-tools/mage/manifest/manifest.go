@@ -175,8 +175,11 @@ func DownloadComponents(ctx context.Context, expectedBinaries []packaging.Binary
 						return func() error {
 							err := DownloadPackage(ctx, url, target)
 							if err != nil && optional {
-								// .asc files may not exist yet when GPG signing runs after packaging
-								// (e.g. dra_signing flow). Treat 404 as a warning, not a failure.
+								// .asc files may not exist yet when GPG signing runs after
+								// packaging (dra_signing flow). This is a temporary workaround
+								// until elastic-agent-package is migrated off the snapshot
+								// pipeline and no longer downloads dependency .asc files here.
+								// TODO: remove once elastic-agent-package uses dra-prep plugin.
 								log.Printf("WARNING: optional .asc file not available, skipping: %s (%v)", url, err)
 								_ = os.Remove(target)
 								return nil
