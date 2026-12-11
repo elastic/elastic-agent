@@ -90,7 +90,8 @@ func TestFQDN(t *testing.T) {
 		NonInteractive: true,
 		Force:          true,
 	}
-	require.NoError(t, fleettools.UpdateESOutputPreset(ctx, kibClient, fleettools.DefaultFleetOutputID, fleettools.OutputPresetLatency))
+
+	require.NoError(t, fleettools.AssignOutputLikeDefault(ctx, kibClient, &createPolicyReq, fleettools.ElasticsearchOutputSettings{Preset: fleettools.OutputPresetLatency}))
 
 	// Capture startedAt before the agent starts so the @timestamp filter in
 	// verifyHostNameInIndices includes the startup monitoring log burst.
@@ -158,7 +159,7 @@ func TestFQDN(t *testing.T) {
 			t.Log("Wait until policy has been applied by Agent")
 			require.Eventually(
 				t,
-				tools.IsMinPolicyRevision(ctx, t, kibClient, agent.ID, updatedPolicy.Revision),
+				tools.IsPolicyRevision(ctx, t, kibClient, agent.ID, updatedPolicy.Revision),
 				2*time.Minute,
 				1*time.Second,
 			)
@@ -197,7 +198,7 @@ func TestFQDN(t *testing.T) {
 	t.Log("Wait until policy has been applied by Agent")
 	require.Eventually(
 		t,
-		tools.IsMinPolicyRevision(ctx, t, kibClient, agent.ID, updatedPolicy.Revision),
+		tools.IsPolicyRevision(ctx, t, kibClient, agent.ID, updatedPolicy.Revision),
 		2*time.Minute,
 		1*time.Second,
 	)

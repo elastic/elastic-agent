@@ -1,6 +1,6 @@
 ---
 navigation_title: Default config (Standalone)
-description: Default configuration of the {{agent}} in standalone mode.
+description: Default standalone configuration of Elastic Agent configured as an OTel Collector, for edge collector and gateway deployments.
 applies_to:
   stack:
   serverless:
@@ -17,14 +17,16 @@ products:
 
 The default configuration of the {{agent}} includes pipelines for the collection of logs, host metrics, and data from OpenTelemetry SDKs.
 
-The {{agent}} can run in [Agent](https://opentelemetry.io/docs/collector/deployment/agent/) or [Gateway](https://opentelemetry.io/docs/collector/deployment/gateway/) mode:
+You can deploy {{agent}} as an edge collector or as a gateway:
 
-- Agent mode: The {{agent}} ingests data from infrastructure and SDKs and forwards it to Elastic or to another collector running in Gateway mode.
-- Gateway mode: The {{agent}} ingests data from other collectors running in Agent mode and forwards it to Elastic.
+- Edge collector: {{agent}} ingests data from infrastructure and SDKs and forwards it to Elastic or to a gateway.
+- Gateway: {{agent}} ingests data from edge collectors and forwards it to Elastic.
 
-## Agent mode
+These correspond to the OpenTelemetry [agent](https://opentelemetry.io/docs/collector/deploy/agent/) and [gateway](https://opentelemetry.io/docs/collector/deploy/gateway/) deployment patterns.
 
-The following sample config files for Agent mode are available:
+## Edge collector configuration [agent-mode]
+
+The following sample config files for edge collectors are available:
 
 ::::{tab-set}
 
@@ -56,7 +58,13 @@ The following sections describe the default pipelines by use cases.
 
 ### Direct ingestion into Elasticsearch
 
-For self-managed and {{ech}} stack deployment use cases, ingest OpenTelemetry data from the {{agent}} directly into {{es}} using the [`elasticsearch`] exporter.
+For self-managed and {{ech}} stack deployment use cases, ingest OpenTelemetry data from the {{agent}} directly into {{es}}.
+
+{applies_to}`edot_collector: ga 9.6+` Metrics go to the [{{es}} OTLP/HTTP endpoint](docs-content://manage-data/ingest/otlp-endpoint.md) on the `/_otlp` path through the [OTLP/HTTP](https://github.com/open-telemetry/opentelemetry-collector/tree/main/exporter/otlphttpexporter) exporter. Logs and traces go through the [`elasticsearch`] exporter.
+
+{applies_to}`stack: ga 9.6+` The API key in `ELASTIC_API_KEY` also needs `create_doc` and `auto_configure` privileges on `exemplars-*`, where `/_otlp` stores the [metric exemplars](docs-content://manage-data/ingest/otlp-endpoint.md#metric-exemplars) that arrive with metric data points.
+
+{applies_to}`edot_collector: ga 9.0-9.5` All signals go through the [`elasticsearch`] exporter.
 
 Learn more about the configuration options for the `elasticsearch` exporter in the [corresponding documentation](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/exporter/elasticsearchexporter/README.md#configuration-options).
 
@@ -83,9 +91,11 @@ Data is exported directly to {{es}} using the [`elasticsearch`] exporter in `OTe
 
 The application pipeline in the {{agent}} receives data from OTel SDKs through the [`OTLP`] receiver. While logs and metrics are exported verbatim into {{es}}, traces require two additional components.
 
-{applies_to}`edot_collector: ga 9.2` The [`elasticapm` processor](../components/elasticapmprocessor.md) enriches trace data with additional attributes that improve the user experience in the {{product.observability}} UIs. In addition, the [`elasticapm` connector](../components/elasticapmconnector.md) generates pre-aggregated APM metrics from tracing data.
+{applies_to}`edot_collector: ga 9.2` The [`elasticapm` processor](../components/elasticapmprocessor.md) enriches trace data with additional attributes that improve the user experience in the {{product.observability}} UIs. In addition, the [`elasticapm` connector](../components/elasticapmconnector.md) generates pre-aggregated {{product.apm}} metrics from tracing data.
 
-Application-related OTel data is ingested into {{es}} in OTel-native format using the [`elasticsearch`] exporter.
+{applies_to}`edot_collector: ga 9.6+` Application traces and logs are ingested into {{es}} in OTel-native format using the [`elasticsearch`] exporter. Application metrics, and the pre-aggregated {{product.apm}} metrics that the `elasticapm` connector produces, go to the `/_otlp` endpoint through the OTLP/HTTP exporter.
+
+{applies_to}`edot_collector: ga 9.0-9.5` Application-related OTel data is ingested into {{es}} in OTel-native format using the [`elasticsearch`] exporter.
 
 :::{note}
 Both the `elasticapm` processor and the `elasticapm` connector are required for Elastic APM UIs to work properly. As they aren't included in the OpenTelemetry [Collector Contrib repository](https://github.com/open-telemetry/opentelemetry-collector-contrib), you can:
@@ -101,9 +111,13 @@ If you're running {{agent}} 9.x with Elastic Stack 8.18 or 8.19, use the depreca
 
 The host metrics pipeline uses the [`hostmetrics`] receiver to collect `disk`, `filesystem`, `cpu`, `memory`, `process` and `network` metrics for the corresponding host.
 
-For backwards compatibility, host metrics are translated into ECS-compatible system metrics using the [`elasticinframetrics`] processor. Finally, metrics are ingested in `ecs` format through the [`elasticsearch`] exporter.
+The [`resourcedetection`] processor enriches the metrics with meta information about the corresponding host and operating system.
 
-The [`resourcedetection`] processor enriches the metrics with meta information about the corresponding host and operating system. The [`attributes`] and [`resource`] processor are used to set some fields for proper routing of the ECS-based system metrics data into corresponding {{es}} data streams.
+{applies_to}`edot_collector: ga 9.6+` Host metrics are ingested in OTel-native format through the `/_otlp` endpoint using the OTLP/HTTP exporter.
+
+{applies_to}`edot_collector: ga 9.2-9.5` Host metrics are ingested in OTel-native format using the [`elasticsearch`] exporter.
+
+{applies_to}`edot_collector: ga 9.0-9.1` For backwards compatibility, host metrics are translated into ECS-compatible system metrics using the [`elasticinframetrics`] processor and ingested in `ecs` format through the [`elasticsearch`] exporter. The [`attributes`] and [`resource`] processors set some fields for proper routing of the ECS-based system metrics data into corresponding {{es}} data streams.
 
 :::{note}
 :applies_to: edot_collector: ga 9.2
@@ -121,7 +135,7 @@ The `elasticinframetrics` processor is deprecated in {{agent}} 9.2 but is retain
 When ingesting OTel data through the [{{motlp}}](opentelemetry://reference/motlp.md), all the enrichment that is required for an optimal experience in the Elastic solutions happens at the endpoint level and is transparent to users.
 
 :::{note}
-The {{motlp}} isn't available for [self-managed](docs-content://deploy-manage/deploy/self-managed.md), [{{ece}}](docs-content://deploy-manage/deploy/cloud-enterprise.md), or [{{eck}}](docs-content://deploy-manage/deploy/cloud-on-k8s.md) deployments. For those deployment types, forward data to {{agent}} in Gateway mode instead, as described in [Forwarding to a self-managed Gateway](#forwarding-to-a-self-managed-gateway).
+The {{motlp}} isn't available for [self-managed](docs-content://deploy-manage/deploy/self-managed.md), [{{ece}}](docs-content://deploy-manage/deploy/cloud-enterprise.md), or [{{eck}}](docs-content://deploy-manage/deploy/cloud-on-k8s.md) deployments. For those deployment types, forward data to {{agent}} deployed as a gateway instead, as described in [Forwarding to a self-managed gateway](#forwarding-to-a-self-managed-gateway).
 :::
 
 The Collector configuration for all use cases that involve the {{motlp}} is only concerned with local data collection and context enrichment.
@@ -132,19 +146,19 @@ Data from OTel SDKs is piped through the [`OTLP`] receiver directly to the OTLP 
 
 With the {{motlp}}, there is no need to configure any Elastic-specific components, such as the [`elasticinframetrics`] and [`elasticapm`][`elasticapm` processor] processors, the [`elasticapm`][`elasticapm` connector] connector, or the [`elasticsearch`] exporter. Edge setup and configuration can be fully vendor agnostic.
 
-### Forwarding to a self-managed Gateway [forwarding-to-a-self-managed-gateway]
+### Forwarding to a self-managed gateway [forwarding-to-a-self-managed-gateway]
 
 {applies_to}`edot_collector: ga 9.3+`
 
-When the {{motlp}} isn't an option, {{agent}} in Agent mode can forward all signals over OTLP to {{agent}} in Gateway mode instead.
+When the {{motlp}} isn't an option, {{agent}} deployed as an edge collector can forward all signals over OTLP to {{agent}} deployed as a gateway instead.
 
-Like the {{motlp}} path, this approach keeps the edge configuration vendor-agnostic: no Elastic-specific components are required in Agent mode. Data enrichment and the authenticated export to {{es}} happen centrally in Gateway mode. For guidance on when to use Gateway mode, and the components it requires in self-managed environments, refer to [Deployment modes](/reference/edot-collector/modes.md#edot-collector-as-gateway).
+Like the {{motlp}} path, this approach keeps the edge configuration vendor-agnostic: no Elastic-specific components are required on the edge collector. Data enrichment and the authenticated export to {{es}} happen centrally on the gateway. For guidance on when to use a gateway, and the components it requires in self-managed environments, refer to [Deployment patterns](/reference/edot-collector/modes.md#edot-collector-as-gateway).
 
-The receivers and processors are the same as in the {{motlp}} configuration. Only the export destination changes, from the {{motlp}} to the OTLP endpoint of your own Gateway:
+The receivers and processors are the same as in the {{motlp}} configuration. Only the export destination changes, from the {{motlp}} to the OTLP endpoint of your own gateway:
 
 ```yaml
 exporters:
-  # Forwards all signals to a self-managed Gateway over OTLP/gRPC.
+  # Forwards all signals to a self-managed gateway over OTLP/gRPC.
   otlp_grpc/gateway:
     endpoint: "gateway-host:4317"
     tls:
@@ -192,17 +206,17 @@ Data from OTel SDKs stays in separate `fromsdk` pipelines without processors, so
 The component names in this example apply to recent {{agent}} versions. Earlier versions might not include a component, or might use a different name for it. To check which {{agent}} version added each embedded component, refer to [Components included in {{agent}}](/reference/edot-collector/components.md).
 :::
 
-The Agent mode configuration needs no [`elasticsearch`] exporter and none of the `elasticapm` or [`elasticinframetrics`] components, because enrichment and the authenticated export to Elastic happen in Gateway mode. To configure the receiving side, refer to [Gateway mode](#gateway-mode).
+The edge collector configuration needs no [`elasticsearch`] exporter and none of the `elasticapm` or [`elasticinframetrics`] components, because enrichment and the authenticated export to Elastic happen on the gateway. To configure the receiving side, refer to [Gateway configuration](#gateway-mode).
 
 :::{note}
-With a self-managed Gateway, you own authentication, scaling, and availability. Authentication to {{es}} is configured in Gateway mode, not in Agent mode, so the `otlp_grpc/gateway` exporter needs no Elastic API key. To secure the connection between the two, use TLS or mutual TLS as described in [Secure connection](#secure-connection), or the `apikeyauth` extension.
+With a self-managed gateway, you own authentication, scaling, and availability. Authentication to {{es}} is configured on the gateway, not on the edge collector, so the `otlp_grpc/gateway` exporter needs no Elastic API key. To secure the connection between the two, use TLS or mutual TLS as described in [Secure connection](#secure-connection), or the `apikeyauth` extension.
 :::
 
-To send data from an upstream OpenTelemetry Collector to {{agent}} in Gateway mode, refer to [Send data from an upstream OpenTelemetry Collector](docs-content://solutions/observability/get-started/opentelemetry/use-cases/upstream-collector/index.md).
+To send data from an upstream OpenTelemetry Collector to {{agent}} deployed as a gateway, refer to [Send data from an upstream OpenTelemetry Collector](docs-content://solutions/observability/get-started/opentelemetry/use-cases/upstream-collector/index.md).
 
 ### Batching configuration for contrib OpenTelemetry Collector
 
-When using contrib or upstream OpenTelemetry collectors, the following batching configuration is recommended when sending data to the {{motlp}} or to {{agent}} in Gateway mode:
+When using contrib or upstream OpenTelemetry collectors, the following batching configuration is recommended when sending data to the {{motlp}} or to {{agent}} deployed as a gateway:
 
 ```yaml
 otlp_grpc/ingest:
@@ -226,13 +240,13 @@ The previous configuration leverages an in-memory queue and optimized batching d
 The previous configuration is already included in the {{edot}} Collector.
 :::
 
-## Gateway mode
+## Gateway configuration [gateway-mode]
 
-In Gateway mode, the Collector ingests data from other Collectors running in Agent mode and forwards it to Elastic.
+As a gateway, {{agent}} receives data from edge collectors and forwards it to Elastic.
 
 ### Example configuration
 
-The following example configuration files are available for the Gateway mode:
+The following example configuration files are available for a gateway:
 
 :::::{tab-set}
 
@@ -240,12 +254,13 @@ The following example configuration files are available for the Gateway mode:
 % start:edot-gateway-9x-table
 | Version | Configuration  |
 |---------|----------------|
-| 9.5     | [Gateway mode](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.5.7/internal/edot/samples/linux/gateway.yml) |
-| 9.4     | [Gateway mode](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.4.9/internal/edot/samples/linux/gateway.yml) |
-| 9.3     | [Gateway mode](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.3.8/internal/edot/samples/linux/gateway.yml) |
-| 9.2     | [Gateway mode](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.2.8/internal/pkg/otel/samples/linux/gateway.yml) |
-| 9.1     | [Gateway mode](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.1.10/internal/pkg/otel/samples/linux/gateway.yml) |
-| 9.0     | [Gateway mode](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.0.8/internal/pkg/otel/samples/linux/gateway.yml) |
+| 9.6     | [Gateway configuration](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.6.0/internal/edot/samples/linux/gateway.yml) |
+| 9.5     | [Gateway configuration](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.5.7/internal/edot/samples/linux/gateway.yml) |
+| 9.4     | [Gateway configuration](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.4.10/internal/edot/samples/linux/gateway.yml) |
+| 9.3     | [Gateway configuration](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.3.8/internal/edot/samples/linux/gateway.yml) |
+| 9.2     | [Gateway configuration](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.2.8/internal/pkg/otel/samples/linux/gateway.yml) |
+| 9.1     | [Gateway configuration](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.1.10/internal/pkg/otel/samples/linux/gateway.yml) |
+| 9.0     | [Gateway configuration](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.0.8/internal/pkg/otel/samples/linux/gateway.yml) |
 % end:edot-gateway-9x-table
 ::::
 
@@ -253,20 +268,20 @@ The following example configuration files are available for the Gateway mode:
 % start:edot-gateway-8x-table
 | Version | Configuration  |
 |---------|----------------|
-| 8.19    | [Gateway mode](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v8.19.26/internal/pkg/otel/samples/linux/gateway.yml) |
-| 8.18    | [Gateway mode](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v8.18.8/internal/pkg/otel/samples/linux/gateway.yml) |
-| 8.17    | [Gateway mode](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v8.17.10/internal/pkg/otel/samples/linux/gateway.yml) |
+| 8.19    | [Gateway configuration](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v8.19.26/internal/pkg/otel/samples/linux/gateway.yml) |
+| 8.18    | [Gateway configuration](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v8.18.8/internal/pkg/otel/samples/linux/gateway.yml) |
+| 8.17    | [Gateway configuration](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v8.17.10/internal/pkg/otel/samples/linux/gateway.yml) |
 % end:edot-gateway-8x-table
 ::::
 :::::
 
-Use the previous example configurations as a reference when configuring or customizing {{agent}} in Gateway mode.
+Use the previous example configurations as a reference when configuring or customizing {{agent}} as a gateway.
 
 ### Data collection
 
-The {{agent}} in Gateway mode collects data from other Collectors using the OTLP protocol. 
+The gateway receives data from edge collectors and other OpenTelemetry Collectors over OTLP.
 
-By default, the sample Gateway configuration listens on port `4317` for gRPC and port `4318` for HTTP.
+By default, the sample gateway configuration listens on port `4317` for gRPC and port `4318` for HTTP.
 
 ```yaml
 receivers:
@@ -280,7 +295,7 @@ receivers:
 
 ### Data processing and transformation
 
-The Gateway configuration includes several processors to transform and optimize the collected data:
+The gateway configuration includes several processors to transform and optimize the collected data:
 
 ```yaml
 processors:
@@ -308,15 +323,24 @@ processors:
 :::{note}
 :applies_to: edot_collector: ga 9.2
 
-The `elasticapm` processor replaces the deprecated `elastictrace` processor. If you're running {{agent}} 9.x with Elastic Stack 8.18 or 8.19, use the `elastictrace` processor and the `elasticinframetrics` processor as specified in the Gateway configuration for your Stack version.
+The `elasticapm` processor replaces the deprecated `elastictrace` processor. If you're running {{agent}} 9.x with Elastic Stack 8.18 or 8.19, use the `elastictrace` processor and the `elasticinframetrics` processor as specified in the gateway configuration for your Stack version.
 :::
 
 ### Data export
 
-The Gateway exports data to Elasticsearch in two formats:
+The gateway exports the data it receives to {{es}}.
 
-- OTel-native format using the `elasticsearch/otel` exporter.
-- Elastic Common Schema (ECS) format using the `elasticsearch/ecs` exporter.
+#### Export by signal
+```{applies_to}
+edot_collector: ga 9.6+
+```
+
+The gateway uses a different exporter for metrics than for traces and logs:
+
+| Signal | Exporter | {{es}} API |
+|---|---|---|
+| Traces and logs | [`elasticsearch`] | [Bulk API](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-bulk) |
+| Metrics, including the pre-aggregated APM metrics that the [`elasticapm` connector] produces | [OTLP/HTTP](https://github.com/open-telemetry/opentelemetry-collector/tree/main/exporter/otlphttpexporter) | [OTLP/HTTP endpoint](docs-content://manage-data/ingest/otlp-endpoint.md) (`/_otlp`) |
 
 ```yaml
 exporters:
@@ -324,16 +348,48 @@ exporters:
     endpoints:
       - ${ELASTIC_ENDPOINT}
     api_key: ${ELASTIC_API_KEY}
+  # Elasticsearch exposes OTLP over HTTP only (no gRPC), on the /_otlp path.
+  # The exporter appends the signal path (/v1/metrics) to the endpoint.
+  otlp_http/ingest_metrics:
+    endpoint: ${ELASTIC_ENDPOINT}/_otlp
+    headers:
+      Authorization: ApiKey ${ELASTIC_API_KEY}
+    sending_queue:
+      enabled: true
+      sizer: bytes
+      queue_size: 50000000 # 50MB uncompressed
+      block_on_overflow: true
+    timeout: 15s
 ```
+
+The `/_otlp` endpoint is a native {{es}} ingest API: it stores records as it receives them and doesn't run the [`elasticapm` processor] or the [`elasticapm` connector]. Neither does the bulk API. The gateway runs both components in its own pipelines before the export, so traces are enriched and pre-aggregated APM metrics are produced regardless of which exporter carries the data.
+
+{applies_to}`stack: ga 9.6+` The API key in `ELASTIC_API_KEY` also needs `create_doc` and `auto_configure` privileges on `exemplars-*`, where `/_otlp` stores the [metric exemplars](docs-content://manage-data/ingest/otlp-endpoint.md#metric-exemplars) that arrive with metric data points.
+
+#### OTel-native export
+```{applies_to}
+edot_collector: ga 9.2-9.5
+```
+
+The gateway exports all signals in OTel-native format through the `elasticsearch/otel` exporter.
+
+#### OTel-native and ECS export
+```{applies_to}
+edot_collector: ga 9.0-9.1
+```
+
+The gateway exports data in two formats: OTel-native format through the `elasticsearch/otel` exporter, and {{product.ecs}} format for infrastructure metrics through the `elasticsearch/ecs` exporter.
 
 ### Pipeline configuration
 
 The service section defines separate pipelines for different telemetry types:
 
-- Metrics pipelines for infrastructure and OTel metrics
+- Metrics pipeline
 - Logs pipeline
 - Traces pipeline
-- Aggregated OTel metrics pipeline
+- Aggregated OTel metrics pipeline, which receives metrics from the [`elasticapm` connector]
+
+{applies_to}`edot_collector: ga 9.0-9.1` Metrics are split into separate pipelines for OTel metrics and for ECS-formatted infrastructure metrics.
 
 Each pipeline connects specific receivers, processors, and exporters to handle different data types appropriately.
 
@@ -481,7 +537,7 @@ Enable TLS in the OTLP receiver:
 
 ```yaml
 receivers:
-      # Receives data from other Collectors in Agent mode
+      # Receives data from EDOT SDKs
       otlp:
         protocols:
           grpc:
@@ -561,7 +617,7 @@ If you're upgrading {{agent}} to 9.x but keeping your {{stack}} on 8.18 or 8.19:
 - Continue using deprecated components (such as `elasticinframetrics` and `elastictrace` processors) that are included in the configuration for your Stack version.
 - These deprecated components are retained in {{agent}} 9.x specifically to maintain backwards compatibility during the official deprecation window.
 
-For Gateway mode configurations by Stack version, refer to the [Gateway mode section](#gateway-mode).
+For gateway configurations by Stack version, refer to [Gateway configuration](#gateway-mode).
 ::::
 
 [`attributes`]: https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/processor/attributesprocessor
@@ -575,18 +631,17 @@ For Gateway mode configurations by Stack version, refer to the [Gateway mode sec
 [`resourcedetection`]: https://github.com/open-telemetry/opentelemetry-collector-contrib/tree/main/processor/resourcedetectionprocessor
 [`OTLP`]: https://github.com/open-telemetry/opentelemetry-collector/tree/main/receiver/otlpreceiver
 % start:edot-samples-links
-[Logs - ES]: https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.5.7/internal/edot/samples/linux/platformlogs.yml
-[Logs - OTLP]: https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.5.7/internal/edot/samples/linux/managed_otlp/platformlogs.yml
-[Logs &#124; Metrics - ES]: https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.5.7/internal/edot/samples/linux/platformlogs_hostmetrics.yml
-[Logs &#124; Metrics - OTLP]: https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.5.7/internal/edot/samples/linux/managed_otlp/platformlogs_hostmetrics.yml
-[Logs &#124; Metrics &#124; App - ES]: https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.5.7/internal/edot/samples/linux/logs_metrics_traces.yml
-[Logs &#124; Metrics &#124; App - OTLP]: https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.5.7/internal/edot/samples/linux/managed_otlp/logs_metrics_traces.yml
-[Logs - ES (Windows)]: https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.5.7/internal/edot/samples/windows/platformlogs.yml
-[Logs - OTLP (Windows)]: https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.5.7/internal/edot/samples/windows/managed_otlp/platformlogs.yml
-[Logs &#124; Metrics - ES (Windows)]: https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.5.7/internal/edot/samples/windows/platformlogs_hostmetrics.yml
-[Logs &#124; Metrics - OTLP (Windows)]: https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.5.7/internal/edot/samples/windows/managed_otlp/platformlogs_hostmetrics.yml
-[Logs &#124; Metrics &#124; App - ES (Windows)]: https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.5.7/internal/edot/samples/windows/logs_metrics_traces.yml
-[Logs &#124; Metrics &#124; App - OTLP (Windows)]: https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.5.7/internal/edot/samples/windows/managed_otlp/logs_metrics_traces.yml
+[Logs - ES]: https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.6.0/internal/edot/samples/linux/platformlogs.yml
+[Logs - OTLP]: https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.6.0/internal/edot/samples/linux/managed_otlp/platformlogs.yml
+[Logs &#124; Metrics - ES]: https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.6.0/internal/edot/samples/linux/platformlogs_hostmetrics.yml
+[Logs &#124; Metrics - OTLP]: https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.6.0/internal/edot/samples/linux/managed_otlp/platformlogs_hostmetrics.yml
+[Logs &#124; Metrics &#124; App - ES]: https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.6.0/internal/edot/samples/linux/logs_metrics_traces.yml
+[Logs &#124; Metrics &#124; App - OTLP]: https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.6.0/internal/edot/samples/linux/managed_otlp/logs_metrics_traces.yml
+[Logs - ES (Windows)]: https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.6.0/internal/edot/samples/windows/platformlogs.yml
+[Logs - OTLP (Windows)]: https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.6.0/internal/edot/samples/windows/managed_otlp/platformlogs.yml
+[Logs &#124; Metrics - ES (Windows)]: https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.6.0/internal/edot/samples/windows/platformlogs_hostmetrics.yml
+[Logs &#124; Metrics - OTLP (Windows)]: https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.6.0/internal/edot/samples/windows/managed_otlp/platformlogs_hostmetrics.yml
+[Logs &#124; Metrics &#124; App - ES (Windows)]: https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.6.0/internal/edot/samples/windows/logs_metrics_traces.yml
+[Logs &#124; Metrics &#124; App - OTLP (Windows)]: https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.6.0/internal/edot/samples/windows/managed_otlp/logs_metrics_traces.yml
 
 % end:edot-samples-links
-[Gateway mode]: https://raw.githubusercontent.com/elastic/elastic-agent/refs/heads/main/internal/edot/samples/linux/gateway.yml
