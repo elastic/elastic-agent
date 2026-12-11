@@ -50,9 +50,8 @@ func TestEndpointAgentServiceMonitoring(t *testing.T) {
 	require.NoError(t, err, "could not create agent fixture")
 
 	runner := &EndpointMetricsMonRunner{
-		info:       info,
-		fixture:    fixture,
-		endpointID: "endpoint-default",
+		info:    info,
+		fixture: fixture,
 	}
 
 	suite.Run(t, runner)
@@ -83,6 +82,8 @@ func (runner *EndpointMetricsMonRunner) SetupSuite() {
 	}
 
 	require.NoError(runner.T(), fleettools.AssignOutputLikeDefault(ctx, runner.info.KibanaClient, &createPolicyReq, fleettools.ElasticsearchOutputSettings{Preset: fleettools.OutputPresetLatency}))
+	// The endpoint component is named after the policy output.
+	runner.endpointID = "endpoint-" + createPolicyReq.DataOutputID
 
 	policy, _, err := tools.InstallAgentWithPolicy(ctx, runner.T(),
 		installOpts, runner.fixture, runner.info.KibanaClient, createPolicyReq)
