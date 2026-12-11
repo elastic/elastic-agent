@@ -123,6 +123,19 @@ func TestElasticsearchFromConnStr(t *testing.T) {
 		es:       Elasticsearch{},
 		err:      errors.New("invalid connection string: all hosts must use the same scheme and path"),
 	}, {
+		name:     "encoded comma in path",
+		conn:     "https://es1:9200/tenant%2Cblue",
+		token:    "my-token",
+		path:     "",
+		insecure: false,
+		es: Elasticsearch{
+			Protocol:     "https",
+			Hosts:        []string{"es1:9200"},
+			Path:         "/tenant,blue",
+			ServiceToken: "my-token",
+		},
+		err: nil,
+	}, {
 		name:     "trailing comma",
 		conn:     "https://es1:9200,",
 		token:    "my-token",

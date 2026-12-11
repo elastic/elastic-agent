@@ -570,9 +570,11 @@ func buildFleetServerConnStr(cfg fleetServerConfig) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		// Keep the path escaped, so an encoded comma in it is not taken as
+		// a separator by ElasticsearchFromConnStr.
 		path := ""
-		if u.Path != "" {
-			path += "/" + strings.TrimLeft(u.Path, "/")
+		if p := u.EscapedPath(); p != "" {
+			path += "/" + strings.TrimLeft(p, "/")
 		}
 		conns = append(conns, fmt.Sprintf("%s://%s%s", u.Scheme, u.Host, path))
 	}
