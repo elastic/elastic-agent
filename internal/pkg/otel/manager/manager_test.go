@@ -3080,6 +3080,57 @@ func TestMonitoringEventTemplateHostname(t *testing.T) {
 	assert.Error(t, err, "host isn't set without a hostname")
 }
 
+func TestMonitoringReceiverOutputTypes(t *testing.T) {
+	receiverName := "internal-telemetry-monitoring"
+	metricsPipelineName := "metrics/" + translate.OtelNamePrefix + receiverName
+	logsPipelineName := "logs/" + translate.OtelNamePrefix + receiverName
+	fileExporterName := "file/" + translate.OtelNamePrefix + receiverName
+	connectorName := elasticMonitoringConnectorName + "/" + translate.OtelNamePrefix + receiverName
+
+	for _, outputType := range []string{"elasticsearch", "logstash", "kafka"} {
+		t.Run(outputType, func(t *testing.T) {
+			exporterName := outputType + "/" + translate.OtelNamePrefix + "monitoring"
+			cfg := confmap.NewFromStringMap(map[string]any{
+				"exporters": map[string]any{exporterName: nil},
+			})
+			err := injectMonitoringReceiver(cfg, &config.MonitoringConfig{}, &info.AgentInfo{}, "", []component.Component{}, logp.NewNopLogger())
+			require.NoError(t, err)
+			result := mapstr.M(cfg.ToStringMap()).Flatten()
+
+			assert.ElementsMatch(t,
+				[]string{fileExporterName, connectorName},
+				result["service.pipelines."+metricsPipelineName+".exporters"],
+				"metrics pipeline should feed the connector for a %s monitoring output", outputType,
+			)
+			assert.ElementsMatch(t,
+				[]string{connectorName},
+				result["service.pipelines."+logsPipelineName+".receivers"],
+			)
+			assert.ElementsMatch(t,
+				[]string{exporterName},
+				result["service.pipelines."+logsPipelineName+".exporters"],
+				"logs pipeline should export to the %s monitoring exporter", outputType,
+			)
+		})
+	}
+
+	t.Run("exporter for another output is not used", func(t *testing.T) {
+		cfg := confmap.NewFromStringMap(map[string]any{
+			"exporters": map[string]any{
+				"logstash/" + translate.OtelNamePrefix + "default": nil,
+				"kafka/" + translate.OtelNamePrefix + "other":      nil,
+			},
+		})
+		err := injectMonitoringReceiver(cfg, &config.MonitoringConfig{}, &info.AgentInfo{}, "", []component.Component{}, logp.NewNopLogger())
+		require.NoError(t, err)
+		result := mapstr.M(cfg.ToStringMap()).Flatten()
+
+		assert.ElementsMatch(t, []string{fileExporterName}, result["service.pipelines."+metricsPipelineName+".exporters"])
+		assert.Nil(t, result["service.pipelines."+logsPipelineName])
+		assert.Nil(t, result["connectors."+connectorName])
+	})
+}
+
 func TestMonitoringReceiverFileExporter(t *testing.T) {
 	receiverName := "internal-telemetry-monitoring"
 	// The file exporter is on the metrics pipeline, which always exists.
