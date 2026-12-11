@@ -760,7 +760,7 @@ func TestServiceCheckinFailureTimeout(t *testing.T) {
 	// falls back to the generic count when nothing is configured
 	noTimeouts := makeServiceForCheckStatus(t, 0, 0, 0)
 	require.Equal(t, time.Duration(0), noTimeouts.checkinFailureTimeout())
-	require.Equal(t, maxCheckinMisses, noTimeouts.maxCheckinMisses(30*time.Second))
+	require.Equal(t, MaxCheckinMisses, noTimeouts.maxCheckinMisses(30*time.Second))
 }
 
 func TestServiceCheckStatus(t *testing.T) {

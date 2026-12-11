@@ -261,14 +261,14 @@ func (c *commandRuntime) Run(ctx context.Context, comm Communicator) error {
 					}
 					if c.missedCheckins == 0 {
 						c.compState(client.UnitStateHealthy)
-					} else if c.missedCheckins > 0 && c.missedCheckins < maxCheckinMisses {
+					} else if c.missedCheckins > 0 && c.missedCheckins < MaxCheckinMisses {
 						c.compState(client.UnitStateDegraded)
-					} else if c.missedCheckins >= maxCheckinMisses {
+					} else if c.missedCheckins >= MaxCheckinMisses {
 						// something is wrong; the command should be checking in
 						//
 						// at this point it is assumed the sub-process has locked up and will not respond to a nice
 						// termination signal, so we jump directly to killing the process
-						msg := fmt.Sprintf("Failed: pid '%d' missed %d check-ins and will be killed", c.proc.PID, maxCheckinMisses)
+						msg := fmt.Sprintf("Failed: pid '%d' missed %d check-ins and will be killed", c.proc.PID, MaxCheckinMisses)
 						c.forceCompState(client.UnitStateFailed, msg)
 						_ = c.proc.Kill() // watcher will handle it from here
 					}
