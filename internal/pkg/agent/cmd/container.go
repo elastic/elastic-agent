@@ -1330,8 +1330,11 @@ func shouldFleetEnroll(setupCfg setupConfig) (bool, error) {
 	// Check for a match against the full URL (post-policy-update form) or
 	// the host-only form (post-enrollment, pre-policy-update form).
 	// Track which form matched so we can decide whether to do the protocol check below.
-	matchedFullURL := slices.Contains(storedFleetHosts, expectedFleetURL)
-	matchedHostOnly := slices.Contains(storedFleetHosts, setupFleetHost)
+	matchedFullURL := slices.ContainsFunc(storedFleetHosts, func(host string) bool {
+		return strings.TrimRight(host, "/") == strings.TrimRight(expectedFleetURL, "/")
+	})
+	matchedHostOnly := slices.Contains(storedFleetHosts, setupFleetHost) &&
+		strings.TrimRight(setupFleetURL.Path, "/") == strings.TrimRight(storedConfig.Fleet.Client.Path, "/")
 	if !matchedFullURL && !matchedHostOnly {
 		// The Fleet URL in the setup does not exist in the stored configuration, so enrollment is required.
 		return true, nil
