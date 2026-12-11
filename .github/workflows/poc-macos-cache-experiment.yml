@@ -1,0 +1,124 @@
+name: poc-macos-cache-experiment
+
+# Measurement-only workflow, not meant to be merged. Checks whether a warm Go
+# build cache helps the race-instrumented test build that macos-unit-tests runs,
+# depending on how the cache was warmed. It uses a fresh local GOCACHE per job
+# and never touches the GitHub Actions cache, so it does not use repository
+# cache quota. Tracked in https://github.com/elastic/observability-robots/issues/5553
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/poc-macos-cache-experiment.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  experiment:
+    # Finished, results are in https://github.com/elastic/observability-robots/issues/5553.
+    # The paths filter matches the whole PR diff, so without this it would rerun on every push.
+    if: false
+    strategy:
+      fail-fast: false
+      matrix:
+        # cold:       no warm-up (control)
+        # build-only: warm with go build, as the first version of go-cache-merge did
+        # race-same:  warm with the race test build of the same commit (upper bound)
+        # race-9.6:   warm with the race test build of the 9.6 branch (cross-branch)
+        variant: [cold, build-only, race-same, race-9.6]
+    name: experiment (${{ matrix.variant }})
+    runs-on: macos-arm-15
+    timeout-minutes: 60
+    env:
+      VARIANT: ${{ matrix.variant }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: .go-version
+          cache: false
+
+      - name: Fresh Go cache and module download
+        run: |
+          echo "GOCACHE=${RUNNER_TEMP}/gocache" >> "$GITHUB_ENV"
+          echo "HEAD_SHA=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+          {
+            echo "### ${VARIANT}"
+            echo "arch: $(uname -m)  ncpu: $(sysctl -n hw.ncpu)"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          go mod download
+
+      - name: Warm up
+        run: |
+          start=$(date +%s)
+          case "$VARIANT" in
+            cold) ;;
+            build-only)
+              go build ./... || true
+              go -C internal/edot build ./... || true
+              ;;
+            race-same)
+              go test -race -run '^$' ./... || true
+              ;;
+            race-9.6)
+              git fetch --depth=1 origin 9.6
+              git checkout -qf FETCH_HEAD
+              git submodule update --init --recursive
+              go test -race -run '^$' ./... || true
+              git checkout -qf "$HEAD_SHA"
+              git submodule update --init --recursive
+              ;;
+          esac
+          echo "WARM_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+          echo "CACHE_MB_BEFORE=$(du -sm "$GOCACHE" 2>/dev/null | cut -f1)" >> "$GITHUB_ENV"
+
+      - name: Timed race test build on HEAD
+        run: |
+          start=$(date +%s)
+          rc=0
+          go test -race -run '^$' -debug-actiongraph="$PWD/actiongraph.json" ./... || rc=$?
+          echo "BUILD_SECONDS=$(( $(date +%s) - start ))" >> "$GITHUB_ENV"
+          echo "BUILD_RC=$rc" >> "$GITHUB_ENV"
+          exit $rc
+
+      - name: Summarize
+        if: always()
+        run: |
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json, os, re
+          from datetime import datetime
+
+          def ts(s: str) -> datetime:
+              s = re.sub(r"(\.\d{6})\d+", r"\1", s)
+              return datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+          print(f"#### {os.environ['VARIANT']}")
+          print("| metric | value |\n|---|---|")
+          print(f"| warm-up seconds | {os.environ.get('WARM_SECONDS', 'n/a')} |")
+          print(f"| cache size after warm-up (MB) | {os.environ.get('CACHE_MB_BEFORE', 'n/a')} |")
+          print(f"| timed race test build seconds | {os.environ.get('BUILD_SECONDS', 'n/a')} |")
+          print(f"| exit code | {os.environ.get('BUILD_RC', '-')} |")
+          try:
+              acts = json.load(open("actiongraph.json"))
+          except (FileNotFoundError, ValueError):
+              acts = []
+          durs = [
+              (ts(a["TimeDone"]) - ts(a["TimeStart"])).total_seconds()
+              for a in acts
+              if a.get("TimeStart") and a.get("TimeDone")
+          ]
+          if durs:
+              slow = [d for d in durs if d > 0.5]
+              print(f"| actions | {len(durs)} |")
+              print(f"| actions taking over 0.5s (rebuilt, not cached) | {len(slow)} |")
+              print(f"| summed action seconds | {sum(durs):.0f} |")
+          PY
