@@ -57,6 +57,36 @@ func TestShouldSkipReplace(t *testing.T) {
 			replacement: []byte("fleet:\n  enabled: true\n"),
 			expected:    true,
 		},
+		{
+			name:        "replacement list is contained in a longer original list",
+			original:    []byte("hosts:\n  - a\n  - b\n  - c\n"),
+			replacement: []byte("hosts:\n  - a\n  - c\n"),
+			expected:    true,
+		},
+		{
+			name:        "replacement list has an element missing from the original",
+			original:    []byte("hosts:\n  - a\n  - b\n"),
+			replacement: []byte("hosts:\n  - a\n  - z\n"),
+			expected:    false,
+		},
+		{
+			name:        "replacement list is in a different order",
+			original:    []byte("hosts:\n  - a\n  - b\n"),
+			replacement: []byte("hosts:\n  - b\n  - a\n"),
+			expected:    false,
+		},
+		{
+			name:        "replacement key is missing from the original",
+			original:    []byte("fleet:\n  enabled: true\n"),
+			replacement: []byte("fleet:\n  enabled: true\n  url: http://x\n"),
+			expected:    false,
+		},
+		{
+			name:        "replacement map where the original has a scalar",
+			original:    []byte("fleet: true\n"),
+			replacement: []byte("fleet:\n  enabled: true\n"),
+			expected:    false,
+		},
 	}
 
 	for _, tt := range tests {

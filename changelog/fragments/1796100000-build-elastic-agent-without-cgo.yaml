@@ -1,6 +1,0 @@
-kind: enhancement
-summary: Build the elastic-agent binary without cgo on macOS.
-description: |
-  The macOS Keychain vault now uses purego instead of cgo, and the beats system metrics
-  no longer require cgo on macOS, so elastic-agent is built with CGO_ENABLED=0 on all platforms.
-component: elastic-agent

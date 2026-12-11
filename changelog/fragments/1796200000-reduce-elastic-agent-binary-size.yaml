@@ -1,0 +1,5 @@
+kind: enhancement
+summary: Reduce the size of the Elastic Agent binary by about a third.
+description: |
+  The Elastic Agent binary is about 33% smaller on Linux, Windows and macOS.
+component: elastic-agent

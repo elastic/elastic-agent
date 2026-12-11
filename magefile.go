@@ -342,6 +342,7 @@ func GolangCrossBuild(ctx context.Context) error {
 	// C objects that bypass the Go linker's dead code elimination entirely and
 	// produces a dynamically linked binary instead of a static one.
 	params.CGO = false
+	params.ExtraFlags = append(params.ExtraFlags, "-tags="+grpcNoTraceTag)
 
 	if err := devtools.GolangCrossBuild(ctx, cfg, params); err != nil {
 		return err
@@ -359,6 +360,7 @@ func (Build) Binary(ctx context.Context) error {
 	buildArgs.OutputDir = buildDir
 	// The elastic-agent binary does not use cgo.
 	buildArgs.CGO = false
+	buildArgs.ExtraFlags = append(buildArgs.ExtraFlags, "-tags="+grpcNoTraceTag)
 	injectBuildVars(cfg, buildArgs.Vars)
 
 	return devtools.Build(ctx, cfg, buildArgs)
@@ -510,9 +512,48 @@ func buildTestBinaries(testBinaryPkgs []string) error {
 	return nil
 }
 
+// grpcNoTraceTag removes grpc's dependency on golang.org/x/net/trace, which executes html/template and so
+// makes reflect.Value.MethodByName reachable. That disables the linker's method dead code elimination for
+// the whole binary and costs many megabytes. Used for the elastic-agent and elastic-otel-collector builds.
+// See Check.DeadCode.
+const grpcNoTraceTag = "grpcnotrace"
+
+// DeadCode verifies the elastic-agent binary does not link anything that disables the Go linker's method
+// dead code elimination (a reachable reflect.Value.MethodByName / reflect.Type.Method call with a
+// non-constant argument). When one is reachable the linker keeps every exported method of every reachable
+// type. The check links the binary with -ldflags=-dumpdep and fails if any symbol is marked <ReflectMethod>.
+func (Check) DeadCode(ctx context.Context) error {
+	for _, tags := range []string{grpcNoTraceTag} {
+		fmt.Printf(">> check:deadcode: linking with -tags=%s\n", tags)
+		var out bytes.Buffer
+		err := devtools.Run(ctx, map[string]string{"CGO_ENABLED": "0"}, io.Discard, &out, "go", "",
+			"build", "-tags="+tags, "-ldflags=-dumpdep", "-o", os.DevNull, ".")
+		if err != nil {
+			return fmt.Errorf("go build failed: %w\n%s", err, out.String())
+		}
+		offenders := map[string]struct{}{}
+		for _, line := range strings.Split(out.String(), "\n") {
+			if i := strings.Index(line, " <ReflectMethod>"); i > 0 {
+				offenders[line[:i]] = struct{}{}
+			}
+		}
+		if len(offenders) > 0 {
+			names := make([]string, 0, len(offenders))
+			for n := range offenders {
+				names = append(names, n)
+			}
+			sort.Strings(names)
+			return fmt.Errorf("-tags=%s: the linker's method dead code elimination is disabled because these reachable "+
+				"functions call reflect Method/MethodByName; find what imports them (go build -ldflags=-dumpdep) "+
+				"and remove or avoid the dependency:\n  %s", tags, strings.Join(names, "\n  "))
+		}
+	}
+	return nil
+}
+
 // All run all the code and docs checks.
 func (Check) All() {
-	mg.SerialDeps(Check.License, Integration.Check, Check.DocsFiles)
+	mg.SerialDeps(Check.License, Integration.Check, Check.DocsFiles, Check.DeadCode)
 }
 
 // Lint downloads golangci-lint and runs the linter on current changes only.
@@ -3886,7 +3927,7 @@ func (Otel) GolangCrossBuild(ctx context.Context) error {
 	params.OutputDir = "build/golang-crossbuild"
 	params.WorkDir = "internal/edot"
 	params.Package = "."
-	params.ExtraFlags = append(params.ExtraFlags, "-tags=agentbeat")
+	params.ExtraFlags = append(params.ExtraFlags, "-tags=agentbeat", "-tags="+grpcNoTraceTag)
 	injectBuildVars(cfg, params.Vars)
 
 	// Workaround for https://github.com/golang/go/issues/75077: the Go PE linker assigns
