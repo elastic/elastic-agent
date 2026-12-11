@@ -5,7 +5,7 @@ go 1.27.4
 replace github.com/elastic/elastic-agent => ../../
 
 require (
-	github.com/elastic/beats/v7 v7.0.0-alpha2.0.20261202113520-8fe38793d79a
+	github.com/elastic/beats/v7 v7.0.0-alpha2.0.20261211191249-9a32da7724a0
 	github.com/elastic/elastic-agent v0.0.0-00010101000000-000000000000
 	github.com/elastic/opentelemetry-collector-components/connector/elasticapmconnector v0.83.0
 	github.com/elastic/opentelemetry-collector-components/extension/apikeyauthextension v0.83.0
@@ -273,7 +273,7 @@ require (
 	github.com/elastic/go-ucfg v0.9.2 // indirect
 	github.com/elastic/go-windows v1.0.2 // indirect
 	github.com/elastic/gokrb5/v8 v8.0.0-20251105095404-23cc45e6a102 // indirect
-	github.com/elastic/gosigar v0.14.4 // indirect
+	github.com/elastic/gosigar v0.14.5-0.20261124213408-549d0c417291 // indirect
 	github.com/elastic/lumberjack v0.0.0-20260715013204-c5b60bbeaaab // indirect
 	github.com/elastic/lunes v0.2.2 // indirect
 	github.com/elastic/mito v1.24.0 // indirect
