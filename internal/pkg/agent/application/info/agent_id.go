@@ -221,7 +221,11 @@ func loadAgentInfoWithBackoff(ctx context.Context, forceUpdate bool, logLevel st
 	backExp := backoff.NewExpBackoff(signal, 100*time.Millisecond, 3*time.Second)
 
 	for i := 0; i <= maxRetriesloadAgentInfo; i++ {
-		backExp.Wait()
+		// Only back off before a retry. Sleeping before the first attempt delays
+		// every caller, including the agent context provider, for no reason.
+		if i > 0 {
+			backExp.Wait()
+		}
 		ai, fleetMode, err = loadAgentInfo(ctx, forceUpdate, logLevel, createAgentID)
 		if !errors.Is(err, filelock.ErrAppAlreadyRunning) {
 			break
