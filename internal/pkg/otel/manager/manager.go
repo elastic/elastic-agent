@@ -818,7 +818,6 @@ func injectMonitoringReceiver(
 	connectorType := otelcomponent.MustNewType(elasticMonitoringConnectorName)
 	receiverName := "internal-telemetry-monitoring"
 	receiverID := translate.GetReceiverID(receiverType, receiverName).String()
-	processorID := translate.GetProcessorID(receiverName).String()
 
 	diagName := translate.OtelNamePrefix + receiverName
 	connectorID := otelcomponent.NewIDWithName(connectorType, diagName).String()
@@ -901,10 +900,14 @@ func injectMonitoringReceiver(
 			return fmt.Errorf("could not get effective default processors for monitoring: %w", err)
 		}
 		if len(defaultProcessors) > 0 {
-			collectorCfg["processors"].(map[string]any)[processorID] = map[string]any{
-				"processors": defaultProcessors,
+			// Named after its config, so it is shared with any component pipeline that
+			// runs the same default processors.
+			processorID, processorCfg, err := translate.BeatProcessor(defaultProcessors)
+			if err != nil {
+				return err
 			}
-			logsPipelineCfg["processors"] = []string{processorID}
+			collectorCfg["processors"].(map[string]any)[processorID.String()] = processorCfg
+			logsPipelineCfg["processors"] = []string{processorID.String()}
 		}
 		collectorCfg["connectors"] = map[string]any{
 			connectorID: map[string]any{
