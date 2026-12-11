@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths/pathstest"
+
 	"github.com/gofrs/flock"
 	"github.com/otiai10/copy"
 	"github.com/stretchr/testify/assert"
@@ -1642,7 +1644,7 @@ func TestUpgradeErrorHandling(t *testing.T) {
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			baseDir := t.TempDir()
-			paths.SetTop(baseDir)
+			pathstest.SetTop(t, baseDir)
 
 			upgrader, err := NewUpgrader(log, &artifact.Config{}, mockAgentInfo)
 			require.NoError(t, err)
@@ -1749,7 +1751,7 @@ func TestCopyActionStore(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			baseDir := t.TempDir()
 			newHome := filepath.Join(baseDir, "new_home")
-			paths.SetTop(baseDir)
+			pathstest.SetTop(t, baseDir)
 
 			actionStorePath := paths.AgentActionStoreFile()
 			actionStateStoreYamlPath := paths.AgentStateStoreYmlFile()
@@ -1834,7 +1836,7 @@ func TestCopyRunDirectory(t *testing.T) {
 	for name, testCase := range testCases {
 		t.Run(name, func(t *testing.T) {
 			baseDir := t.TempDir()
-			paths.SetTop(baseDir)
+			pathstest.SetTop(t, baseDir)
 
 			oldRunPath := filepath.Join(baseDir, "old_dir", "run")
 			oldRunFile := filepath.Join(oldRunPath, "file.txt")
