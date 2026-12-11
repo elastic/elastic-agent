@@ -17,8 +17,3 @@ func openCAFile(path string) (*os.File, error) {
 func chownDatabasePath(_ *os.Root, _ string, _ *owner, _ bool) error {
 	return errors.New("browser CA ownership changes are unsupported on Windows")
 }
-
-// hasManagedNickname is Linux only, as is browser CA import.
-func hasManagedNickname(string) bool {
-	return false
-}

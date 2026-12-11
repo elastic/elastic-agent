@@ -42,10 +42,20 @@ func TestStartReturnsBrowserHomeWithoutChangingEnvironment(t *testing.T) {
 	}
 	cur, err := user.Current()
 	require.NoError(t, err)
+	// Give the browser user a temporary home: reconciling must never reach the real
+	// browser trust store of whoever runs the tests.
+	browserHome := t.TempDir()
+	orig := lookupUser
+	t.Cleanup(func() { lookupUser = orig })
+	lookupUser = func(string) (*user.User, error) {
+		u := *cur
+		u.HomeDir = browserHome
+		return &u, nil
+	}
 	t.Setenv("HOME", "/proc")
 	t.Setenv(browserUserEnv, cur.Username)
 	cfg := Config{CertificateAuthorities: []string{filepath.Join(t.TempDir(), "missing-ca.pem")}}
 	cfg.CertificateReload.Enabled = new(bool)
-	assert.Equal(t, cur.HomeDir, start(t.Context(), &testLog{}, cfg, time.Second))
+	assert.Equal(t, browserHome, start(t.Context(), &testLog{}, cfg, time.Second))
 	assert.Equal(t, "/proc", os.Getenv("HOME"))
 }

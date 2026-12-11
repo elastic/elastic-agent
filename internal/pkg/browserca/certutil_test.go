@@ -12,7 +12,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -79,7 +78,6 @@ func TestStartCleansUpCAsNoLongerConfigured(t *testing.T) {
 		t.Skip("needs certutil on Linux")
 	}
 	for name, cfg := range map[string]func(dir string) Config{
-		"no configuration, store from a build without the marker": func(string) Config { return Config{} },
 		"empty directory": func(dir string) Config { return Config{CertificateAuthorities: []string{dir}} },
 		"missing path": func(dir string) Config {
 			return Config{CertificateAuthorities: []string{filepath.Join(dir, "missing")}}
@@ -95,9 +93,6 @@ func TestStartCleansUpCAsNoLongerConfigured(t *testing.T) {
 			write(t, dir, "ca.pem", newCA(t, "previous run"))
 			require.NoError(t, previous.reconcile(t.Context()), "importing a CA in a previous run")
 			require.NoError(t, os.Remove(filepath.Join(dir, "ca.pem")), "removing the CA before the restart")
-			if strings.Contains(name, "without the marker") {
-				require.NoError(t, os.Remove(filepath.Join(previous.dbDir(), managedMarker)), "simulating a build that left no marker")
-			}
 
 			log, _ := loggertest.New(t.Name())
 			Start(t.Context(), log, cfg(dir))
@@ -303,7 +298,8 @@ func TestRootCleanupLeavesUnmanagedStoreUntouched(t *testing.T) {
 	assert.Equal(t, before, after)
 }
 
-// An unrelated store has no certificate Agent imported, so startup leaves it alone.
+// Only the marker makes a store Agent's. A certificate that merely looks like one of
+// ours, whatever its nickname or subject, must never lead Agent to touch the store.
 func TestStartLeavesUnrelatedStoreAlone(t *testing.T) {
 	certutil, err := exec.LookPath("certutil")
 	if err != nil || runtime.GOOS != "linux" {
@@ -316,7 +312,7 @@ func TestStartLeavesUnrelatedStoreAlone(t *testing.T) {
 	require.NoError(t, os.MkdirAll(m.dbDir(), 0o700))
 	_, err = m.certs(t.Context(), nil, "-N", "-d", "sql:"+m.dbDir(), "--empty-password")
 	require.NoError(t, err)
-	_, err = m.certs(t.Context(), []byte(newCA(t, "unrelated")), "-A", "-d", "sql:"+m.dbDir(), "-n", "user-ca", "-t", "C,,", "-a")
+	_, err = m.certs(t.Context(), []byte(newCA(t, "custom-ca-lookalike")), "-A", "-d", "sql:"+m.dbDir(), "-n", "Corporate CA", "-t", "C,,", "-a")
 	require.NoError(t, err)
 	before, err := os.ReadFile(filepath.Join(m.dbDir(), "cert9.db"))
 	require.NoError(t, err)
