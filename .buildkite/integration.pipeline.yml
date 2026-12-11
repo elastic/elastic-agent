@@ -315,6 +315,7 @@ steps:
         - magefile.go
         - dev-tools/**
         - "go.{mod,sum}"
+        - .package-version
 
   ## Branches
   - label: "Triggering custom FIPS integration tests (branches)"
