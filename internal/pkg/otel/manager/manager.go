@@ -7,6 +7,7 @@ package manager
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -37,6 +38,7 @@ import (
 	monitoringCfg "github.com/elastic/elastic-agent/internal/pkg/core/monitoring/config"
 	"github.com/elastic/elastic-agent/internal/pkg/otel"
 	"github.com/elastic/elastic-agent/internal/pkg/otel/translate"
+	"github.com/elastic/elastic-agent/internal/pkg/otel/unitserver"
 	"github.com/elastic/elastic-agent/internal/pkg/release"
 	"github.com/elastic/elastic-agent/pkg/component"
 	"github.com/elastic/elastic-agent/pkg/component/runtime"
@@ -143,6 +145,11 @@ type OTelManager struct {
 
 	// collectorLogLevel is the log level the collector subprocess runs at.
 	collectorLogLevel logp.Level
+
+	// unitServer delivers units to receivers of components with control protocol
+	// units. It starts with the first such component.
+	unitServer        *unitserver.Server
+	unitServerStarted bool
 }
 
 // NewOTelManager returns a OTelManager.
@@ -153,6 +160,7 @@ func NewOTelManager(
 	collectorLogger *logger.Logger,
 	agentInfo info.Agent,
 	agentCollectorConfig *configuration.CollectorConfig,
+	grpcConfig *configuration.GRPCConfig,
 	stopTimeout time.Duration,
 	execFactory ExecutionFactory,
 	enablePartialReload bool,
@@ -191,6 +199,17 @@ func NewOTelManager(
 	}
 	healthCheckExtComponentID := otelcomponent.NewIDWithName(componentType, hcUUIDStr).String()
 
+	// The unit server applies the control protocol settings of the runtime
+	// manager's server.
+	if grpcConfig == nil {
+		return nil, errors.New("the control protocol settings are required")
+	}
+	unitServer, err := unitserver.New(managerLogger.Named("unit_server"), paths.OtelUnitsSocket(), agentInfo, grpcConfig.MaxMsgSize,
+		unitserver.WithCheckinChunkingDisabled(grpcConfig.CheckinChunkingDisabled))
+	if err != nil {
+		return nil, fmt.Errorf("failed to create unit server: %w", err)
+	}
+
 	executable := filepath.Join(paths.Components(), collectorBinaryName)
 	recoveryTimer = newRecoveryBackoff(100*time.Nanosecond, 10*time.Second, time.Minute)
 	if execFactory == nil {
@@ -221,6 +240,7 @@ func NewOTelManager(
 		collectorRunErr:   make(chan error, 1),
 		stopTimeout:       stopTimeout,
 		collectorLogLevel: collectorLogLevel,
+		unitServer:        unitServer,
 	}, nil
 }
 
@@ -234,6 +254,10 @@ func (m *OTelManager) Run(ctx context.Context) error {
 	// waiting for the collector to exit
 	collectorStatusCh := make(chan *status.AggregateStatus, 1)
 	forceFetchStatusCh := make(chan struct{}, 1)
+	var unitServerStatusCh <-chan struct{}
+	if m.unitServer != nil {
+		unitServerStatusCh = m.unitServer.StatusChanged()
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -312,6 +336,11 @@ func (m *OTelManager) Run(ctx context.Context) error {
 			// and reset the retry count
 			m.recoveryTimer.Stop()
 			m.recoveryRetries.Store(0)
+			// The receiver config needs the connection info for the unit
+			// server. The units themselves are only delivered once the
+			// collector has its config.
+			m.registerWithUnitServer(ctx, cfgUpdate.Components)
+
 			mergedCfg, err := m.buildMergedConfig(cfgUpdate, m.agentInfo, m.managerLogger)
 			if err != nil {
 				// critical error, merging the configuration should always work
@@ -361,6 +390,27 @@ func (m *OTelManager) Run(ctx context.Context) error {
 				forceFetchStatusCh <- struct{}{}
 			}
 
+			// Deliver the units right after handing the collector its config,
+			// so receivers only get the units of a config the collector was
+			// given. The collector applies the config asynchronously, so a new
+			// receiver may still connect before the units are delivered. It
+			// then gets them as soon as they are.
+			if m.unitServer != nil {
+				m.unitServer.Update(controlProtocolComponents(cfgUpdate.Components))
+			}
+
+		case <-unitServerStatusCh:
+			// The unit server changed what it applies to the component states
+			// from the collector status. Those are only emitted with a collector
+			// status, so have the collector report its status again. If the
+			// collector isn't running, nothing is emitted, as its own status
+			// covers the components.
+			select {
+			case <-forceFetchStatusCh:
+			default:
+			}
+			forceFetchStatusCh <- struct{}{}
+
 		case otelStatus := <-collectorStatusCh:
 			err = m.reportOtelStatusUpdate(ctx, otelStatus)
 			if err != nil {
@@ -373,6 +423,74 @@ func (m *OTelManager) Run(ctx context.Context) error {
 			}
 		}
 	}
+}
+
+// registerWithUnitServer registers the components with control protocol units
+// with the unit server, so the connection info for their receivers is
+// available, and starts the server for the first such component. The server is
+// listening once this returns, so the receivers started by the following
+// collector config can connect right away. If it fails to start, it keeps
+// trying by itself.
+func (m *OTelManager) registerWithUnitServer(ctx context.Context, components []component.Component) {
+	if m.unitServer == nil {
+		return
+	}
+	components = controlProtocolComponents(components)
+	if !m.unitServerStarted && len(components) > 0 {
+		// If the server can't start listening, it logs that and keeps trying.
+		m.unitServer.Start(ctx)
+		m.unitServerStarted = true
+	}
+	// The components are registered even if the server isn't running, as the
+	// receiver config needs the connection info for them.
+	m.unitServer.Register(components)
+}
+
+// controlProtocolComponents returns the components whose units are delivered to
+// their receivers by the unit server.
+func controlProtocolComponents(components []component.Component) []component.Component {
+	var result []component.Component
+	for _, comp := range components {
+		if comp.UsesControlProtocolUnits() {
+			result = append(result, comp)
+		}
+	}
+	return result
+}
+
+// injectControlProtocolConnections gives the receivers of components with control
+// protocol units the connection info for the unit server. The info is stable for
+// the life of the component, so it doesn't change the receiver config on updates.
+func (m *OTelManager) injectControlProtocolConnections(config *confmap.Conf, components []component.Component) error {
+	if m.unitServer == nil {
+		return nil
+	}
+	receivers := map[string]any{}
+	for _, comp := range components {
+		if !comp.UsesControlProtocolUnits() {
+			continue
+		}
+		receiverID, err := translate.GetControlProtocolReceiverID(&comp)
+		if err != nil {
+			return err
+		}
+		info, err := m.unitServer.ConnectionInfo(comp.ID)
+		if err != nil {
+			return err
+		}
+		receivers[receiverID.String()] = map[string]any{
+			"management": map[string]any{
+				"agent": map[string]any{
+					// The name makes diagnostics redact it: it holds a private key and token.
+					"connection_secret": base64.StdEncoding.EncodeToString(info),
+				},
+			},
+		}
+	}
+	if len(receivers) == 0 {
+		return nil
+	}
+	return config.Merge(confmap.NewFromStringMap(map[string]any{"receivers": receivers}))
 }
 
 // Errors returns channel that can send an error that affects the state of the running agent.
@@ -487,6 +605,10 @@ func (m *OTelManager) buildMergedConfig(
 
 		if err := injectHeaderSetterExtension(overlay, agentInfo); err != nil {
 			return nil, fmt.Errorf("failed to inject header setter extension: %w", err)
+		}
+
+		if err := m.injectControlProtocolConnections(overlay, cfgUpdate.Components); err != nil {
+			return nil, fmt.Errorf("failed to inject control protocol connections: %w", err)
 		}
 
 		if mCfg := cfgUpdate.MonitoringConfig; mCfg != nil {
@@ -1052,6 +1174,12 @@ func (m *OTelManager) handleOtelStatusUpdate(otelStatus *status.AggregateStatus)
 
 	// Update the current collector status to the cleaned status (after dropping component states)
 	m.currentCollectorStatus = finalStatus
+
+	if m.unitServer != nil {
+		// Whether receivers get their units from the unit server doesn't show
+		// in the collector status.
+		m.unitServer.ApplyStatus(componentStates)
+	}
 
 	// Handle component state updates
 	return m.processComponentStates(componentStates), nil
