@@ -335,15 +335,13 @@ func GolangCrossBuild(ctx context.Context) error {
 	params.Package = "github.com/elastic/elastic-agent"
 	injectBuildVars(cfg, params.Vars)
 
-	// The elastic-agent binary only requires cgo on darwin (Keychain access
-	// in internal/pkg/agent/vault and host/process stats). On every other
-	// platform CGO_ENABLED=1 forces external/dynamic linking against glibc,
-	// which pulls in the cgo runtime support and NSS resolver as opaque C
-	// objects that bypass the Go linker's dead code elimination entirely
-	// and produces a dynamically linked binary instead of a static one.
-	if cfg.Platform().GOOS != "darwin" {
-		params.CGO = false
-	}
+	// The elastic-agent binary is built without cgo on every platform. The
+	// darwin Keychain access in internal/pkg/agent/vault uses purego, and
+	// CGO_ENABLED=1 elsewhere would force external/dynamic linking against
+	// glibc, which pulls in the cgo runtime support and NSS resolver as opaque
+	// C objects that bypass the Go linker's dead code elimination entirely and
+	// produces a dynamically linked binary instead of a static one.
+	params.CGO = false
 
 	if err := devtools.GolangCrossBuild(ctx, cfg, params); err != nil {
 		return err
@@ -359,6 +357,8 @@ func (Build) Binary(ctx context.Context) error {
 	cfg := devtools.SettingsFromContext(ctx)
 	buildArgs := devtools.DefaultBuildArgs(cfg)
 	buildArgs.OutputDir = buildDir
+	// The elastic-agent binary does not use cgo.
+	buildArgs.CGO = false
 	injectBuildVars(cfg, buildArgs.Vars)
 
 	return devtools.Build(ctx, cfg, buildArgs)
