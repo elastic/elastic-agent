@@ -11,11 +11,14 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -26,6 +29,7 @@ import (
 
 	"github.com/elastic/beats/v7/pkg/kibana"
 	"github.com/elastic/beats/v7/pkg/testing/certutil"
+	"github.com/elastic/beats/v7/pkg/transport/tlscommon"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths/pathstest"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/secret"
@@ -218,6 +222,17 @@ func TestShouldEnroll(t *testing.T) {
 	replaceTokenOther := "test-replace-token-other"
 
 	fleetNetworkErr := errors.New("fleet network error")
+	// connRefusedErr mimics what net/http returns when nothing is listening on the
+	// other end, which is what a Fleet Server run by the agent looks like on a cold start.
+	connRefusedErr := &url.Error{
+		Op:  "Post",
+		URL: "https://localhost:8221/api/fleet/agents/agent-id/acks",
+		Err: &net.OpError{
+			Op:  "dial",
+			Net: "tcp",
+			Err: os.NewSyscallError("connect", syscall.ECONNREFUSED),
+		},
+	}
 	for name, tc := range map[string]struct {
 		cfg                  setupConfig
 		statFn               func(path string) (os.FileInfo, error)
@@ -454,6 +469,247 @@ func TestShouldEnroll(t *testing.T) {
 						StatusCode: http.StatusOK,
 						Body:       io.NopCloser(strings.NewReader(`{"action": "acks", "items":[]}`)),
 					}, nil).Once()
+				return m
+			},
+			expectedShouldEnroll: false,
+		},
+		"should not enroll with own fleet server when stored host is the internal endpoint": {
+			statFn: func(path string) (os.FileInfo, error) { return nil, nil },
+			// FLEET_URL is not set when the agent runs its own Fleet Server; enrollment is pointed at
+			// the internal endpoint instead (see enrollCmd.prepareFleetTLS).
+			cfg: setupConfig{
+				Fleet:       fleetConfig{Enroll: true, EnrollmentToken: enrollmentToken},
+				FleetServer: fleetServerConfig{Enable: true},
+			},
+			encryptedDiskStoreFn: func(t *testing.T, savedConfig *configuration.Configuration) storage.Storage {
+				m := storage.NewMockStorage(t)
+				m.On("Load").Return(io.NopCloser(strings.NewReader(`fleet:
+  enabled: true
+  access_api_key: "test-key"
+  enrollment_token_hash: "`+enrollmentTokenHashBase64+`"
+  host: "localhost:8221"
+  protocol: "https"
+agent:
+  id: "fleet-server-agent-id"`)), nil).Once()
+				return m
+			},
+			fleetClientFn: func(t *testing.T) client.Sender {
+				m := client.NewMockSender(t)
+				m.On("Send", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+					Return(&http.Response{
+						StatusCode: http.StatusOK,
+						Body:       io.NopCloser(strings.NewReader(`{"action": "acks", "items":[]}`)),
+					}, nil).Once()
+				return m
+			},
+			expectedShouldEnroll: false,
+		},
+		"should not enroll with own fleet server when stored host is the internal endpoint as a full url": {
+			statFn: func(path string) (os.FileInfo, error) { return nil, nil },
+			cfg: setupConfig{
+				Fleet:       fleetConfig{Enroll: true, EnrollmentToken: enrollmentToken},
+				FleetServer: fleetServerConfig{Enable: true},
+			},
+			encryptedDiskStoreFn: func(t *testing.T, savedConfig *configuration.Configuration) storage.Storage {
+				m := storage.NewMockStorage(t)
+				m.On("Load").Return(io.NopCloser(strings.NewReader(`fleet:
+  enabled: true
+  access_api_key: "test-key"
+  enrollment_token_hash: "`+enrollmentTokenHashBase64+`"
+  hosts:
+    - "https://localhost:8221"
+agent:
+  id: "fleet-server-agent-id"`)), nil).Once()
+				return m
+			},
+			fleetClientFn: func(t *testing.T) client.Sender {
+				m := client.NewMockSender(t)
+				m.On("Send", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+					Return(&http.Response{
+						StatusCode: http.StatusOK,
+						Body:       io.NopCloser(strings.NewReader(`{"action": "acks", "items":[]}`)),
+					}, nil).Once()
+				return m
+			},
+			expectedShouldEnroll: false,
+		},
+		"should not enroll with own fleet server when fleet url is also set": {
+			statFn: func(path string) (os.FileInfo, error) { return nil, nil },
+			// FLEET_URL is ignored when the agent runs its own Fleet Server; the stored
+			// configuration always points at the internal endpoint.
+			cfg: setupConfig{
+				Fleet:       fleetConfig{Enroll: true, URL: "https://fleet.example.com:8220", EnrollmentToken: enrollmentToken},
+				FleetServer: fleetServerConfig{Enable: true},
+			},
+			encryptedDiskStoreFn: func(t *testing.T, savedConfig *configuration.Configuration) storage.Storage {
+				m := storage.NewMockStorage(t)
+				m.On("Load").Return(io.NopCloser(strings.NewReader(`fleet:
+  enabled: true
+  access_api_key: "test-key"
+  enrollment_token_hash: "`+enrollmentTokenHashBase64+`"
+  host: "localhost:8221"
+  protocol: "https"
+agent:
+  id: "fleet-server-agent-id"`)), nil).Once()
+				return m
+			},
+			fleetClientFn: func(t *testing.T) client.Sender {
+				m := client.NewMockSender(t)
+				m.On("Send", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+					Return(&http.Response{
+						StatusCode: http.StatusOK,
+						Body:       io.NopCloser(strings.NewReader(`{"action": "acks", "items":[]}`)),
+					}, nil).Once()
+				return m
+			},
+			expectedShouldEnroll: false,
+		},
+		"should not enroll with insecure own fleet server when stored host is the internal endpoint": {
+			statFn: func(path string) (os.FileInfo, error) { return nil, nil },
+			cfg: setupConfig{
+				Fleet:       fleetConfig{Enroll: true, EnrollmentToken: enrollmentToken},
+				FleetServer: fleetServerConfig{Enable: true, InsecureHTTP: true},
+			},
+			encryptedDiskStoreFn: func(t *testing.T, savedConfig *configuration.Configuration) storage.Storage {
+				m := storage.NewMockStorage(t)
+				m.On("Load").Return(io.NopCloser(strings.NewReader(`fleet:
+  enabled: true
+  access_api_key: "test-key"
+  enrollment_token_hash: "`+enrollmentTokenHashBase64+`"
+  host: "localhost:8221"
+  protocol: "http"
+agent:
+  id: "fleet-server-agent-id"`)), nil).Once()
+				return m
+			},
+			fleetClientFn: func(t *testing.T) client.Sender {
+				m := client.NewMockSender(t)
+				m.On("Send", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+					Return(&http.Response{
+						StatusCode: http.StatusOK,
+						Body:       io.NopCloser(strings.NewReader(`{"action": "acks", "items":[]}`)),
+					}, nil).Once()
+				return m
+			},
+			expectedShouldEnroll: false,
+		},
+		"should enroll with own fleet server when the stored protocol differs from the internal endpoint": {
+			statFn: func(path string) (os.FileInfo, error) { return nil, nil },
+			// Stored configuration is from a previous insecure run, the agent is now
+			// configured to run Fleet Server over TLS.
+			cfg: setupConfig{
+				Fleet:       fleetConfig{Enroll: true, EnrollmentToken: enrollmentToken},
+				FleetServer: fleetServerConfig{Enable: true},
+			},
+			encryptedDiskStoreFn: func(t *testing.T, savedConfig *configuration.Configuration) storage.Storage {
+				m := storage.NewMockStorage(t)
+				m.On("Load").Return(io.NopCloser(strings.NewReader(`fleet:
+  enabled: true
+  access_api_key: "test-key"
+  enrollment_token_hash: "`+enrollmentTokenHashBase64+`"
+  host: "localhost:8221"
+  protocol: "http"
+agent:
+  id: "fleet-server-agent-id"`)), nil).Once()
+				return m
+			},
+			expectedShouldEnroll: true,
+		},
+		"should enroll with own fleet server when stored host is a remote fleet server": {
+			statFn: func(path string) (os.FileInfo, error) { return nil, nil },
+			// Stored configuration is from an enrollment into a remote Fleet Server, the
+			// agent is now configured to run its own Fleet Server.
+			cfg: setupConfig{
+				Fleet:       fleetConfig{Enroll: true, EnrollmentToken: enrollmentToken},
+				FleetServer: fleetServerConfig{Enable: true},
+			},
+			encryptedDiskStoreFn: func(t *testing.T, savedConfig *configuration.Configuration) storage.Storage {
+				m := storage.NewMockStorage(t)
+				m.On("Load").Return(io.NopCloser(strings.NewReader(`fleet:
+  enabled: true
+  access_api_key: "test-key"
+  enrollment_token_hash: "`+enrollmentTokenHashBase64+`"
+  host: "fleet.example.com:8220"
+  protocol: "https"
+agent:
+  id: "agent-id"`)), nil).Once()
+				return m
+			},
+			expectedShouldEnroll: true,
+		},
+		"should not enroll with own fleet server when fleet server is not listening yet": {
+			statFn: func(path string) (os.FileInfo, error) { return nil, nil },
+			// shouldFleetEnroll runs before the agent's own Fleet Server is started, so the
+			// API key cannot be validated. That must not discard the existing enrollment.
+			cfg: setupConfig{
+				Fleet:       fleetConfig{Enroll: true, EnrollmentToken: enrollmentToken},
+				FleetServer: fleetServerConfig{Enable: true},
+			},
+			encryptedDiskStoreFn: func(t *testing.T, savedConfig *configuration.Configuration) storage.Storage {
+				m := storage.NewMockStorage(t)
+				m.On("Load").Return(io.NopCloser(strings.NewReader(`fleet:
+  enabled: true
+  access_api_key: "test-key"
+  enrollment_token_hash: "`+enrollmentTokenHashBase64+`"
+  host: "localhost:8221"
+  protocol: "https"
+agent:
+  id: "fleet-server-agent-id"`)), nil).Once()
+				return m
+			},
+			fleetClientFn: func(t *testing.T) client.Sender {
+				m := client.NewMockSender(t)
+				m.On("Send", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+					Return(nil, connRefusedErr).Times(3)
+				return m
+			},
+			expectedShouldEnroll: false,
+		},
+		"should enroll with own fleet server when the api key was revoked": {
+			statFn: func(path string) (os.FileInfo, error) { return nil, nil },
+			cfg: setupConfig{
+				Fleet:       fleetConfig{Enroll: true, EnrollmentToken: enrollmentToken},
+				FleetServer: fleetServerConfig{Enable: true},
+			},
+			encryptedDiskStoreFn: func(t *testing.T, savedConfig *configuration.Configuration) storage.Storage {
+				m := storage.NewMockStorage(t)
+				m.On("Load").Return(io.NopCloser(strings.NewReader(`fleet:
+  enabled: true
+  access_api_key: "test-key"
+  enrollment_token_hash: "`+enrollmentTokenHashBase64+`"
+  host: "localhost:8221"
+  protocol: "https"
+agent:
+  id: "fleet-server-agent-id"`)), nil).Once()
+				return m
+			},
+			fleetClientFn: func(t *testing.T) client.Sender {
+				m := client.NewMockSender(t)
+				m.On("Send", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+					Return(nil, client.ErrInvalidAPIKey).Once()
+				return m
+			},
+			expectedShouldEnroll: true,
+		},
+		"should not enroll when a remote fleet server is unreachable": {
+			statFn: func(path string) (os.FileInfo, error) { return nil, nil },
+			cfg:    setupConfig{Fleet: fleetConfig{Enroll: true, URL: "https://host1:8220", EnrollmentToken: enrollmentToken}},
+			encryptedDiskStoreFn: func(t *testing.T, savedConfig *configuration.Configuration) storage.Storage {
+				m := storage.NewMockStorage(t)
+				m.On("Load").Return(io.NopCloser(strings.NewReader(`fleet:
+  enabled: true
+  access_api_key: "test-key"
+  enrollment_token_hash: "`+enrollmentTokenHashBase64+`"
+  hosts:
+    - host1:8220
+  agent:
+  protocol: "https"`)), nil).Once()
+				return m
+			},
+			fleetClientFn: func(t *testing.T) client.Sender {
+				m := client.NewMockSender(t)
+				m.On("Send", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+					Return(nil, connRefusedErr).Times(3)
 				return m
 			},
 			expectedShouldEnroll: false,
@@ -840,6 +1096,35 @@ agent:
 			if tc.expectedSavedConfig != nil {
 				tc.expectedSavedConfig(t, savedConfig)
 			}
+		})
+	}
+}
+
+func TestGetBootstrapFleetServerURL(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cfg      fleetServerConfig
+		expected string
+	}{
+		"defaults": {
+			cfg:      fleetServerConfig{Enable: true},
+			expected: "https://localhost:8221",
+		},
+		"insecure http": {
+			cfg:      fleetServerConfig{Enable: true, InsecureHTTP: true},
+			expected: "http://localhost:8221",
+		},
+		"custom external host and port do not change the internal endpoint": {
+			cfg:      fleetServerConfig{Enable: true, Host: "0.0.0.0", Port: "8420"},
+			expected: "https://localhost:8221",
+		},
+		"insecure http with a certificate still serves TLS": {
+			// enrollCmd.prepareFleetTLS only drops to plain HTTP when no certificate is given.
+			cfg:      fleetServerConfig{Enable: true, InsecureHTTP: true, Cert: "/tmp/cert.pem", CertKey: "/tmp/key.pem"},
+			expected: "https://localhost:8221",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, tc.expected, getBootstrapFleetServerURL(tc.cfg))
 		})
 	}
 }
@@ -1395,6 +1680,105 @@ func TestContainerEnvOverridesFleetCA(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, tc.wantCAs, loaded.Fleet.Client.Transport.TLS.CAs)
 			}
+		})
+	}
+}
+
+// Regression test for #17357: ensure env vars override fleet.enc for Fleet Server TLS
+func TestContainerEnvOverridesFleetServerTLS(t *testing.T) {
+	fipsutils.SkipIfFIPSOnly(t, "encrypted disk storage does not use NewGCMWithRandomNonce.")
+	rootPair, _, err := certutil.NewRSARootAndChildCerts()
+	require.NoError(t, err)
+	envCAPath := filepath.Join(t.TempDir(), "ca.crt")
+	require.NoError(t, os.WriteFile(envCAPath, rootPair.Cert, 0o644))
+
+	origCfg := paths.Config()
+	t.Cleanup(func() { paths.SetConfig(origCfg) })
+	paths.SetConfig(t.TempDir())
+	t.Setenv("FLEET_SERVER_ENABLE", "1")
+	for _, key := range []string{"FLEET_SERVER_CERT", "FLEET_SERVER_CERT_KEY", "FLEET_SERVER_CERT_KEY_PASSPHRASE", "FLEET_SERVER_CLIENT_AUTH", "FLEET_CA"} {
+		if orig, ok := os.LookupEnv(key); ok {
+			t.Cleanup(func() { os.Setenv(key, orig) })
+		} else {
+			t.Cleanup(func() { os.Unsetenv(key) })
+		}
+		os.Unsetenv(key)
+	}
+
+	ctx := t.Context()
+	require.NoError(t, secret.CreateAgentSecret(ctx, vault.WithUnprivileged(true)))
+	require.NoError(t, os.WriteFile(paths.ConfigFile(), []byte("fleet:\n  enabled: true\n"), 0o644))
+	store, err := storage.NewEncryptedDiskStore(ctx, paths.AgentConfigFile())
+	require.NoError(t, err)
+
+	cases := []struct {
+		name           string
+		env            map[string]string
+		wantCert       string
+		wantKey        string
+		wantPassphrase string
+		wantCAs        []string
+		wantClientAuth tlscommon.TLSClientAuth
+	}{
+		{ //nolint:gosec // G101: test
+			name:           "no Fleet Server TLS env vars keeps fleet.enc values",
+			env:            map[string]string{},
+			wantCert:       "/stored-server.crt",
+			wantKey:        "/stored-server.key",
+			wantPassphrase: "/stored-passphrase",
+			wantCAs:        []string{"/stored-a.crt", "/stored-b.crt"},
+			wantClientAuth: tlscommon.TLSClientAuthRequired,
+		},
+		{ //nolint:gosec // G101: test
+			name:           "explicitly empty FLEET_CA clears fleet.enc CAs",
+			env:            map[string]string{"FLEET_CA": ""},
+			wantCert:       "/stored-server.crt",
+			wantKey:        "/stored-server.key",
+			wantPassphrase: "/stored-passphrase",
+			wantCAs:        []string{},
+			wantClientAuth: tlscommon.TLSClientAuthRequired,
+		},
+		{ //nolint:gosec // G101: test
+			name: "env overrides all fleet.server.ssl values",
+			env: map[string]string{ //nolint:gosec // G101: test
+				"FLEET_SERVER_CERT":                "/env-server.crt",
+				"FLEET_SERVER_CERT_KEY":            "/env-server.key",
+				"FLEET_SERVER_CERT_KEY_PASSPHRASE": "/env-passphrase",
+				"FLEET_SERVER_CLIENT_AUTH":         "optional",
+				"FLEET_CA":                         envCAPath,
+			},
+			wantCert:       "/env-server.crt",
+			wantKey:        "/env-server.key",
+			wantPassphrase: "/env-passphrase",
+			wantCAs:        []string{envCAPath},
+			wantClientAuth: tlscommon.TLSClientAuthOptional,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			require.NoError(t, store.Save(strings.NewReader(`fleet:
+  server:
+    ssl:
+      certificate: "/stored-server.crt"
+      key: "/stored-server.key"
+      key_passphrase_path: "/stored-passphrase"
+      client_authentication: required
+      certificate_authorities:
+        - "/stored-a.crt"
+        - "/stored-b.crt"`)))
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
+
+			loaded, err := configuration.LoadConfig(ctx, containerCfgOverrides)
+			require.NoError(t, err)
+			serverTLS := loaded.Fleet.Server.TLS
+			require.Equal(t, tc.wantCert, serverTLS.Certificate.Certificate)
+			require.Equal(t, tc.wantKey, serverTLS.Certificate.Key)
+			require.Equal(t, tc.wantPassphrase, serverTLS.Certificate.PassphrasePath)
+			require.Equal(t, tc.wantCAs, serverTLS.CAs)
+			require.Equal(t, tc.wantClientAuth, *serverTLS.ClientAuth)
 		})
 	}
 }
