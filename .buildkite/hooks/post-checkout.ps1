@@ -15,24 +15,37 @@ function Checkout-Merge {
     }
 
     git fetch -v origin $targetBranch
-    git checkout FETCH_HEAD
-    Write-Host "Current branch: $(git rev-parse --abbrev-ref HEAD)"
 
-    # Create a temporary branch to merge the PR with the target branch
-    git checkout -b $mergeBranch
+    # Merge the target branch into the PR commit rather than the other way
+    # around. The tree is the same, but Windows can't replace this script
+    # while it runs, so checking out the target branch first fails whenever
+    # the PR changes this file. This way it's only rewritten if the target
+    # branch changed it too.
+    git checkout -b $mergeBranch $prCommit
     Write-Host "New branch created: $(git rev-parse --abbrev-ref HEAD)"
 
     # Set author identity so it can be used for git merge
     git config user.name "github-merged-pr-post-checkout"
     git config user.email "auto-merge@buildkite"
 
-    git merge --no-edit $prCommit
+    git merge --no-edit FETCH_HEAD
 
     if ($LASTEXITCODE -ne 0) {
         $mergeResult = $LASTEXITCODE
         Write-Host "Merge failed: $mergeResult"
         git merge --abort
         exit $mergeResult
+    }
+
+    # The merge moves the beats gitlink to the merged commit, but leaves the
+    # submodule working tree at the PR's commit. Check it out at the merged
+    # commit so the build uses the beats it would be merged with.
+    if (Test-Path beats/.git) {
+        git submodule update --init --recursive -- beats
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "Updating the beats submodule failed: $LASTEXITCODE"
+            exit $LASTEXITCODE
+        }
     }
 }
 
