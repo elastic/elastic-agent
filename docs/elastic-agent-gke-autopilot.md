@@ -114,7 +114,7 @@ Depending on the Elastc agent mode chosen, pick relevant manifest below:
 ```yaml
 containers:
     - name: elastic-agent-standalone
-      image: docker.elastic.co/beats/elastic-agent:8.5.3
+      image: docker.elastic.co/beats/elastic-agent:8.19.26
 ```
 
 - Provide Elastic Cloud Credentials (In managed scenario you only neeed `FLEET_URL` and `FLEET_ENROLLMENT_TOKEN`)
@@ -135,7 +135,7 @@ containers:
 ```yaml
 containers:
     - name: elastic-agent-standalone
-      image: docker.elastic.co/beats/elastic-agent:8.5.3
+      image: docker.elastic.co/beats/elastic-agent:8.19.26
 ```
 
 - Provide Elastic Cloud Credentials
