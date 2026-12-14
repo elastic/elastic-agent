@@ -21,9 +21,7 @@ import (
 // RevertUnenroll handler.
 type revertUnenrollStateStore interface {
 	Action() fleetapi.Action
-	ClearAction()
-	ClearUninstallContext()
-	Save() error
+	ClearUnenrollState() error
 }
 
 // scheduledUninstallCanceller cancels scheduled actions of a given type from the
@@ -120,19 +118,24 @@ func (h *RevertUnenroll) Handle(ctx context.Context, a fleetapi.Action, ack acke
 	// Leave the awaiting-uninstall state. Clearing the UNENROLL marker flips
 	// wasUnenrolled() to false, which re-opens the dispatcher to POLICY_CHANGE so
 	// the policy Fleet re-sends reactivates the agent; clearing the retained
-	// uninstall context drops the captured signing key and eligibility. Any
-	// scheduled uninstall is cancelled so it cannot fire after reactivation.
+	// uninstall context drops the captured signing key and eligibility.
+	//
+	// Any scheduled uninstall is cancelled, and the queue persisted, before the
+	// marker is cleared: a stale UNINSTALL left in the persisted queue of an agent
+	// that is no longer awaiting the uninstall would become eligible again after
+	// a later UNENROLL. The queue is saved even when nothing was cancelled, so a
+	// redelivered REVERT_UNENROLL retries a previously failed save. Until both
+	// writes succeed the error is returned without an ack, the agent keeps
+	// awaiting the uninstall, and Fleet redelivers the action.
 	if cur := h.stateStore.Action(); cur != nil && cur.Type() == fleetapi.ActionTypeUnenroll {
-		h.stateStore.ClearAction()
-		h.stateStore.ClearUninstallContext()
-		if err := h.stateStore.Save(); err != nil {
-			return fmt.Errorf("failed to persist state while processing revert unenroll action %s: %w", action.ActionID, err)
-		}
 		if n := h.queue.CancelType(fleetapi.ActionTypeUninstall); n > 0 {
 			h.log.Infof("revert unenroll action %s cancelled %d scheduled uninstall action(s)", action.ActionID, n)
-			if err := h.queue.Save(); err != nil {
-				h.log.Warnf("revert unenroll action %s: failed to persist action queue: %v", action.ActionID, err)
-			}
+		}
+		if err := h.queue.Save(); err != nil {
+			return fmt.Errorf("failed to persist action queue while processing revert unenroll action %s: %w", action.ActionID, err)
+		}
+		if err := h.stateStore.ClearUnenrollState(); err != nil {
+			return fmt.Errorf("failed to persist state while processing revert unenroll action %s: %w", action.ActionID, err)
 		}
 		h.log.Infof("revert unenroll action %s: agent left the awaiting-uninstall state and resumed normal operation", action.ActionID)
 	} else {

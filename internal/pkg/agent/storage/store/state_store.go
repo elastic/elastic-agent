@@ -223,33 +223,32 @@ func (s *StateStore) SetAction(a fleetapi.Action) {
 	}
 }
 
-// ClearAction removes the persisted fleet action (the last POLICY_CHANGE or
-// UNENROLL). It is used by the REVERT_UNENROLL handler to leave the
-// awaiting-uninstall state so wasUnenrolled() no longer reports the agent as
-// unenrolled.
-func (s *StateStore) ClearAction() {
+// ClearUnenrollState atomically persists the removal of the fleet action (the
+// UNENROLL marker) and the retained uninstall context and, on success, updates
+// the in-memory state. It is used by the REVERT_UNENROLL handler to leave the
+// awaiting-uninstall state. On failure the in-memory state is left unchanged,
+// so the agent keeps awaiting the uninstall and a redelivered REVERT_UNENROLL
+// retries the whole transition.
+func (s *StateStore) ClearUnenrollState() error {
 	s.mx.Lock()
 	defer s.mx.Unlock()
 
-	if s.state.ActionSerializer.Action == nil {
-		return
+	// tmp is a shallow copy; safe because the write lock is held throughout.
+	tmp := s.state
+	tmp.ActionSerializer.Action = nil
+	tmp.UninstallContext = nil
+	reader, err := jsonToReader(&tmp)
+	if err != nil {
+		return fmt.Errorf("could not marshal state: %w", err)
 	}
-	s.dirty = true
+	if err := s.store.Save(reader); err != nil {
+		return err
+	}
+
 	s.state.ActionSerializer.Action = nil
-}
-
-// ClearUninstallContext removes the retained uninstall security context. It is
-// used by the REVERT_UNENROLL handler so the agent no longer carries the
-// signing key and advertised eligibility captured at unenroll time.
-func (s *StateStore) ClearUninstallContext() {
-	s.mx.Lock()
-	defer s.mx.Unlock()
-
-	if s.state.UninstallContext == nil {
-		return
-	}
-	s.dirty = true
 	s.state.UninstallContext = nil
+	s.dirty = false
+	return nil
 }
 
 // SetPendingAckAction stores an action that must be acknowledged after a

@@ -8,6 +8,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"io"
 	"path/filepath"
 	"testing"
 	"time"
@@ -28,6 +30,7 @@ type fakeUninstallQueue struct {
 	cancelN       int
 	cancelTypeArg string
 	saved         bool
+	saveErr       error
 }
 
 func (q *fakeUninstallQueue) CancelType(actionType string) int {
@@ -36,16 +39,49 @@ func (q *fakeUninstallQueue) CancelType(actionType string) int {
 }
 
 func (q *fakeUninstallQueue) Save() error {
+	if q.saveErr != nil {
+		return q.saveErr
+	}
 	q.saved = true
 	return nil
 }
 
+// failingDiskStore is a disk store whose Save fails while fail is set.
+type failingDiskStore struct {
+	storage.Storage
+	fail bool
+}
+
+func (s *failingDiskStore) Save(r io.Reader) error {
+	if s.fail {
+		return errors.New("disk full")
+	}
+	return s.Storage.Save(r)
+}
+
 func newRevertUnenrollStateStore(t *testing.T) *store.StateStore {
+	t.Helper()
+	st, _ := newRevertUnenrollStateStoreWithDisk(t)
+	return st
+}
+
+func newRevertUnenrollStateStoreWithDisk(t *testing.T) (*store.StateStore, *failingDiskStore) {
 	t.Helper()
 	log, _ := logger.New("", false)
 	s, err := storage.NewDiskStore(filepath.Join(t.TempDir(), "state.json"))
 	require.NoError(t, err)
-	st, err := store.NewStateStore(log, s)
+	disk := &failingDiskStore{Storage: s}
+	st, err := store.NewStateStore(log, disk)
+	require.NoError(t, err)
+	return st, disk
+}
+
+// reloadStateStore returns a state store freshly loaded from disk, as after an
+// agent restart.
+func reloadStateStore(t *testing.T, disk *failingDiskStore) *store.StateStore {
+	t.Helper()
+	log, _ := logger.New("", false)
+	st, err := store.NewStateStore(log, disk.Storage)
 	require.NoError(t, err)
 	return st
 }
@@ -201,6 +237,58 @@ func TestActionRevertUnenrollHandler(t *testing.T) {
 
 		assert.Nil(t, st.Action(), "the unenroll marker must be cleared")
 		assert.NoError(t, action.Err)
+		require.Len(t, acker.Acked, 1)
+	})
+
+	t.Run("a failed state save keeps the agent awaiting and the redelivered action completes the revert", func(t *testing.T) {
+		st, disk := newRevertUnenrollStateStoreWithDisk(t)
+		st.SetAction(&fleetapi.ActionUnenroll{ActionID: "u1", ActionType: fleetapi.ActionTypeUnenroll})
+		st.SetUninstallContext([]byte("signing-key"), true)
+		require.NoError(t, st.Save())
+
+		q := &fakeUninstallQueue{}
+		acker := &MockAcker{}
+		h := NewRevertUnenroll(log, &info.AgentInfo{}, st, q, func() []byte { return nil })
+		action := &fleetapi.ActionRevertUnenroll{ActionID: "r1", ActionType: fleetapi.ActionTypeRevertUnenroll}
+
+		disk.fail = true
+		require.Error(t, h.Handle(ctx, action, acker))
+		require.NotNil(t, st.Action(), "the in-memory state must not change when the save fails")
+		assert.Equal(t, fleetapi.ActionTypeUnenroll, st.Action().Type())
+		_, _, ok := st.UninstallContext()
+		assert.True(t, ok, "the retained uninstall context must be kept when the save fails")
+		assert.Empty(t, acker.Acked, "the action must not be acknowledged when the save fails")
+
+		disk.fail = false
+		require.NoError(t, h.Handle(ctx, action, acker))
+		assert.Nil(t, st.Action())
+		require.Len(t, acker.Acked, 1)
+
+		reloaded := reloadStateStore(t, disk)
+		assert.Nil(t, reloaded.Action(), "the cleared marker must be persisted")
+		_, _, ok = reloaded.UninstallContext()
+		assert.False(t, ok, "the cleared uninstall context must be persisted")
+	})
+
+	t.Run("a failed queue save keeps the agent awaiting and the redelivered action saves the queue again", func(t *testing.T) {
+		st := awaitingStateStore(t)
+		q := &fakeUninstallQueue{cancelN: 1, saveErr: errors.New("disk full")}
+		acker := &MockAcker{}
+		h := NewRevertUnenroll(log, &info.AgentInfo{}, st, q, func() []byte { return nil })
+		action := &fleetapi.ActionRevertUnenroll{ActionID: "r1", ActionType: fleetapi.ActionTypeRevertUnenroll}
+
+		require.Error(t, h.Handle(ctx, action, acker))
+		require.NotNil(t, st.Action(), "the marker must not be cleared before the queue is persisted")
+		assert.Equal(t, fleetapi.ActionTypeUnenroll, st.Action().Type())
+		assert.Empty(t, acker.Acked, "the action must not be acknowledged when the queue save fails")
+
+		// The uninstall was already removed from the in-memory queue, so nothing
+		// is cancelled on redelivery, but the queue must still be saved.
+		q.cancelN = 0
+		q.saveErr = nil
+		require.NoError(t, h.Handle(ctx, action, acker))
+		assert.True(t, q.saved, "the queue must be saved even when nothing was cancelled")
+		assert.Nil(t, st.Action())
 		require.Len(t, acker.Acked, 1)
 	})
 }
