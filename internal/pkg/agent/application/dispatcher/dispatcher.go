@@ -293,7 +293,7 @@ func (ad *ActionDispatcher) dispatchPart(ctx context.Context, detailsSetter deta
 		// (an UNENROLL earlier in the batch puts the agent into the awaiting-uninstall
 		// state), and an action dequeued from the persisted queue may have become
 		// ineligible since it was queued in an earlier check-in. The receipt-time gate
-		// at the top of Dispatch cannot observe these transitions because it runs
+		// at the top of dispatchPart cannot observe these transitions because it runs
 		// before any handler. On rejection the failure is acked (committed below) and
 		// the action is not dispatched.
 		if rejectErr := ad.uninstallGateError(action); rejectErr != nil {

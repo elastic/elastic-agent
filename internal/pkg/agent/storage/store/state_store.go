@@ -227,9 +227,9 @@ func (s *StateStore) SetAction(a fleetapi.Action) {
 // marker) and, on success, updates the in-memory state. It is used by the
 // REVERT_UNENROLL handler to leave the awaiting-uninstall state. The retained
 // uninstall context is kept: its signing key verifies actions until the
-// coordinator applies a policy. On failure the in-memory
-// state is left unchanged, so the agent keeps awaiting the uninstall and a
-// retried REVERT_UNENROLL redoes the whole transition.
+// coordinator applies a policy. On failure the in-memory state is left
+// unchanged, so the agent keeps awaiting the uninstall and a retried
+// REVERT_UNENROLL redoes the whole transition.
 func (s *StateStore) ClearAction() error {
 	s.mx.Lock()
 	defer s.mx.Unlock()
