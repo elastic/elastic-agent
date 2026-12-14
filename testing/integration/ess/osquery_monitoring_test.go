@@ -55,6 +55,9 @@ func TestOsqueryManager(t *testing.T) {
 		OS: []define.OS{
 			{Type: define.Linux},
 			{Type: define.Darwin},
+			// Windows installs under "C:\Program Files", which exercises
+			// osqueryd path flags containing spaces (elastic/beats#55102).
+			{Type: define.Windows},
 		},
 	})
 
