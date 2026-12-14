@@ -1,0 +1,6 @@
+kind: bug-fix
+summary: Fix argument handling of the elastic-agent command on Linux
+description: >-
+  On Linux, shell completion for the elastic-agent command now works and quoted values with spaces,
+  such as tags, are no longer split into separate arguments.
+component: elastic-agent
