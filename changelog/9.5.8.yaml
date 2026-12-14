@@ -5,9 +5,9 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/18362
-        - https://github.com/elastic/elastic-agent/pull/18520
-      issue: []
+        - https://github.com/elastic/elastic-agent/pull/17854
+      issue:
+        - https://github.com/elastic/elastic-agent/issues/17357
       impact: ""
       action: ""
       timestamp: 1793892071
@@ -19,9 +19,9 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/18362
-        - https://github.com/elastic/elastic-agent/pull/18520
-      issue: []
+        - https://github.com/elastic/elastic-agent/pull/17895
+      issue:
+        - https://github.com/elastic/elastic-agent/issues/17894
       impact: ""
       action: ""
       timestamp: 1794233716
@@ -46,8 +46,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/18362
-        - https://github.com/elastic/elastic-agent/pull/18520
+        - https://github.com/elastic/elastic-agent/pull/17952
       issue: []
       impact: ""
       action: ""
@@ -62,8 +61,7 @@ entries:
         with this change no longer run on macOS 12.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/18362
-        - https://github.com/elastic/elastic-agent/pull/18520
+        - https://github.com/elastic/elastic-agent/pull/18271
       issue: []
       impact: ""
       action: ""
@@ -84,8 +82,7 @@ entries:
         See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52551
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/18362
-        - https://github.com/elastic/elastic-agent/pull/18520
+        - https://github.com/elastic/elastic-agent/pull/18291
       issue: []
       impact: |
         EDOT Collector configurations that rely on the exporter's default retry settings retry more failures,
@@ -107,8 +104,7 @@ entries:
         See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52325
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/18362
-        - https://github.com/elastic/elastic-agent/pull/18520
+        - https://github.com/elastic/elastic-agent/pull/18291
       issue: []
       impact: |
         Dashboards, alerts, queries or processors that match on the previous unit strings no longer match.
@@ -128,8 +124,7 @@ entries:
         See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52858
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/18362
-        - https://github.com/elastic/elastic-agent/pull/18520
+        - https://github.com/elastic/elastic-agent/pull/18291
       issue: []
       impact: |
         Dashboards, alerts, queries, ingest pipelines or processors that use `error.message` from Azure logs
@@ -150,8 +145,7 @@ entries:
         See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/53273
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/18362
-        - https://github.com/elastic/elastic-agent/pull/18520
+        - https://github.com/elastic/elastic-agent/pull/18291
       issue: []
       impact: |
         Senders that use another encoding or framed Snappy streams have their requests rejected.
@@ -170,8 +164,7 @@ entries:
         See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52922
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/18362
-        - https://github.com/elastic/elastic-agent/pull/18520
+        - https://github.com/elastic/elastic-agent/pull/18291
       issue: []
       impact: |
         The Collector fails to start if the configuration sets `partition_processing.max_buffered_batches`.
@@ -190,8 +183,7 @@ entries:
         See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/53137
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/18362
-        - https://github.com/elastic/elastic-agent/pull/18520
+        - https://github.com/elastic/elastic-agent/pull/18291
       issue: []
       impact: |
         Objects larger than the limit that use a non-streaming decoder are no longer processed.
@@ -209,8 +201,7 @@ entries:
         See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52807
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/18362
-        - https://github.com/elastic/elastic-agent/pull/18520
+        - https://github.com/elastic/elastic-agent/pull/18291
       issue: []
       impact: |
         Mappings, queries or processors that expect `gcp.cloud_run.job.task_index` to be a string can fail
@@ -226,8 +217,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/18362
-        - https://github.com/elastic/elastic-agent/pull/18520
+        - https://github.com/elastic/elastic-agent/pull/18291
       issue: []
       impact: ""
       action: ""
@@ -240,9 +230,9 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/18362
-        - https://github.com/elastic/elastic-agent/pull/18520
-      issue: []
+        - https://github.com/elastic/elastic-agent/pull/17431
+      issue:
+        - https://github.com/elastic/elastic-agent/issues/16644
       impact: ""
       action: ""
       timestamp: 1796048274

@@ -12,7 +12,7 @@ because Elastic Agent sets both lists explicitly.
 See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52551
 
 
-For more information, check [#18362](https://github.com/elastic/elastic-agent/pull/18362) [#18520](https://github.com/elastic/elastic-agent/pull/18520).
+For more information, check [#18291](https://github.com/elastic/elastic-agent/pull/18291).
 
 **Impact**<br>EDOT Collector configurations that rely on the exporter&#39;s default retry settings retry more failures,
 which can produce duplicate documents.
@@ -31,7 +31,7 @@ to UCUM, for example `Bytes` to `By`.
 See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52325
 
 
-For more information, check [#18362](https://github.com/elastic/elastic-agent/pull/18362) [#18520](https://github.com/elastic/elastic-agent/pull/18520).
+For more information, check [#18291](https://github.com/elastic/elastic-agent/pull/18291).
 
 **Impact**<br>Dashboards, alerts, queries or processors that match on the previous unit strings no longer match.
 
@@ -48,7 +48,7 @@ no longer emits the deprecated `error.message` attribute.
 See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52858
 
 
-For more information, check [#18362](https://github.com/elastic/elastic-agent/pull/18362) [#18520](https://github.com/elastic/elastic-agent/pull/18520).
+For more information, check [#18291](https://github.com/elastic/elastic-agent/pull/18291).
 
 **Impact**<br>Dashboards, alerts, queries, ingest pipelines or processors that use `error.message` from Azure logs
 decoded by the extension no longer find it.
@@ -66,7 +66,7 @@ decoder rejects framed Snappy streams with `400 Bad Request`.
 See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/53273
 
 
-For more information, check [#18362](https://github.com/elastic/elastic-agent/pull/18362) [#18520](https://github.com/elastic/elastic-agent/pull/18520).
+For more information, check [#18291](https://github.com/elastic/elastic-agent/pull/18291).
 
 **Impact**<br>Senders that use another encoding or framed Snappy streams have their requests rejected.
 
@@ -82,7 +82,7 @@ of the `kafka` receiver is removed.
 See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52922
 
 
-For more information, check [#18362](https://github.com/elastic/elastic-agent/pull/18362) [#18520](https://github.com/elastic/elastic-agent/pull/18520).
+For more information, check [#18291](https://github.com/elastic/elastic-agent/pull/18291).
 
 **Impact**<br>The Collector fails to start if the configuration sets `partition_processing.max_buffered_batches`.
 
@@ -98,7 +98,7 @@ Streaming decoders are not subject to this limit.
 See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/53137
 
 
-For more information, check [#18362](https://github.com/elastic/elastic-agent/pull/18362) [#18520](https://github.com/elastic/elastic-agent/pull/18520).
+For more information, check [#18291](https://github.com/elastic/elastic-agent/pull/18291).
 
 **Impact**<br>Objects larger than the limit that use a non-streaming decoder are no longer processed.
 
@@ -113,7 +113,7 @@ In OTel Collector Contrib v0.166.0, the `gcp` detector of the `resource_detectio
 See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52807
 
 
-For more information, check [#18362](https://github.com/elastic/elastic-agent/pull/18362) [#18520](https://github.com/elastic/elastic-agent/pull/18520).
+For more information, check [#18291](https://github.com/elastic/elastic-agent/pull/18291).
 
 **Impact**<br>Mappings, queries or processors that expect `gcp.cloud_run.job.task_index` to be a string can fail
 or stop matching.
