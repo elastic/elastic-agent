@@ -171,6 +171,11 @@ func (ad *ActionDispatcher) Dispatch(ctx context.Context, detailsSetter details.
 
 	upgradeDetailsNeedUpdate := false
 
+	// UNINSTALL actions queued before this dispatch belong to the current
+	// unenroll, so a REVERT_UNENROLL in this batch must discard them even once
+	// they are dequeued below; see the dispatch loop.
+	queuedUninstallIDs := ad.queuedUninstallIDs()
+
 	// Enforce the remote-uninstall action policy from the agent side (the agent
 	// is the authoritative source of its own state): reject a freshly received
 	// UNINSTALL unless the agent has been unenrolled, and while the agent is
@@ -224,10 +229,20 @@ func (ad *ActionDispatcher) Dispatch(ctx context.Context, detailsSetter details.
 	)
 
 	var reportedErr error
+	reverted := false
 	for _, action := range actions {
 		if err = ctx.Err(); err != nil {
 			ad.errCh <- err
 			return
+		}
+
+		// The REVERT_UNENROLL handler cancels the UNINSTALL actions still in the
+		// queue, but the due ones were already dequeued into this batch. Discard
+		// them too: a later UNENROLL in this batch would otherwise make them
+		// eligible again.
+		if reverted && action.Type() == fleetapi.ActionTypeUninstall && queuedUninstallIDs[action.ID()] {
+			ad.log.Infof("discarding uninstall action %s: the unenroll it belongs to was reverted", action.ID())
+			continue
 		}
 
 		// Re-check uninstall eligibility immediately before dispatching, using the
@@ -247,6 +262,7 @@ func (ad *ActionDispatcher) Dispatch(ctx context.Context, detailsSetter details.
 			continue
 		}
 
+		awaitingUninstall := action.Type() == fleetapi.ActionTypeRevertUnenroll && ad.wasUnenrolled != nil && ad.wasUnenrolled()
 		if err := ad.dispatchAction(ctx, action, acker); err != nil {
 			rAction, ok := action.(fleetapi.RetryableAction)
 			if ok && !errors.Is(err, fleetapi.ErrNotRetryable) {
@@ -257,6 +273,9 @@ func (ad *ActionDispatcher) Dispatch(ctx context.Context, detailsSetter details.
 			ad.log.Errorf("Failed to dispatch action id %q of type %q, error: %+v", action.ID(), action.Type(), err)
 			reportedErr = err
 			continue
+		}
+		if awaitingUninstall && !ad.wasUnenrolled() {
+			reverted = true
 		}
 		ad.log.Debugf("Successfully dispatched action: '%+v'", action)
 	}
@@ -530,6 +549,18 @@ func (ad *ActionDispatcher) queueContainsActionID(id string) bool {
 		}
 	}
 	return false
+}
+
+// queuedUninstallIDs returns the ids of the UNINSTALL actions in the
+// scheduled-action queue.
+func (ad *ActionDispatcher) queuedUninstallIDs() map[string]bool {
+	ids := make(map[string]bool)
+	for _, a := range ad.queue.Actions() {
+		if a.Type() == fleetapi.ActionTypeUninstall {
+			ids[a.ID()] = true
+		}
+	}
+	return ids
 }
 
 // reportUninstallPending notifies the registered observer of the UNINSTALL action

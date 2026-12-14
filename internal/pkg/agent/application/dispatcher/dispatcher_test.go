@@ -1463,6 +1463,68 @@ func TestDispatchRechecksEligibilityPerHandler(t *testing.T) {
 		upgradeHandler.AssertNotCalled(t, "Handle", mock.Anything, mock.Anything, mock.Anything)
 		assert.ErrorIs(t, queuedUpgrade.Err, errActionWhileAwaitingUninstall)
 	})
+
+	// revertBatch dispatches a REVERT_UNENROLL followed by a new UNENROLL and
+	// extra, on an agent awaiting uninstall with a due UNINSTALL queued. The
+	// revert leaves the awaiting-uninstall state only when reverts is true. It
+	// returns the UNINSTALL handler.
+	revertBatch := func(t *testing.T, reverts bool, extra ...fleetapi.Action) *mockHandler {
+		t.Helper()
+		queuedUninstall := &fleetapi.ActionUninstall{
+			ActionID:        "u1",
+			ActionType:      fleetapi.ActionTypeUninstall,
+			ActionStartTime: rfc(now.Add(-time.Minute)), // due
+		}
+		d := newTestDispatcher(t, queuedUninstall)
+
+		awaiting := true
+		d.SetWasUnenrolled(func() bool { return awaiting })
+
+		revertHandler := &mockHandler{}
+		revertHandler.On("Handle", mock.Anything, mock.Anything, mock.Anything).
+			Run(func(mock.Arguments) { awaiting = !reverts }).Return(nil).Once()
+		require.NoError(t, d.Register(&fleetapi.ActionRevertUnenroll{}, revertHandler))
+
+		unenrollHandler := &mockHandler{}
+		unenrollHandler.On("Handle", mock.Anything, mock.Anything, mock.Anything).
+			Run(func(mock.Arguments) { awaiting = true }).Return(nil).Once()
+		require.NoError(t, d.Register(&fleetapi.ActionUnenroll{}, unenrollHandler))
+
+		uninstallHandler := &mockHandler{}
+		uninstallHandler.On("Handle", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+		require.NoError(t, d.Register(&fleetapi.ActionUninstall{}, uninstallHandler))
+
+		actions := append([]fleetapi.Action{
+			&fleetapi.ActionRevertUnenroll{ActionID: "r1", ActionType: fleetapi.ActionTypeRevertUnenroll},
+			&fleetapi.ActionUnenroll{ActionID: "ue2", ActionType: fleetapi.ActionTypeUnenroll},
+		}, extra...)
+		go d.Dispatch(context.Background(), func(*details.Details) {}, &recordingAcker{}, actions...)
+		require.NoError(t, <-d.Errors())
+		assert.Empty(t, d.queue.Actions())
+		return uninstallHandler
+	}
+	uninstallIDs := func(h *mockHandler) []string {
+		var ids []string
+		for _, c := range h.Calls {
+			ids = append(ids, c.Arguments.Get(1).(fleetapi.Action).ID())
+		}
+		return ids
+	}
+
+	t.Run("a due uninstall dequeued in the same batch as a revert is discarded", func(t *testing.T) {
+		h := revertBatch(t, true)
+		assert.Empty(t, uninstallIDs(h), "the uninstall of the reverted unenroll must not run after a new unenroll")
+	})
+
+	t.Run("a due uninstall runs when the revert leaves the agent awaiting uninstall", func(t *testing.T) {
+		h := revertBatch(t, false)
+		assert.Equal(t, []string{"u1"}, uninstallIDs(h))
+	})
+
+	t.Run("a new uninstall in the same batch as a revert runs", func(t *testing.T) {
+		h := revertBatch(t, true, &fleetapi.ActionUninstall{ActionID: "u2", ActionType: fleetapi.ActionTypeUninstall})
+		assert.Equal(t, []string{"u2"}, uninstallIDs(h))
+	})
 }
 
 func TestReportUninstallPending(t *testing.T) {
