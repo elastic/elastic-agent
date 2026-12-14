@@ -49,7 +49,17 @@ type RevertUnenroll struct {
 	// provides the key captured at unenroll time.
 	signatureValidationKeyFn func() []byte
 
+	// revertedFn, when set, is called once the agent has left the
+	// awaiting-uninstall state. See SetRevertedFn.
+	revertedFn func()
+
 	nowFn func() time.Time
+}
+
+// SetRevertedFn sets a function called once the agent has left the
+// awaiting-uninstall state and the transition is persisted.
+func (h *RevertUnenroll) SetRevertedFn(fn func()) {
+	h.revertedFn = fn
 }
 
 // NewRevertUnenroll creates a new RevertUnenroll handler.
@@ -122,9 +132,9 @@ func (h *RevertUnenroll) Handle(ctx context.Context, a fleetapi.Action, ack acke
 	// Leave the awaiting-uninstall state. Clearing the UNENROLL marker flips
 	// wasUnenrolled() to false, which re-opens the dispatcher to POLICY_CHANGE so
 	// the policy Fleet re-sends reactivates the agent. The retained uninstall
-	// context is kept: until that policy restores the live protection key, the
-	// live key is still the one reset by the empty unenroll policy, so managed
-	// mode verifies signed actions with the key captured at unenroll time.
+	// context is kept: until the coordinator applies that policy, the live
+	// protection key is still the one reset by the empty unenroll policy, so
+	// managed mode verifies signed actions with the key captured at unenroll time.
 	//
 	// Any scheduled uninstall is cancelled, and the queue persisted, before the
 	// marker is cleared: a stale UNINSTALL left in the persisted queue of an agent
@@ -142,6 +152,9 @@ func (h *RevertUnenroll) Handle(ctx context.Context, a fleetapi.Action, ack acke
 		}
 		if err := h.stateStore.ClearAction(); err != nil {
 			return fmt.Errorf("failed to persist state while processing revert unenroll action %s: %w", action.ActionID, err)
+		}
+		if h.revertedFn != nil {
+			h.revertedFn()
 		}
 		h.log.Infof("revert unenroll action %s: agent left the awaiting-uninstall state and resumed normal operation", action.ActionID)
 	} else {

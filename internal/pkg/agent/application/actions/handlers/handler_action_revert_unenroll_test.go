@@ -100,10 +100,13 @@ func TestActionRevertUnenrollHandler(t *testing.T) {
 		q := &fakeUninstallQueue{cancelN: 1}
 		acker := &MockAcker{}
 		h := NewRevertUnenroll(log, &info.AgentInfo{}, st, q, func() []byte { return nil })
+		reverted := 0
+		h.SetRevertedFn(func() { reverted++ })
 
 		action := &fleetapi.ActionRevertUnenroll{ActionID: "r1", ActionType: fleetapi.ActionTypeRevertUnenroll}
 		require.NoError(t, h.Handle(ctx, action, acker))
 
+		assert.Equal(t, 1, reverted, "the reverted function must be called once the transition is persisted")
 		assert.Nil(t, st.Action(), "the unenroll marker must be cleared so the agent leaves the awaiting-uninstall state")
 		key, _, ok := st.UninstallContext()
 		assert.True(t, ok, "the retained uninstall context must be kept until the re-sent policy restores the live key")
@@ -251,11 +254,14 @@ func TestActionRevertUnenrollHandler(t *testing.T) {
 		q := &fakeUninstallQueue{}
 		acker := &MockAcker{}
 		h := NewRevertUnenroll(log, &info.AgentInfo{}, st, q, func() []byte { return nil })
+		reverted := 0
+		h.SetRevertedFn(func() { reverted++ })
 		action := &fleetapi.ActionRevertUnenroll{ActionID: "r1", ActionType: fleetapi.ActionTypeRevertUnenroll}
 
 		disk.fail = true
 		err := h.Handle(ctx, action, acker)
 		require.Error(t, err)
+		assert.Zero(t, reverted, "the reverted function must not be called when the save fails")
 		assert.NotErrorIs(t, err, fleetapi.ErrNotRetryable, "a failed save must be retried")
 		require.NotNil(t, st.Action(), "the in-memory state must not change when the save fails")
 		assert.Equal(t, fleetapi.ActionTypeUnenroll, st.Action().Type())

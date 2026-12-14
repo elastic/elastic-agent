@@ -7,6 +7,7 @@ package application
 import (
 	"context"
 	"fmt"
+	"sync/atomic"
 	"time"
 
 	"github.com/elastic/elastic-agent-client/v7/pkg/client"
@@ -73,6 +74,12 @@ type managedConfigManager struct {
 
 	ch    chan coordinator.ConfigChange
 	errCh chan error
+
+	// appliedPolicies counts the policies the coordinator has applied since the
+	// agent started, and appliedPoliciesAtRevert is its value when the last
+	// REVERT_UNENROLL was applied. See awaitingPolicyAfterRevert.
+	appliedPolicies         atomic.Uint64
+	appliedPoliciesAtRevert atomic.Uint64
 }
 
 func newManagedConfigManager(log *logger.Logger, agentInfo info.Agent, startupCfg, cfg *configuration.Configuration, storeSaver storage.Store, runtime *runtime.Manager, fleetInitTimeout time.Duration, topPath string, client *remote.Client, fleetAcker *fleet.Acker, actionAcker acker.Acker, retrier *retrier.Retrier, stateStore *store.StateStore, actionQueue *queue.ActionQueue, source ttl.ReadOnlySource, hostInfo hostinfo.Source, clientSetters ...actions.ClientSetter) (*managedConfigManager, error) {
@@ -469,8 +476,8 @@ func (m *managedConfigManager) uninstallSignatureValidationKey() []byte {
 
 // actionSignatureValidationKey returns the key used to verify signed actions
 // outside the awaiting-uninstall state. After a REVERT_UNENROLL and until the
-// policy Fleet re-sends is applied, the live protection key is still the one
-// reset by the empty unenroll policy, and an empty key skips cryptographic
+// coordinator applies a policy, the live protection key is still the one reset
+// by the empty unenroll policy, and an empty key skips cryptographic
 // verification, so the key captured at unenroll time is used instead; otherwise
 // the live protection key is used.
 func (m *managedConfigManager) actionSignatureValidationKey() []byte {
@@ -483,16 +490,22 @@ func (m *managedConfigManager) actionSignatureValidationKey() []byte {
 }
 
 // awaitingPolicyAfterRevert reports whether a REVERT_UNENROLL took the agent out
-// of the awaiting-uninstall state and no policy has been applied since. The
-// REVERT_UNENROLL clears the persisted action but keeps the uninstall context,
-// and applying a policy persists the POLICY_CHANGE as the action, so the state
-// survives a restart and ends with the first applied policy.
+// of the awaiting-uninstall state and the coordinator has not applied a policy,
+// and with it the protection configuration, since. Saving a POLICY_CHANGE is not
+// enough: the coordinator applies it later and can fail before installing its
+// protection configuration.
+//
+// The REVERT_UNENROLL keeps the persisted uninstall context. After a restart the
+// counters start from zero, so the state lasts until the first applied policy;
+// until then the live protection key is empty anyway.
 func (m *managedConfigManager) awaitingPolicyAfterRevert() bool {
-	if m.stateStore.Action() != nil {
+	if m.wasUnenrolled() {
 		return false
 	}
-	_, _, ok := m.stateStore.UninstallContext()
-	return ok
+	if _, _, ok := m.stateStore.UninstallContext(); !ok {
+		return false
+	}
+	return m.appliedPolicies.Load() == m.appliedPoliciesAtRevert.Load()
 }
 
 // captureUninstallContext returns the security context (signature validation key
@@ -612,6 +625,7 @@ func (m *managedConfigManager) initDispatcher(canceller context.CancelFunc) *han
 		m.coord,
 	)
 
+	policyChanger.SetPolicyAppliedFn(func() { m.appliedPolicies.Add(1) })
 	m.dispatcher.MustRegister(
 		&fleetapi.ActionPolicyChange{},
 		policyChanger,
@@ -645,15 +659,21 @@ func (m *managedConfigManager) initDispatcher(canceller context.CancelFunc) *han
 	// operation. While awaiting, the live protection key has been reset by the
 	// empty unenroll policy, so verify the REVERT_UNENROLL signature with the key
 	// captured at unenroll time (the same key used for the UNINSTALL).
+	revertUnenrollHandler := handlers.NewRevertUnenroll(
+		m.log,
+		m.agentInfo,
+		m.stateStore,
+		m.actionQueue,
+		m.uninstallSignatureValidationKey,
+	)
+	// Keep verifying with the retained key until the coordinator applies a policy
+	// after this revert (see awaitingPolicyAfterRevert).
+	revertUnenrollHandler.SetRevertedFn(func() {
+		m.appliedPoliciesAtRevert.Store(m.appliedPolicies.Load())
+	})
 	m.dispatcher.MustRegister(
 		&fleetapi.ActionRevertUnenroll{},
-		handlers.NewRevertUnenroll(
-			m.log,
-			m.agentInfo,
-			m.stateStore,
-			m.actionQueue,
-			m.uninstallSignatureValidationKey,
-		),
+		revertUnenrollHandler,
 	)
 
 	m.dispatcher.MustRegister(

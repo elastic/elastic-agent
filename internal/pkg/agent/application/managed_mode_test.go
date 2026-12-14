@@ -380,14 +380,38 @@ func TestManagedConfigManager_actionSignatureValidationKey(t *testing.T) {
 			"an UNENROLL before the re-sent policy is applied must capture the retained key, not the empty live one")
 	})
 
-	t.Run("after a policy is applied the live key is used", func(t *testing.T) {
+	t.Run("a saved policy the coordinator has not applied keeps the retained key", func(t *testing.T) {
 		ss := newTestStateStore(t)
 		ss.SetUninstallContext([]byte("captured-key"), true)
 		require.NoError(t, ss.SaveAction(&fleetapi.ActionPolicyChange{ActionID: "p1", ActionType: fleetapi.ActionTypePolicyChange}))
 		m := &managedConfigManager{log: log, coord: &coordinator.Coordinator{}, stateStore: ss}
 
+		assert.Equal(t, []byte("captured-key"), m.actionSignatureValidationKey(),
+			"the policy handler saves the policy before the coordinator installs its protection configuration")
+	})
+
+	t.Run("after the coordinator applies a policy the live key is used", func(t *testing.T) {
+		ss := newTestStateStore(t)
+		ss.SetUninstallContext([]byte("captured-key"), true)
+		require.NoError(t, ss.SaveAction(&fleetapi.ActionPolicyChange{ActionID: "p1", ActionType: fleetapi.ActionTypePolicyChange}))
+		m := &managedConfigManager{log: log, coord: &coordinator.Coordinator{}, stateStore: ss}
+		m.appliedPolicies.Add(1)
+
 		assert.Nil(t, m.actionSignatureValidationKey(),
 			"the applied policy's protection key, empty here, must be used once it is applied")
+	})
+
+	t.Run("a policy applied before the revert does not end the fallback", func(t *testing.T) {
+		ss := newTestStateStore(t)
+		ss.SetUninstallContext([]byte("captured-key"), true)
+		require.NoError(t, ss.Save())
+		m := &managedConfigManager{log: log, coord: &coordinator.Coordinator{}, stateStore: ss}
+		m.appliedPolicies.Add(1)
+		m.appliedPoliciesAtRevert.Store(m.appliedPolicies.Load())
+
+		assert.Equal(t, []byte("captured-key"), m.actionSignatureValidationKey())
+		m.appliedPolicies.Add(1)
+		assert.Nil(t, m.actionSignatureValidationKey(), "a policy applied after the revert ends the fallback")
 	})
 }
 
