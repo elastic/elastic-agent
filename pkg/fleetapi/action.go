@@ -18,9 +18,13 @@ import (
 
 const (
 	// ActionTypeUnknown is a client-side catch-all for unrecognized action types (not in Fleet Server spec).
-	ActionTypeUnknown              = "UNKNOWN"
-	ActionTypeUpgrade              = string(api.UPGRADE)
-	ActionTypeUnenroll             = string(api.UNENROLL)
+	ActionTypeUnknown  = "UNKNOWN"
+	ActionTypeUpgrade  = string(api.UPGRADE)
+	ActionTypeUnenroll = string(api.UNENROLL)
+	// ActionTypeRevertUnenroll mirrors the Fleet Server REVERT_UNENROLL action
+	// type. It is a literal rather than string(api.REVERTUNENROLL) until the
+	// pinned fleet-server/pkg/api release includes the constant.
+	ActionTypeRevertUnenroll       = "REVERT_UNENROLL"
 	ActionTypePolicyChange         = string(api.POLICYCHANGE)
 	ActionTypePolicyReassign       = string(api.POLICYREASSIGN)
 	ActionTypeSettings             = string(api.SETTINGS)
@@ -111,6 +115,8 @@ func NewAction(actionType string) Action {
 		action = &ActionPolicyReassign{}
 	case ActionTypeSettings:
 		action = &ActionSettings{}
+	case ActionTypeRevertUnenroll:
+		action = &ActionRevertUnenroll{}
 	case ActionTypeUnenroll:
 		action = &ActionUnenroll{}
 	case ActionTypeUpgrade:
@@ -668,6 +674,53 @@ func (a *ActionUnenroll) AckEvent(agentID string, ts time.Time) api.AckRequest_E
 
 // MarshalMap marshals ActionUnenroll into a corresponding map
 func (a *ActionUnenroll) MarshalMap() (map[string]interface{}, error) {
+	var res map[string]interface{}
+	err := mapstructure.Decode(a, &res)
+	return res, err
+}
+
+// ActionRevertUnenroll is a request to return an agent that was unenrolled as
+// the first step of a remote uninstall back to normal operation. It carries no
+// data; the agent clears its awaiting-uninstall state and resumes applying its
+// policy (re-sent by Fleet Server). The action is signed so the agent can
+// verify it.
+type ActionRevertUnenroll struct {
+	ActionID   string  `json:"id" yaml:"id" mapstructure:"id"`
+	ActionType string  `json:"type" yaml:"type" mapstructure:"type"`
+	Signature  *Signed `json:"signed,omitempty" yaml:"signed,omitempty" mapstructure:"signed,omitempty"`
+}
+
+func (a *ActionRevertUnenroll) String() string {
+	var s strings.Builder
+	s.WriteString("id: ")
+	s.WriteString(a.ActionID)
+	s.WriteString(", type: ")
+	s.WriteString(a.ActionType)
+	return s.String()
+}
+
+// Type returns the type of the Action.
+func (a *ActionRevertUnenroll) Type() string {
+	return a.ActionType
+}
+
+// ID returns the ID of the Action.
+func (a *ActionRevertUnenroll) ID() string {
+	return a.ActionID
+}
+
+// Signed returns the action signature, allowing the REVERT_UNENROLL action's
+// signature to be verified in-agent (see internal/pkg/agent/protection).
+func (a *ActionRevertUnenroll) Signed() *Signed {
+	return a.Signature
+}
+
+func (a *ActionRevertUnenroll) AckEvent(agentID string, ts time.Time) api.AckRequest_Events_Item {
+	return newAckEvent(a.ActionID, a.ActionType, agentID, ts)
+}
+
+// MarshalMap marshals ActionRevertUnenroll into a corresponding map.
+func (a *ActionRevertUnenroll) MarshalMap() (map[string]interface{}, error) {
 	var res map[string]interface{}
 	err := mapstructure.Decode(a, &res)
 	return res, err

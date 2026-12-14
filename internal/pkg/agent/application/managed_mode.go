@@ -613,6 +613,21 @@ func (m *managedConfigManager) initDispatcher(canceller context.CancelFunc) *han
 		unenrollHandler,
 	)
 
+	// REVERT_UNENROLL returns an agent awaiting a remote uninstall to normal
+	// operation. While awaiting, the live protection key has been reset by the
+	// empty unenroll policy, so verify the REVERT_UNENROLL signature with the key
+	// captured at unenroll time (the same key used for the UNINSTALL).
+	m.dispatcher.MustRegister(
+		&fleetapi.ActionRevertUnenroll{},
+		handlers.NewRevertUnenroll(
+			m.log,
+			m.agentInfo,
+			m.stateStore,
+			m.actionQueue,
+			m.uninstallSignatureValidationKey,
+		),
+	)
+
 	m.dispatcher.MustRegister(
 		&fleetapi.ActionUpgrade{},
 		handlers.NewUpgrade(m.log, m.coord),

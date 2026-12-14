@@ -72,7 +72,7 @@ func TestGateUninstallActions(t *testing.T) {
 		assert.Equal(t, 1, acker.committed, "rejection acks are flushed")
 	})
 
-	t.Run("while awaiting uninstall only UNINSTALL/CANCEL/REQUEST_DIAGNOSTICS/UNENROLL are allowed", func(t *testing.T) {
+	t.Run("while awaiting uninstall only UNINSTALL/CANCEL/REQUEST_DIAGNOSTICS/UNENROLL/REVERT_UNENROLL are allowed", func(t *testing.T) {
 		d := &ActionDispatcher{log: log}
 		d.SetWasUnenrolled(func() bool { return true })
 
@@ -84,6 +84,9 @@ func TestGateUninstallActions(t *testing.T) {
 		// finish an unenroll interrupted by a crash (Fleet keeps resending it until
 		// it is acked; re-running is idempotent).
 		unenroll := &fleetapi.ActionUnenroll{ActionID: "ue1", ActionType: fleetapi.ActionTypeUnenroll}
+		// REVERT_UNENROLL is allowed through: it returns the agent to normal
+		// operation.
+		revert := &fleetapi.ActionRevertUnenroll{ActionID: "re1", ActionType: fleetapi.ActionTypeRevertUnenroll}
 		// POLICY_CHANGE, SETTINGS and POLICY_REASSIGN are rejected while awaiting
 		// uninstall and must record the error so Fleet does not treat them as
 		// successfully applied.
@@ -92,9 +95,9 @@ func TestGateUninstallActions(t *testing.T) {
 		reassign := &fleetapi.ActionPolicyReassign{ActionID: "pr1", ActionType: fleetapi.ActionTypePolicyReassign}
 		acker := &recordingAcker{}
 
-		kept := d.gateUninstallActions(ctx, []fleetapi.Action{upgrade, uninstall, cancel, diag, unenroll, policy, settings, reassign}, acker)
+		kept := d.gateUninstallActions(ctx, []fleetapi.Action{upgrade, uninstall, cancel, diag, unenroll, revert, policy, settings, reassign}, acker)
 
-		assert.Equal(t, []string{"u1", "c1", "d1", "ue1"}, ids(kept), "allowed actions pass through")
+		assert.Equal(t, []string{"u1", "c1", "d1", "ue1", "re1"}, ids(kept), "allowed actions pass through")
 		assert.Equal(t, []string{"up1", "p1", "s1", "pr1"}, ids(acker.acked), "the disallowed actions are rejected and acked")
 		assert.ErrorIs(t, upgrade.Err, errActionWhileAwaitingUninstall)
 		assert.ErrorIs(t, policy.Err, errActionWhileAwaitingUninstall,

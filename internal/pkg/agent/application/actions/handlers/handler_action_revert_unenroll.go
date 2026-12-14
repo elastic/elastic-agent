@@ -1,0 +1,114 @@
+// Copyright Elasticsearch B.V. and/or licensed to Elasticsearch B.V. under one
+// or more contributor license agreements. Licensed under the Elastic License 2.0;
+// you may not use this file except in compliance with the Elastic License 2.0.
+
+package handlers
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/elastic/elastic-agent/internal/pkg/agent/application/info"
+	"github.com/elastic/elastic-agent/internal/pkg/agent/protection"
+	"github.com/elastic/elastic-agent/internal/pkg/fleetapi/acker"
+	"github.com/elastic/elastic-agent/pkg/core/logger"
+	"github.com/elastic/elastic-agent/pkg/fleetapi"
+)
+
+// revertUnenrollStateStore is the subset of the state store used by the
+// RevertUnenroll handler.
+type revertUnenrollStateStore interface {
+	Action() fleetapi.Action
+	ClearAction()
+	ClearUninstallContext()
+	Save() error
+}
+
+// scheduledUninstallCanceller cancels scheduled actions of a given type from the
+// persisted action queue.
+type scheduledUninstallCanceller interface {
+	CancelType(actionType string) int
+	Save() error
+}
+
+// RevertUnenroll is a handler for the REVERT_UNENROLL action. It returns an
+// agent that was unenrolled as the first step of a remote uninstall back to
+// normal operation: it clears the awaiting-uninstall state so the agent stops
+// gating actions and applies the policy Fleet re-sends. Receiving it when the
+// agent is not awaiting a remote uninstall is a no-op, which also makes a
+// redelivered REVERT_UNENROLL idempotent.
+type RevertUnenroll struct {
+	log        *logger.Logger
+	agentInfo  info.Agent
+	stateStore revertUnenrollStateStore
+	queue      scheduledUninstallCanceller
+
+	// signatureValidationKeyFn returns the key used to verify the REVERT_UNENROLL
+	// action signature. While the agent is awaiting a remote uninstall the live
+	// protection key has been reset by the empty unenroll policy, so managed mode
+	// overrides this with the key captured at unenroll time.
+	signatureValidationKeyFn func() []byte
+}
+
+// NewRevertUnenroll creates a new RevertUnenroll handler.
+func NewRevertUnenroll(
+	log *logger.Logger,
+	agentInfo info.Agent,
+	stateStore revertUnenrollStateStore,
+	queue scheduledUninstallCanceller,
+	signatureValidationKeyFn func() []byte,
+) *RevertUnenroll {
+	return &RevertUnenroll{
+		log:                      log,
+		agentInfo:                agentInfo,
+		stateStore:               stateStore,
+		queue:                    queue,
+		signatureValidationKeyFn: signatureValidationKeyFn,
+	}
+}
+
+// Handle handles the REVERT_UNENROLL action.
+func (h *RevertUnenroll) Handle(ctx context.Context, a fleetapi.Action, ack acker.Acker) error {
+	h.log.Debugf("handlerRevertUnenroll: action '%+v' received", a)
+	action, ok := a.(*fleetapi.ActionRevertUnenroll)
+	if !ok {
+		return fmt.Errorf("invalid type, expected ActionRevertUnenroll and received %T", a)
+	}
+
+	// Verify the signature before changing any state. When a signature validation
+	// key is configured (tamper protection), the action must be signed and valid.
+	// The error is returned (not acked) so a tampered action is never acknowledged.
+	if _, err := protection.VerifyActionSignature(action, h.signatureValidationKeyFn(), h.agentInfo.AgentID()); err != nil {
+		return fmt.Errorf("revert unenroll action %s rejected: signature verification failed: %w", action.ActionID, err)
+	}
+
+	// Leave the awaiting-uninstall state. Clearing the UNENROLL marker flips
+	// wasUnenrolled() to false, which re-opens the dispatcher to POLICY_CHANGE so
+	// the policy Fleet re-sends reactivates the agent; clearing the retained
+	// uninstall context drops the captured signing key and eligibility. Any
+	// scheduled uninstall is cancelled so it cannot fire after reactivation.
+	if cur := h.stateStore.Action(); cur != nil && cur.Type() == fleetapi.ActionTypeUnenroll {
+		h.stateStore.ClearAction()
+		h.stateStore.ClearUninstallContext()
+		if err := h.stateStore.Save(); err != nil {
+			return fmt.Errorf("failed to persist state while processing revert unenroll action %s: %w", action.ActionID, err)
+		}
+		if n := h.queue.CancelType(fleetapi.ActionTypeUninstall); n > 0 {
+			h.log.Infof("revert unenroll action %s cancelled %d scheduled uninstall action(s)", action.ActionID, n)
+			if err := h.queue.Save(); err != nil {
+				h.log.Warnf("revert unenroll action %s: failed to persist action queue: %v", action.ActionID, err)
+			}
+		}
+		h.log.Infof("revert unenroll action %s: agent left the awaiting-uninstall state and resumed normal operation", action.ActionID)
+	} else {
+		h.log.Debugf("revert unenroll action %s: agent is not awaiting a remote uninstall, nothing to clear", action.ActionID)
+	}
+
+	if err := ack.Ack(ctx, action); err != nil {
+		h.log.Errorf("failed to acknowledge REVERT_UNENROLL action with id '%s'", action.ActionID)
+	} else if err := ack.Commit(ctx); err != nil {
+		h.log.Errorf("failed to commit acker after acknowledging action with id '%s'", action.ActionID)
+	}
+
+	return nil
+}

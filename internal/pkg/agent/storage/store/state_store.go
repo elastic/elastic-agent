@@ -223,6 +223,35 @@ func (s *StateStore) SetAction(a fleetapi.Action) {
 	}
 }
 
+// ClearAction removes the persisted fleet action (the last POLICY_CHANGE or
+// UNENROLL). It is used by the REVERT_UNENROLL handler to leave the
+// awaiting-uninstall state so wasUnenrolled() no longer reports the agent as
+// unenrolled.
+func (s *StateStore) ClearAction() {
+	s.mx.Lock()
+	defer s.mx.Unlock()
+
+	if s.state.ActionSerializer.Action == nil {
+		return
+	}
+	s.dirty = true
+	s.state.ActionSerializer.Action = nil
+}
+
+// ClearUninstallContext removes the retained uninstall security context. It is
+// used by the REVERT_UNENROLL handler so the agent no longer carries the
+// signing key and advertised eligibility captured at unenroll time.
+func (s *StateStore) ClearUninstallContext() {
+	s.mx.Lock()
+	defer s.mx.Unlock()
+
+	if s.state.UninstallContext == nil {
+		return
+	}
+	s.dirty = true
+	s.state.UninstallContext = nil
+}
+
 // SetPendingAckAction stores an action that must be acknowledged after a
 // restart. It accepts ActionRestart. Any other type is silently discarded.
 func (s *StateStore) SetPendingAckAction(a fleetapi.Action) {
