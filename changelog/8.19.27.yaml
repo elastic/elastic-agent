@@ -6,13 +6,6 @@ entries:
       component: elastic-agent
       pr:
         - https://github.com/elastic/elastic-agent/pull/17322
-        - https://github.com/elastic/elastic-agent/pull/18383
-        - https://github.com/elastic/elastic-agent/pull/17916
-        - https://github.com/elastic/elastic-agent/pull/18485
-        - https://github.com/elastic/elastic-agent/pull/18503
-        - https://github.com/elastic/elastic-agent/pull/18520
-        - https://github.com/elastic/elastic-agent/pull/18550
-        - https://github.com/elastic/elastic-agent/pull/18562
       issue: []
       impact: ""
       action: ""
@@ -26,21 +19,7 @@ entries:
       component: elastic-agent
       pr:
         - https://github.com/elastic/elastic-agent/pull/17952
-        - https://github.com/elastic/elastic-agent/pull/17854
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18383
-        - https://github.com/elastic/elastic-agent/pull/17916
-        - https://github.com/elastic/elastic-agent/pull/18411
-        - https://github.com/elastic/elastic-agent/pull/18402
-        - https://github.com/elastic/elastic-agent/pull/18485
-        - https://github.com/elastic/elastic-agent/pull/18503
-        - https://github.com/elastic/elastic-agent/pull/18520
-        - https://github.com/elastic/elastic-agent/pull/18550
-        - https://github.com/elastic/elastic-agent/pull/18562
-      issue:
-        - https://github.com/elastic/elastic-agent/issues/17357
-        - https://github.com/elastic/elastic-agent/issues/18401
+      issue: []
       impact: ""
       action: ""
       timestamp: 1794327136
@@ -53,22 +32,7 @@ entries:
       component: elastic-agent
       pr:
         - https://github.com/elastic/elastic-agent/pull/17977
-        - https://github.com/elastic/elastic-agent/pull/17854
-        - https://github.com/elastic/elastic-agent/pull/18254
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18383
-        - https://github.com/elastic/elastic-agent/pull/17916
-        - https://github.com/elastic/elastic-agent/pull/18411
-        - https://github.com/elastic/elastic-agent/pull/18402
-        - https://github.com/elastic/elastic-agent/pull/18485
-        - https://github.com/elastic/elastic-agent/pull/18503
-        - https://github.com/elastic/elastic-agent/pull/18520
-        - https://github.com/elastic/elastic-agent/pull/18550
-        - https://github.com/elastic/elastic-agent/pull/18562
-      issue:
-        - https://github.com/elastic/elastic-agent/issues/17357
-        - https://github.com/elastic/elastic-agent/issues/18401
+      issue: []
       impact: ""
       action: ""
       timestamp: 1794493710
@@ -85,22 +49,7 @@ entries:
       component: elastic-agent
       pr:
         - https://github.com/elastic/elastic-agent/pull/17977
-        - https://github.com/elastic/elastic-agent/pull/17854
-        - https://github.com/elastic/elastic-agent/pull/18254
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18383
-        - https://github.com/elastic/elastic-agent/pull/17916
-        - https://github.com/elastic/elastic-agent/pull/18411
-        - https://github.com/elastic/elastic-agent/pull/18402
-        - https://github.com/elastic/elastic-agent/pull/18485
-        - https://github.com/elastic/elastic-agent/pull/18503
-        - https://github.com/elastic/elastic-agent/pull/18520
-        - https://github.com/elastic/elastic-agent/pull/18550
-        - https://github.com/elastic/elastic-agent/pull/18562
-      issue:
-        - https://github.com/elastic/elastic-agent/issues/17357
-        - https://github.com/elastic/elastic-agent/issues/18401
+      issue: []
       impact: |
         An EDOT Collector configuration that sets any of the removed settings on an `elasticsearch` exporter fails to load,
         and the Collector does not start.
@@ -124,22 +73,7 @@ entries:
       component: elastic-agent
       pr:
         - https://github.com/elastic/elastic-agent/pull/17977
-        - https://github.com/elastic/elastic-agent/pull/17854
-        - https://github.com/elastic/elastic-agent/pull/18254
-        - https://github.com/elastic/elastic-agent/pull/18257
-        - https://github.com/elastic/elastic-agent/pull/18125
-        - https://github.com/elastic/elastic-agent/pull/18383
-        - https://github.com/elastic/elastic-agent/pull/17916
-        - https://github.com/elastic/elastic-agent/pull/18411
-        - https://github.com/elastic/elastic-agent/pull/18402
-        - https://github.com/elastic/elastic-agent/pull/18485
-        - https://github.com/elastic/elastic-agent/pull/18503
-        - https://github.com/elastic/elastic-agent/pull/18520
-        - https://github.com/elastic/elastic-agent/pull/18550
-        - https://github.com/elastic/elastic-agent/pull/18562
-      issue:
-        - https://github.com/elastic/elastic-agent/issues/17357
-        - https://github.com/elastic/elastic-agent/issues/18401
+      issue: []
       impact: |
         An EDOT Collector configuration that sets any of the removed settings fails to load, and the Collector does not start.
       action: |
@@ -156,21 +90,8 @@ entries:
         with this change no longer run on macOS 12.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17854
-        - https://github.com/elastic/elastic-agent/pull/18257
         - https://github.com/elastic/elastic-agent/pull/18271
-        - https://github.com/elastic/elastic-agent/pull/18383
-        - https://github.com/elastic/elastic-agent/pull/17916
-        - https://github.com/elastic/elastic-agent/pull/18411
-        - https://github.com/elastic/elastic-agent/pull/18402
-        - https://github.com/elastic/elastic-agent/pull/18485
-        - https://github.com/elastic/elastic-agent/pull/18503
-        - https://github.com/elastic/elastic-agent/pull/18520
-        - https://github.com/elastic/elastic-agent/pull/18550
-        - https://github.com/elastic/elastic-agent/pull/18562
-      issue:
-        - https://github.com/elastic/elastic-agent/issues/17357
-        - https://github.com/elastic/elastic-agent/issues/18401
+      issue: []
       impact: ""
       action: ""
       timestamp: 1795692915
@@ -190,21 +111,8 @@ entries:
         See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52551
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17854
-        - https://github.com/elastic/elastic-agent/pull/18257
         - https://github.com/elastic/elastic-agent/pull/18291
-        - https://github.com/elastic/elastic-agent/pull/18383
-        - https://github.com/elastic/elastic-agent/pull/17916
-        - https://github.com/elastic/elastic-agent/pull/18411
-        - https://github.com/elastic/elastic-agent/pull/18402
-        - https://github.com/elastic/elastic-agent/pull/18485
-        - https://github.com/elastic/elastic-agent/pull/18503
-        - https://github.com/elastic/elastic-agent/pull/18520
-        - https://github.com/elastic/elastic-agent/pull/18550
-        - https://github.com/elastic/elastic-agent/pull/18562
-      issue:
-        - https://github.com/elastic/elastic-agent/issues/17357
-        - https://github.com/elastic/elastic-agent/issues/18401
+      issue: []
       impact: |
         EDOT Collector configurations that rely on the exporter's default retry settings retry more failures,
         which can produce duplicate documents.
@@ -225,21 +133,8 @@ entries:
         See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52325
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17854
-        - https://github.com/elastic/elastic-agent/pull/18257
         - https://github.com/elastic/elastic-agent/pull/18291
-        - https://github.com/elastic/elastic-agent/pull/18383
-        - https://github.com/elastic/elastic-agent/pull/17916
-        - https://github.com/elastic/elastic-agent/pull/18411
-        - https://github.com/elastic/elastic-agent/pull/18402
-        - https://github.com/elastic/elastic-agent/pull/18485
-        - https://github.com/elastic/elastic-agent/pull/18503
-        - https://github.com/elastic/elastic-agent/pull/18520
-        - https://github.com/elastic/elastic-agent/pull/18550
-        - https://github.com/elastic/elastic-agent/pull/18562
-      issue:
-        - https://github.com/elastic/elastic-agent/issues/17357
-        - https://github.com/elastic/elastic-agent/issues/18401
+      issue: []
       impact: |
         Dashboards, alerts, queries or processors that match on the previous unit strings no longer match.
       action: |
@@ -258,21 +153,8 @@ entries:
         See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52858
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17854
-        - https://github.com/elastic/elastic-agent/pull/18257
         - https://github.com/elastic/elastic-agent/pull/18291
-        - https://github.com/elastic/elastic-agent/pull/18383
-        - https://github.com/elastic/elastic-agent/pull/17916
-        - https://github.com/elastic/elastic-agent/pull/18411
-        - https://github.com/elastic/elastic-agent/pull/18402
-        - https://github.com/elastic/elastic-agent/pull/18485
-        - https://github.com/elastic/elastic-agent/pull/18503
-        - https://github.com/elastic/elastic-agent/pull/18520
-        - https://github.com/elastic/elastic-agent/pull/18550
-        - https://github.com/elastic/elastic-agent/pull/18562
-      issue:
-        - https://github.com/elastic/elastic-agent/issues/17357
-        - https://github.com/elastic/elastic-agent/issues/18401
+      issue: []
       impact: |
         Dashboards, alerts, queries, ingest pipelines or processors that use `error.message` from Azure logs
         decoded by the extension no longer find it.
@@ -292,21 +174,8 @@ entries:
         See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/53273
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17854
-        - https://github.com/elastic/elastic-agent/pull/18257
         - https://github.com/elastic/elastic-agent/pull/18291
-        - https://github.com/elastic/elastic-agent/pull/18383
-        - https://github.com/elastic/elastic-agent/pull/17916
-        - https://github.com/elastic/elastic-agent/pull/18411
-        - https://github.com/elastic/elastic-agent/pull/18402
-        - https://github.com/elastic/elastic-agent/pull/18485
-        - https://github.com/elastic/elastic-agent/pull/18503
-        - https://github.com/elastic/elastic-agent/pull/18520
-        - https://github.com/elastic/elastic-agent/pull/18550
-        - https://github.com/elastic/elastic-agent/pull/18562
-      issue:
-        - https://github.com/elastic/elastic-agent/issues/17357
-        - https://github.com/elastic/elastic-agent/issues/18401
+      issue: []
       impact: |
         Senders that use another encoding or framed Snappy streams have their requests rejected.
       action: |
@@ -324,21 +193,8 @@ entries:
         See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52922
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17854
-        - https://github.com/elastic/elastic-agent/pull/18257
         - https://github.com/elastic/elastic-agent/pull/18291
-        - https://github.com/elastic/elastic-agent/pull/18383
-        - https://github.com/elastic/elastic-agent/pull/17916
-        - https://github.com/elastic/elastic-agent/pull/18411
-        - https://github.com/elastic/elastic-agent/pull/18402
-        - https://github.com/elastic/elastic-agent/pull/18485
-        - https://github.com/elastic/elastic-agent/pull/18503
-        - https://github.com/elastic/elastic-agent/pull/18520
-        - https://github.com/elastic/elastic-agent/pull/18550
-        - https://github.com/elastic/elastic-agent/pull/18562
-      issue:
-        - https://github.com/elastic/elastic-agent/issues/17357
-        - https://github.com/elastic/elastic-agent/issues/18401
+      issue: []
       impact: |
         The Collector fails to start if the configuration sets `partition_processing.max_buffered_batches`.
       action: |
@@ -356,21 +212,8 @@ entries:
         See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/53137
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17854
-        - https://github.com/elastic/elastic-agent/pull/18257
         - https://github.com/elastic/elastic-agent/pull/18291
-        - https://github.com/elastic/elastic-agent/pull/18383
-        - https://github.com/elastic/elastic-agent/pull/17916
-        - https://github.com/elastic/elastic-agent/pull/18411
-        - https://github.com/elastic/elastic-agent/pull/18402
-        - https://github.com/elastic/elastic-agent/pull/18485
-        - https://github.com/elastic/elastic-agent/pull/18503
-        - https://github.com/elastic/elastic-agent/pull/18520
-        - https://github.com/elastic/elastic-agent/pull/18550
-        - https://github.com/elastic/elastic-agent/pull/18562
-      issue:
-        - https://github.com/elastic/elastic-agent/issues/17357
-        - https://github.com/elastic/elastic-agent/issues/18401
+      issue: []
       impact: |
         Objects larger than the limit that use a non-streaming decoder are no longer processed.
       action: |
@@ -387,21 +230,8 @@ entries:
         See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52807
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17854
-        - https://github.com/elastic/elastic-agent/pull/18257
         - https://github.com/elastic/elastic-agent/pull/18291
-        - https://github.com/elastic/elastic-agent/pull/18383
-        - https://github.com/elastic/elastic-agent/pull/17916
-        - https://github.com/elastic/elastic-agent/pull/18411
-        - https://github.com/elastic/elastic-agent/pull/18402
-        - https://github.com/elastic/elastic-agent/pull/18485
-        - https://github.com/elastic/elastic-agent/pull/18503
-        - https://github.com/elastic/elastic-agent/pull/18520
-        - https://github.com/elastic/elastic-agent/pull/18550
-        - https://github.com/elastic/elastic-agent/pull/18562
-      issue:
-        - https://github.com/elastic/elastic-agent/issues/17357
-        - https://github.com/elastic/elastic-agent/issues/18401
+      issue: []
       impact: |
         Mappings, queries or processors that expect `gcp.cloud_run.job.task_index` to be a string can fail
         or stop matching.
@@ -416,21 +246,8 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17854
-        - https://github.com/elastic/elastic-agent/pull/18257
         - https://github.com/elastic/elastic-agent/pull/18291
-        - https://github.com/elastic/elastic-agent/pull/18383
-        - https://github.com/elastic/elastic-agent/pull/17916
-        - https://github.com/elastic/elastic-agent/pull/18411
-        - https://github.com/elastic/elastic-agent/pull/18402
-        - https://github.com/elastic/elastic-agent/pull/18485
-        - https://github.com/elastic/elastic-agent/pull/18503
-        - https://github.com/elastic/elastic-agent/pull/18520
-        - https://github.com/elastic/elastic-agent/pull/18550
-        - https://github.com/elastic/elastic-agent/pull/18562
-      issue:
-        - https://github.com/elastic/elastic-agent/issues/17357
-        - https://github.com/elastic/elastic-agent/issues/18401
+      issue: []
       impact: ""
       action: ""
       timestamp: 1795998274
