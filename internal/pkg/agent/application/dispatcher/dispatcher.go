@@ -162,7 +162,9 @@ func (ad *ActionDispatcher) key(a fleetapi.Action) reflect.Type {
 //
 // The actions are processed in parts that each end with a REVERT_UNENROLL, so
 // the actions received after a revert are gated, scheduled and queued only
-// once the revert has run, and the revert cannot cancel or enable them.
+// once the revert has run, and the revert cannot cancel or enable them. Due
+// queued actions are dequeued only in the last part, so they still run after
+// every received action and after every CANCEL in the batch.
 func (ad *ActionDispatcher) Dispatch(ctx context.Context, detailsSetter details.Observer, acker acker.Acker, actions ...fleetapi.Action) {
 	var err error
 	span, ctx := apm.StartSpan(ctx, "dispatch", "app.internal")
@@ -173,8 +175,9 @@ func (ad *ActionDispatcher) Dispatch(ctx context.Context, detailsSetter details.
 
 	dispatched := false
 	var reportedErr error
-	for _, part := range splitAfterRevertUnenroll(actions) {
-		partDispatched, partErr, ctxErr := ad.dispatchPart(ctx, detailsSetter, acker, part)
+	parts := splitAfterRevertUnenroll(actions)
+	for i, part := range parts {
+		partDispatched, partErr, ctxErr := ad.dispatchPart(ctx, detailsSetter, acker, part, i == len(parts)-1)
 		if ctxErr != nil {
 			err = ctxErr
 			ad.errCh <- ctxErr
@@ -212,10 +215,11 @@ func splitAfterRevertUnenroll(actions []fleetapi.Action) [][]fleetapi.Action {
 	return parts
 }
 
-// dispatchPart handles one part of a Dispatch call. It reports whether any
-// action was dispatched, the error to report for them, and the context error
-// that aborted the dispatch, if any.
-func (ad *ActionDispatcher) dispatchPart(ctx context.Context, detailsSetter details.Observer, acker acker.Acker, actions []fleetapi.Action) (bool, error, error) {
+// dispatchPart handles one part of a Dispatch call, dequeuing the due queued
+// actions only when dequeue is set. It reports whether any action was
+// dispatched, the error to report for them, and the context error that aborted
+// the dispatch, if any.
+func (ad *ActionDispatcher) dispatchPart(ctx context.Context, detailsSetter details.Observer, acker acker.Acker, actions []fleetapi.Action, dequeue bool) (bool, error, error) {
 	now := time.Now().UTC()
 
 	upgradeDetailsNeedUpdate := false
@@ -245,7 +249,9 @@ func (ad *ActionDispatcher) dispatchPart(ctx context.Context, detailsSetter deta
 	actions = ad.dispatchCancelActions(ctx, actions, &upgradeDetailsNeedUpdate, acker)
 
 	// gather queued actions that need to be dispatched and separate expired actions
-	actions = ad.mergeWithQueuedActions(now, actions, &upgradeDetailsNeedUpdate)
+	if dequeue {
+		actions = ad.mergeWithQueuedActions(now, actions, &upgradeDetailsNeedUpdate)
+	}
 
 	if upgradeDetailsNeedUpdate {
 		upgradeDetailsNeedUpdate = false
@@ -279,8 +285,9 @@ func (ad *ActionDispatcher) dispatchPart(ctx context.Context, detailsSetter deta
 			return false, nil, err
 		}
 
-		// A part ends with its REVERT_UNENROLL, so an UNINSTALL dispatched after
-		// it was dequeued from the queue and belongs to the reverted unenroll. The
+		// Dequeued actions follow the received ones, and a part ends with its
+		// received REVERT_UNENROLL, so an UNINSTALL dispatched after a revert was
+		// dequeued from the queue and belongs to the reverted unenroll. The
 		// handler cancels the ones still queued; discard the dequeued ones too, so
 		// a later UNENROLL cannot make them eligible again.
 		if reverted && action.Type() == fleetapi.ActionTypeUninstall {

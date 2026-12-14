@@ -1499,7 +1499,14 @@ func TestDispatchRechecksEligibilityPerHandler(t *testing.T) {
 
 		revertHandler := &mockHandler{}
 		revertHandler.On("Handle", mock.Anything, mock.Anything, mock.Anything).
-			Run(func(mock.Arguments) { awaiting = !reverts }).Return(nil).Once()
+			Run(func(mock.Arguments) {
+				// Like the REVERT_UNENROLL handler, a revert cancels the queued
+				// uninstalls.
+				if reverts {
+					d.queue.CancelType(fleetapi.ActionTypeUninstall)
+					awaiting = false
+				}
+			}).Return(nil).Once()
 		require.NoError(t, d.Register(&fleetapi.ActionRevertUnenroll{}, revertHandler))
 
 		unenrollHandler := &mockHandler{}
@@ -1510,6 +1517,13 @@ func TestDispatchRechecksEligibilityPerHandler(t *testing.T) {
 		uninstallHandler := &mockHandler{}
 		uninstallHandler.On("Handle", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 		require.NoError(t, d.Register(&fleetapi.ActionUninstall{}, uninstallHandler))
+
+		cancelHandler := &mockHandler{}
+		cancelHandler.On("Handle", mock.Anything, mock.Anything, mock.Anything).
+			Run(func(args mock.Arguments) {
+				d.queue.(*queue.ActionQueue).Cancel(args.Get(1).(*fleetapi.ActionCancel).Data.TargetID)
+			}).Return(nil).Maybe()
+		require.NoError(t, d.Register(&fleetapi.ActionCancel{}, cancelHandler))
 
 		go d.Dispatch(context.Background(), func(*details.Details) {}, &recordingAcker{}, actions...)
 		require.NoError(t, <-d.Errors())
@@ -1523,21 +1537,40 @@ func TestDispatchRechecksEligibilityPerHandler(t *testing.T) {
 		return ids
 	}
 
-	t.Run("a due queued uninstall is discarded after a revert", func(t *testing.T) {
+	t.Run("a due queued uninstall does not run after a revert", func(t *testing.T) {
 		h, d := revertBatch(t, true, []fleetapi.ScheduledAction{dueUninstall("u1")}, revert, unenroll)
 		assert.Empty(t, uninstallIDs(h), "the uninstall of the reverted unenroll must not run after a new unenroll")
 		assert.Empty(t, d.queue.Actions())
 	})
 
-	t.Run("a due uninstall received before a revert is discarded", func(t *testing.T) {
+	t.Run("a due uninstall received before a revert does not run", func(t *testing.T) {
 		h, d := revertBatch(t, true, nil, dueUninstall("u1"), revert, unenroll)
 		assert.Empty(t, uninstallIDs(h), "the uninstall of the reverted unenroll must not run after a new unenroll")
 		assert.Empty(t, d.queue.Actions())
 	})
 
+	t.Run("a due uninstall dequeued in the part of a revert is discarded", func(t *testing.T) {
+		// The revert ends the batch, so its part also dequeues the due uninstall
+		// before the revert runs.
+		u1 := dueUninstall("u1")
+		h, d := revertBatch(t, true, []fleetapi.ScheduledAction{u1}, revert)
+		assert.Empty(t, uninstallIDs(h))
+		assert.Empty(t, d.queue.Actions())
+		assert.NoError(t, u1.Err, "the uninstall is discarded, not rejected by the eligibility re-check")
+	})
+
 	t.Run("a due uninstall runs when the revert leaves the agent awaiting uninstall", func(t *testing.T) {
 		h, _ := revertBatch(t, false, []fleetapi.ScheduledAction{dueUninstall("u1")}, revert, unenroll)
 		assert.Equal(t, []string{"u1"}, uninstallIDs(h))
+	})
+
+	t.Run("a cancel received after a revert cancels a due queued uninstall", func(t *testing.T) {
+		// The revert leaves the agent awaiting uninstall (for example it expired),
+		// so only the CANCEL received after it stops the due uninstall.
+		cancel := &fleetapi.ActionCancel{ActionID: "c1", ActionType: fleetapi.ActionTypeCancel, Data: fleetapi.ActionCancelData{TargetID: "u1"}}
+		h, d := revertBatch(t, false, []fleetapi.ScheduledAction{dueUninstall("u1")}, revert, cancel)
+		assert.Empty(t, uninstallIDs(h), "a cancelled uninstall must not run")
+		assert.Empty(t, d.queue.Actions())
 	})
 
 	t.Run("an uninstall received after a revert is not cancelled by it", func(t *testing.T) {
