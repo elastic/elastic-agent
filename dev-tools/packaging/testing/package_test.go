@@ -897,6 +897,12 @@ func checkFIPS(t *testing.T, agentPackageRootDir string) {
 		binaries = append(binaries, componentBinary)
 	}
 
+	// The osquery extension is a Go binary that has no spec file.
+	osqueryExtension := filepath.Join(componentsDir, "osquery-extension.ext")
+	if _, err := os.Stat(osqueryExtension); err == nil {
+		binaries = append(binaries, osqueryExtension)
+	}
+
 	for _, binary := range binaries {
 		binaryRelPath, err := filepath.Rel(agentPackageRootDir, binary)
 		require.NoError(t, err)

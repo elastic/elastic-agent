@@ -584,6 +584,15 @@ shared:
   - &agent_binary_fips_spec
     <<: [*elastic_agent_fips_components, *common_fips]
     files:
+      <<: [*osquerybeat_extension, *osquerybeat_osqueryd, *osquerybeat_osquery_lenses, *osquerybeat_osquery_certs, *metricbeat_lightweight_module, *agent_otel_collector_binary_spec, *agent_unpacked_components_files, *agent_binary_files]
+      NOTICE.txt:
+        source: '{{ repo.RootDir }}/NOTICE-fips.txt'
+        mode: 0644
+
+  # The cloud images do not contain osquery, in the FIPS and the non-FIPS builds.
+  - &agent_cloud_binary_fips_spec
+    <<: [*elastic_agent_fips_components, *common_fips]
+    files:
       <<: [*metricbeat_lightweight_module, *agent_otel_collector_binary_spec, *agent_unpacked_components_files, *agent_binary_files]
       NOTICE.txt:
         source: '{{ repo.RootDir }}/NOTICE-fips.txt'
@@ -612,7 +621,7 @@ shared:
   - &agent_windows_binary_fips_spec
     <<: [*elastic_agent_fips_components, *common_fips]
     files:
-      <<: [*agent_windows_otel_scripts_samples, *metricbeat_lightweight_module, *agent_otel_collector_binary_spec, *agent_unpacked_windows_components_files, *agent_binary_files]
+      <<: [*agent_windows_otel_scripts_samples, *osquerybeat_extension_windows, *osquerybeat_osqueryd, *osquerybeat_osquery_certs, *metricbeat_lightweight_module, *agent_otel_collector_binary_spec, *agent_unpacked_windows_components_files, *agent_binary_files]
     NOTICE.txt:
       source: '{{ repo.RootDir }}/NOTICE-fips.txt'
       mode: 0644
@@ -706,6 +715,27 @@ shared:
 
   - &agent_docker_fips_spec
     <<: *agent_binary_fips_spec
+    extra_vars:
+      dockerfile: 'Dockerfile.elastic-agent.tmpl'
+      docker_entrypoint: 'docker-entrypoint.elastic-agent.tmpl'
+      user: '{{ .BeatName }}'
+      linux_capabilities: ''
+      beats_install_path: "install"
+    files:
+      'elastic-agent.yml':
+        source: 'elastic-agent.docker.yml'
+        mode: 0600
+        config: true
+      '.elastic-agent.active.commit':
+        content: >
+          {{ core_commit }}
+        mode: 0644
+      'hints.inputs.d':
+        source: '{{ repo.RootDir }}/deploy/kubernetes/elastic-agent-standalone/templates.d'
+        mode: 0755
+
+  - &agent_cloud_docker_fips_spec
+    <<: *agent_cloud_binary_fips_spec
     extra_vars:
       dockerfile: 'Dockerfile.elastic-agent.tmpl'
       docker_entrypoint: 'docker-entrypoint.elastic-agent.tmpl'
@@ -1133,7 +1163,7 @@ specs:
       arch: amd64
       types: [ docker ]
       spec:
-        <<: [*elastic_license_for_binaries, *agent_docker_cloud_fips_spec, *docker_builder_spec, *agent_docker_fips_spec, *docker_fips_spec]
+        <<: [*elastic_license_for_binaries, *agent_docker_cloud_fips_spec, *docker_builder_spec, *agent_cloud_docker_fips_spec, *docker_fips_spec]
         # The cloud image is always based on Wolfi
         name: "elastic-agent-cloud-fips"
         docker_image_name_template: "{{.BeatName}}-cloud-fips"
@@ -1142,7 +1172,7 @@ specs:
       arch: arm64
       types: [ docker ]
       spec:
-        <<: [*elastic_license_for_binaries, *agent_docker_cloud_fips_spec, *docker_builder_arm_spec, *agent_docker_fips_spec, *docker_fips_spec]
+        <<: [*elastic_license_for_binaries, *agent_docker_cloud_fips_spec, *docker_builder_arm_spec, *agent_cloud_docker_fips_spec, *docker_fips_spec]
         # The cloud image is always based on Wolfi
         name: "elastic-agent-cloud-fips"
         docker_image_name_template: "{{.BeatName}}-cloud-fips"
@@ -1244,7 +1274,7 @@ specs:
         files:
           '{{.BeatName}}{{.BinaryExt}}':
             source: ./build/golang-crossbuild/{{.BeatName}}-{{.GOOS}}-{{.Platform.Arch}}{{.BinaryExt}}
-          <<: [*metricbeat_lightweight_module_core, *agent_otel_collector_binary_spec_core]
+          <<: [*osquerybeat_extension_core, *osquerybeat_osqueryd_core, *osquerybeat_osquery_lenses_core, *osquerybeat_osquery_certs_core, *metricbeat_lightweight_module_core, *agent_otel_collector_binary_spec_core]
 
     - os: darwin
       types: [tgz]
@@ -1270,5 +1300,5 @@ specs:
             source: ./build/golang-crossbuild/{{.BeatName}}-{{.GOOS}}-{{.Platform.Arch}}{{.BinaryExt}}
           'elastic-agent-archive-root.exe':
             source: ./build/windows-{{.Platform.Arch}}-archive-root-binary/elastic-agent-archive-root.exe
-          <<: [*metricbeat_lightweight_module_core, *agent_otel_collector_binary_spec_core]
+          <<: [*osquerybeat_extension_windows_core, *osquerybeat_osqueryd_core, *osquerybeat_osquery_certs_core, *metricbeat_lightweight_module_core, *agent_otel_collector_binary_spec_core]
     ######## End FIPS Specs ########

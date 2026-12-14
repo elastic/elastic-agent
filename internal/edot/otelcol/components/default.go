@@ -224,6 +224,10 @@ func Default(extensionFactories ...extension.Factory) func() (otelcol.Factories,
 		// some receivers should only be available when
 		// not in fips mode due to restrictions on crypto usage
 		receivers = addNonFipsReceivers(receivers)
+
+		// osquerybeat is available in FIPS builds, except on darwin
+		// where its FIPS build is not supported.
+		receivers = addOsquerybeatReceiver(receivers)
 		factories.Receivers, err = otelcol.MakeFactoryMap(receivers...)
 		if err != nil {
 			return otelcol.Factories{}, err
