@@ -82,7 +82,8 @@ func (runner *EndpointMetricsMonRunner) SetupSuite() {
 		Privileged:     true,
 	}
 
-	require.NoError(runner.T(), fleettools.UpdateESOutputPreset(ctx, runner.info.KibanaClient, fleettools.DefaultFleetOutputID, fleettools.OutputPresetLatency))
+	require.NoError(runner.T(), fleettools.AssignOutputLikeDefault(ctx, runner.info.KibanaClient, &createPolicyReq, fleettools.ElasticsearchOutputSettings{Preset: fleettools.OutputPresetLatency}))
+
 	policy, _, err := tools.InstallAgentWithPolicy(ctx, runner.T(),
 		installOpts, runner.fixture, runner.info.KibanaClient, createPolicyReq)
 	require.NoError(runner.T(), err, "failed to install agent with policy")
