@@ -48,14 +48,22 @@ jobs:
           BRANCH: ${{ github.base_ref || github.ref_name }}
           MAGE_TARGET: ${{ matrix.mage_target }}
         run: |
-          # main/9.4/9.5/9.6 share go.sum closely enough (~85-90% overlap) to use
+          # main/9.x share go.sum closely enough (~85-90% overlap) to use
           # the shared cache from go-cache-merge.yml, for both mage targets.
-          # 8.19's dependency graph has little overlap with main/9.x, so it keeps
-          # its own branch-scoped cache per mage target.
-          if [ "$BRANCH" = "8.19" ]; then
-            echo "prefix=${MAGE_TARGET}-8.19-" >> "$GITHUB_OUTPUT"
-          else
+          # Branches on an older major (8.19 today) have little overlap with
+          # main's, so they keep their own branch-scoped cache per mage
+          # target. This compares major versions instead of hardcoding branch
+          # names, so it keeps working once a new major is cut from main.
+          major_from_version_go() {
+            sed -n 's/^const defaultBeatVersion = "\([0-9]*\)\..*/\1/p'
+          }
+          branch_major=$(major_from_version_go < version/version.go)
+          git fetch --depth=1 origin main
+          main_major=$(git show origin/main:version/version.go | major_from_version_go)
+          if [ "$branch_major" = "$main_major" ]; then
             echo "prefix=test:unit-merged-" >> "$GITHUB_OUTPUT"
+          else
+            echo "prefix=${MAGE_TARGET}-${BRANCH}-" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Restore Go build cache
@@ -77,8 +85,8 @@ jobs:
       - name: mage ${{ matrix.mage_target }}
         run: RACE_DETECTOR=true mage ${{ matrix.mage_target }}
 
-      - name: Cache Go build outputs on 8.19
-        if: success() && github.event_name == 'push' && github.ref_name == '8.19'
+      - name: Cache Go build outputs on branches with their own cache
+        if: success() && github.event_name == 'push' && steps.cache-scope.outputs.prefix != 'test:unit-merged-'
         uses: actions/cache/save@v6
         with:
           path: *go-build-cache-path

@@ -1,14 +1,19 @@
 name: go-cache-merge
 
-# Builds a single Go build cache shared across main/9.6/9.5/9.4 instead of each
-# branch keeping its own multi-GB copy. Those branches' go.sum content overlaps
+# Builds a single Go build cache shared across main and the other active
+# branches on main's major version (today, 9.6/9.5) instead of each branch
+# keeping its own multi-GB copy. Those branches' go.sum content overlaps
 # ~85-90%, so one shared cache, refreshed daily, covers nearly all of them and
 # avoids the per-branch cache eviction churn tracked in
 # https://github.com/elastic/observability-robots/issues/5374.
 #
-# 8.19 is intentionally excluded: its dependency graph has little overlap with
-# main/9.x, so merging it in would mostly add dead weight to this cache instead
-# of reducing it. It keeps its own branch-scoped cache in macos-unit-tests.yml.
+# Branches on an older major (8.19 today) are intentionally excluded: their
+# dependency graph has little overlap with main's, so merging them in would
+# mostly add dead weight to this cache instead of reducing it. They keep their
+# own branch-scoped cache in macos-unit-tests.yml. The branch list is resolved
+# dynamically from the same active-branches.txt feed the release pipeline
+# uses, filtered to main's major version, so this keeps working as branches
+# are cut/retired and as main itself moves to the next major.
 #
 # The cache is warmed both with plain builds (used by the macOS lint) and with
 # race-instrumented test builds (macos-unit-tests runs with RACE_DETECTOR=true).
@@ -62,6 +67,24 @@ jobs:
           go-version-file: .go-version
           cache: false
 
+      - name: Determine branches to merge
+        id: branches
+        run: |
+          # Active branches are the same feed the release pipeline uses
+          # (.buildkite/scripts/trigger-pipeline-generate-steps.sh). Only keep
+          # the ones on main's own major version; older majors manage their
+          # own cache (see macos-unit-tests.yml's cache-scope step).
+          main_major=$(sed -n 's/^const defaultBeatVersion = "\([0-9]*\)\..*/\1/p' version/version.go)
+          merge_branches="main"
+          while read -r branch; do
+            [ "$branch" = "main" ] && continue
+            if [ "${branch%%.*}" = "$main_major" ]; then
+              merge_branches="$merge_branches $branch"
+            fi
+          done < <(curl --retry-all-errors --retry 5 --retry-delay 5 -fsSL \
+            https://elastic-release-api.s3.us-west-2.amazonaws.com/public/active-branches.txt)
+          echo "branches=$merge_branches" >> "$GITHUB_OUTPUT"
+
       - name: Restore previous merged cache
         # Seed from the last merged cache (either bucket works as a starting
         # point, they're built from the same branches) instead of starting cold.
@@ -72,8 +95,10 @@ jobs:
           restore-keys: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-test:unit-merged-
 
       - name: Build each branch into the shared cache
-        # A step timeout fails only this step, so the saves below still run.
+        # A step timeout fails only this step, so the save below still runs.
         timeout-minutes: 70
+        env:
+          BRANCHES: ${{ steps.branches.outputs.branches }}
         run: |
           set -o pipefail
           failed=0
@@ -81,7 +106,7 @@ jobs:
             echo "+ $*"
             "$@" || { echo "::warning::'$*' failed on $branch"; failed=1; }
           }
-          for branch in main 9.6 9.5 9.4; do
+          for branch in $BRANCHES; do
             echo "::group::build $branch"
             git fetch --depth=1 origin "$branch"
             git checkout -qf FETCH_HEAD
