@@ -38,9 +38,10 @@ concurrency:
 
 jobs:
   merge:
-    # A manual run from another ref would save into a ref-scoped cache that no
-    # other ref can read, so only run on the default branch of this repository.
-    if: github.repository == 'elastic/elastic-agent' && github.ref == 'refs/heads/main'
+    # The schedule only ever fires from elastic/elastic-agent's default
+    # workflow file, so it's always main; manual dispatch is allowed from any
+    # ref/repo so this can be exercised in a fork or on a feature branch.
+    if: github.event_name == 'workflow_dispatch' || (github.repository == 'elastic/elastic-agent' && github.ref == 'refs/heads/main')
     strategy:
       fail-fast: false
       matrix:
