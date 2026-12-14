@@ -91,7 +91,7 @@ func TestActionRevertUnenrollHandler(t *testing.T) {
 	defer cn()
 	log, _ := logger.New("", false)
 
-	t.Run("while awaiting uninstall clears state and cancels scheduled uninstall", func(t *testing.T) {
+	t.Run("while awaiting uninstall leaves the awaiting state and cancels scheduled uninstall", func(t *testing.T) {
 		st := newRevertUnenrollStateStore(t)
 		st.SetAction(&fleetapi.ActionUnenroll{ActionID: "u1", ActionType: fleetapi.ActionTypeUnenroll})
 		st.SetUninstallContext([]byte("signing-key"), true)
@@ -109,7 +109,7 @@ func TestActionRevertUnenrollHandler(t *testing.T) {
 		assert.Equal(t, 1, reverted, "the reverted function must be called once the transition is persisted")
 		assert.Nil(t, st.Action(), "the unenroll marker must be cleared so the agent leaves the awaiting-uninstall state")
 		key, _, ok := st.UninstallContext()
-		assert.True(t, ok, "the retained uninstall context must be kept until the re-sent policy restores the live key")
+		assert.True(t, ok, "the retained uninstall context must be kept, its key verifies actions until a policy is applied")
 		assert.Equal(t, []byte("signing-key"), key)
 		assert.Equal(t, fleetapi.ActionTypeUninstall, q.cancelTypeArg, "a scheduled uninstall must be cancelled")
 		assert.True(t, q.saved, "the action queue must be persisted after cancelling")

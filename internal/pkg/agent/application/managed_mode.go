@@ -491,9 +491,10 @@ func (m *managedConfigManager) actionSignatureValidationKey() []byte {
 
 // awaitingPolicyAfterRevert reports whether a REVERT_UNENROLL took the agent out
 // of the awaiting-uninstall state and the coordinator has not applied a policy,
-// and with it the protection configuration, since. Saving a POLICY_CHANGE is not
-// enough: the coordinator applies it later and can fail before installing its
-// protection configuration.
+// and with it the protection configuration, since. The policy change handler
+// saves a POLICY_CHANGE before the coordinator applies it, and applying it can
+// fail before the protection configuration is installed, so only an applied
+// policy ends this state.
 //
 // The REVERT_UNENROLL keeps the persisted uninstall context. After a restart the
 // counters start from zero, so the state lasts until the first applied policy;

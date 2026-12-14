@@ -36,7 +36,7 @@ type scheduledUninstallCanceller interface {
 // normal operation: it clears the awaiting-uninstall state so the agent stops
 // gating actions and applies the policy Fleet re-sends. Receiving it when the
 // agent is not awaiting a remote uninstall is a no-op, which also makes a
-// redelivered REVERT_UNENROLL idempotent.
+// repeated REVERT_UNENROLL idempotent.
 type RevertUnenroll struct {
 	log        *logger.Logger
 	agentInfo  info.Agent

@@ -73,7 +73,7 @@ func NewRestart(log *logger.Logger, agentInfo info.Agent, coord restartCoordinat
 // SetSignatureValidationKeyFn overrides the source of the signature validation
 // key used to verify the RESTART action. Managed mode uses it to keep verifying
 // with the key captured at unenroll time after a REVERT_UNENROLL, until the
-// policy Fleet re-sends restores the live protection key.
+// coordinator applies a policy.
 func (h *Restart) SetSignatureValidationKeyFn(fn func() []byte) {
 	h.signatureValidationKeyFn = fn
 }

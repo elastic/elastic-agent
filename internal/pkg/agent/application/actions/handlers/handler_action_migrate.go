@@ -66,7 +66,7 @@ func NewMigrate(
 // SetSignatureValidationKeyFn overrides the source of the signature validation
 // key used to verify the MIGRATE action. Managed mode uses it to keep verifying
 // with the key captured at unenroll time after a REVERT_UNENROLL, until the
-// policy Fleet re-sends restores the live protection key.
+// coordinator applies a policy.
 func (h *Migrate) SetSignatureValidationKeyFn(fn func() []byte) {
 	h.signatureValidationKeyFn = fn
 }
