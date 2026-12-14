@@ -700,6 +700,11 @@ type ActionRevertUnenroll struct {
 	ActionExpiration string  `json:"expiration,omitempty" yaml:"expiration,omitempty" mapstructure:"-"`
 	Signature        *Signed `json:"signed,omitempty" yaml:"signed,omitempty" mapstructure:"signed,omitempty"`
 	Retry            int     `json:"retry_attempt,omitempty" yaml:"retry_attempt,omitempty" mapstructure:"-"`
+	// TargetUnenrollID is the id of the UNENROLL action the revert applies to.
+	// The agent records it on the first attempt that finds the agent awaiting
+	// uninstall, so a retry persisted with the action queue cannot revert a later
+	// unenroll.
+	TargetUnenrollID string `json:"target_unenroll_id,omitempty" yaml:"target_unenroll_id,omitempty" mapstructure:"-"`
 
 	Err error `json:"-" yaml:"-" mapstructure:"-"`
 }

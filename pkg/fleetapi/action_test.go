@@ -59,9 +59,9 @@ func TestActionRevertUnenrollRetryPersistence(t *testing.T) {
 	var _ RetryableAction = (*ActionRevertUnenroll)(nil)
 
 	// A REVERT_UNENROLL queued for a retry is persisted with the action queue and
-	// must keep its start time and retry attempt across a restart.
+	// must keep its start time, retry attempt and target unenroll across a restart.
 	start := time.Now().UTC().Truncate(time.Second)
-	a := &ActionRevertUnenroll{ActionID: "r1", ActionType: ActionTypeRevertUnenroll}
+	a := &ActionRevertUnenroll{ActionID: "r1", ActionType: ActionTypeRevertUnenroll, TargetUnenrollID: "ue1"}
 	a.SetStartTime(start)
 	a.SetRetryAttempt(2)
 
@@ -77,6 +77,7 @@ func TestActionRevertUnenrollRetryPersistence(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, start, gotStart)
 	assert.Equal(t, 2, got.RetryAttempt())
+	assert.Equal(t, "ue1", got.TargetUnenrollID)
 }
 
 func TestActionSerialization(t *testing.T) {

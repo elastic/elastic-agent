@@ -304,4 +304,41 @@ func TestActionRevertUnenrollHandler(t *testing.T) {
 		assert.Nil(t, st.Action())
 		require.Len(t, acker.Acked, 1)
 	})
+
+	t.Run("a failed attempt records the unenroll it targets", func(t *testing.T) {
+		st := awaitingStateStore(t)
+		q := &fakeUninstallQueue{saveErr: errors.New("disk full")}
+		h := NewRevertUnenroll(log, &info.AgentInfo{}, st, q, func() []byte { return nil })
+		action := &fleetapi.ActionRevertUnenroll{ActionID: "r1", ActionType: fleetapi.ActionTypeRevertUnenroll}
+
+		require.Error(t, h.Handle(ctx, action, &MockAcker{}))
+		assert.Equal(t, "u1", action.TargetUnenrollID, "the retry must be bound to the unenroll it found")
+	})
+
+	t.Run("a retry does not revert a later unenroll", func(t *testing.T) {
+		st := newRevertUnenrollStateStore(t)
+		st.SetAction(&fleetapi.ActionUnenroll{ActionID: "u2", ActionType: fleetapi.ActionTypeUnenroll})
+		st.SetUninstallContext([]byte("signing-key"), true)
+		require.NoError(t, st.Save())
+
+		q := &fakeUninstallQueue{cancelN: 1}
+		acker := &MockAcker{}
+		h := NewRevertUnenroll(log, &info.AgentInfo{}, st, q, func() []byte { return nil })
+		reverted := 0
+		h.SetRevertedFn(func() { reverted++ })
+		action := &fleetapi.ActionRevertUnenroll{
+			ActionID:         "r1",
+			ActionType:       fleetapi.ActionTypeRevertUnenroll,
+			Retry:            1,
+			TargetUnenrollID: "u1",
+		}
+
+		require.NoError(t, h.Handle(ctx, action, acker))
+		require.NotNil(t, st.Action(), "a later unenroll must not be reverted")
+		assert.Equal(t, "u2", st.Action().ID())
+		assert.Empty(t, q.cancelTypeArg, "the uninstall of a later unenroll must not be cancelled")
+		assert.Zero(t, reverted)
+		require.Len(t, acker.Acked, 1, "the superseded revert is acknowledged")
+		assert.ErrorContains(t, action.Err, "superseded")
+	})
 }

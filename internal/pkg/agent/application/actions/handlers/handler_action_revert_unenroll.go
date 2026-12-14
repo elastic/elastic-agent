@@ -143,7 +143,20 @@ func (h *RevertUnenroll) Handle(ctx context.Context, a fleetapi.Action, ack acke
 	// retry redoes a previously failed save. Until both writes succeed the error
 	// is returned, the agent keeps awaiting the uninstall, and the dispatcher
 	// retries the action: Fleet Server does not deliver it again.
+	//
+	// The revert applies only to the UNENROLL it first found, which is recorded
+	// on the action and persisted with a queued retry. A retry that finds a later
+	// UNENROLL is superseded and must not revert it.
 	if cur := h.stateStore.Action(); cur != nil && cur.Type() == fleetapi.ActionTypeUnenroll {
+		if action.TargetUnenrollID == "" {
+			action.TargetUnenrollID = cur.ID()
+		}
+		if action.TargetUnenrollID != cur.ID() {
+			h.log.Warnf("revert unenroll action %s targets unenroll action %s, but the agent is awaiting uninstall for unenroll action %s, ignoring it", action.ActionID, action.TargetUnenrollID, cur.ID())
+			action.Err = fmt.Errorf("revert unenroll action superseded by unenroll action %s", cur.ID())
+			h.ackNow(ctx, ack, action)
+			return nil
+		}
 		if n := h.queue.CancelType(fleetapi.ActionTypeUninstall); n > 0 {
 			h.log.Infof("revert unenroll action %s cancelled %d scheduled uninstall action(s)", action.ActionID, n)
 		}
