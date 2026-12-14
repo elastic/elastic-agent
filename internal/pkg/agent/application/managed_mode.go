@@ -457,14 +457,42 @@ func (m *managedConfigManager) wasUnenrolled() bool {
 // UNINSTALL action signature. While the agent is awaiting the uninstall (it was
 // unenrolled as the first step), the empty unenroll policy has reset the live
 // protection key, so the key captured at unenroll time and persisted in the
-// state store is used instead; otherwise the live protection key is used.
+// state store is used instead; otherwise see actionSignatureValidationKey.
 func (m *managedConfigManager) uninstallSignatureValidationKey() []byte {
 	if m.wasUnenrolled() {
 		if key, _, ok := m.stateStore.UninstallContext(); ok {
 			return key
 		}
 	}
+	return m.actionSignatureValidationKey()
+}
+
+// actionSignatureValidationKey returns the key used to verify signed actions
+// outside the awaiting-uninstall state. After a REVERT_UNENROLL and until the
+// policy Fleet re-sends is applied, the live protection key is still the one
+// reset by the empty unenroll policy, and an empty key skips cryptographic
+// verification, so the key captured at unenroll time is used instead; otherwise
+// the live protection key is used.
+func (m *managedConfigManager) actionSignatureValidationKey() []byte {
+	if m.awaitingPolicyAfterRevert() {
+		if key, _, ok := m.stateStore.UninstallContext(); ok {
+			return key
+		}
+	}
 	return m.coord.Protection().SignatureValidationKey
+}
+
+// awaitingPolicyAfterRevert reports whether a REVERT_UNENROLL took the agent out
+// of the awaiting-uninstall state and no policy has been applied since. The
+// REVERT_UNENROLL clears the persisted action but keeps the uninstall context,
+// and applying a policy persists the POLICY_CHANGE as the action, so the state
+// survives a restart and ends with the first applied policy.
+func (m *managedConfigManager) awaitingPolicyAfterRevert() bool {
+	if m.stateStore.Action() != nil {
+		return false
+	}
+	_, _, ok := m.stateStore.UninstallContext()
+	return ok
 }
 
 // captureUninstallContext returns the security context (signature validation key
@@ -662,9 +690,11 @@ func (m *managedConfigManager) initDispatcher(canceller context.CancelFunc) *han
 		handlers.NewAppAction(m.log, m.coord, m.agentInfo.AgentID()),
 	)
 
+	migrateHandler := handlers.NewMigrate(m.log, m.agentInfo, m.coord)
+	migrateHandler.SetSignatureValidationKeyFn(m.actionSignatureValidationKey)
 	m.dispatcher.MustRegister(
 		&fleetapi.ActionMigrate{},
-		handlers.NewMigrate(m.log, m.agentInfo, m.coord),
+		migrateHandler,
 	)
 
 	m.dispatcher.MustRegister(
@@ -672,9 +702,11 @@ func (m *managedConfigManager) initDispatcher(canceller context.CancelFunc) *han
 		handlers.NewPrivilegeLevelChange(m.log, m.coord, m.ch),
 	)
 
+	restartHandler := handlers.NewRestart(m.log, m.agentInfo, m.coord, m.stateStore)
+	restartHandler.SetSignatureValidationKeyFn(m.actionSignatureValidationKey)
 	m.dispatcher.MustRegister(
 		&fleetapi.ActionRestart{},
-		handlers.NewRestart(m.log, m.agentInfo, m.coord, m.stateStore),
+		restartHandler,
 	)
 
 	uninstallHandler := handlers.NewUninstall(m.log, m.agentInfo, m.coord)

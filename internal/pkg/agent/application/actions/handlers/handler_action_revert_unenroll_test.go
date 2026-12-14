@@ -105,8 +105,9 @@ func TestActionRevertUnenrollHandler(t *testing.T) {
 		require.NoError(t, h.Handle(ctx, action, acker))
 
 		assert.Nil(t, st.Action(), "the unenroll marker must be cleared so the agent leaves the awaiting-uninstall state")
-		_, _, ok := st.UninstallContext()
-		assert.False(t, ok, "the retained uninstall context must be cleared")
+		key, _, ok := st.UninstallContext()
+		assert.True(t, ok, "the retained uninstall context must be kept until the re-sent policy restores the live key")
+		assert.Equal(t, []byte("signing-key"), key)
 		assert.Equal(t, fleetapi.ActionTypeUninstall, q.cancelTypeArg, "a scheduled uninstall must be cancelled")
 		assert.True(t, q.saved, "the action queue must be persisted after cancelling")
 		require.Len(t, acker.Acked, 1)
@@ -267,7 +268,7 @@ func TestActionRevertUnenrollHandler(t *testing.T) {
 		reloaded := reloadStateStore(t, disk)
 		assert.Nil(t, reloaded.Action(), "the cleared marker must be persisted")
 		_, _, ok = reloaded.UninstallContext()
-		assert.False(t, ok, "the cleared uninstall context must be persisted")
+		assert.True(t, ok, "the retained uninstall context must survive a restart")
 	})
 
 	t.Run("a failed queue save keeps the agent awaiting and the redelivered action saves the queue again", func(t *testing.T) {

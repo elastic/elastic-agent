@@ -354,6 +354,43 @@ func TestManagedConfigManager_uninstallContextHelpers(t *testing.T) {
 	})
 }
 
+func TestManagedConfigManager_actionSignatureValidationKey(t *testing.T) {
+	log, _ := loggertest.New("managed")
+
+	// The coordinator fixture has no live protection key, as after the empty
+	// unenroll policy reset it.
+	t.Run("fresh agent uses the live key", func(t *testing.T) {
+		m := &managedConfigManager{log: log, coord: &coordinator.Coordinator{}, stateStore: newTestStateStore(t)}
+		assert.Nil(t, m.actionSignatureValidationKey())
+	})
+
+	t.Run("after a revert and before a policy is applied the retained key is used", func(t *testing.T) {
+		ss := newTestStateStore(t)
+		ss.SetUninstallContext([]byte("captured-key"), true)
+		require.NoError(t, ss.Save())
+		agentInfo := info.NewMockAgent(t)
+		agentInfo.EXPECT().Unprivileged().Return(false).Maybe()
+		m := &managedConfigManager{log: log, coord: &coordinator.Coordinator{}, agentInfo: agentInfo, stateStore: ss}
+
+		assert.Equal(t, []byte("captured-key"), m.actionSignatureValidationKey(),
+			"an empty live key would skip verification of RESTART and MIGRATE")
+		assert.Equal(t, []byte("captured-key"), m.uninstallSignatureValidationKey())
+		key, _ := m.captureUninstallContext()
+		assert.Equal(t, []byte("captured-key"), key,
+			"an UNENROLL before the re-sent policy is applied must capture the retained key, not the empty live one")
+	})
+
+	t.Run("after a policy is applied the live key is used", func(t *testing.T) {
+		ss := newTestStateStore(t)
+		ss.SetUninstallContext([]byte("captured-key"), true)
+		require.NoError(t, ss.SaveAction(&fleetapi.ActionPolicyChange{ActionID: "p1", ActionType: fleetapi.ActionTypePolicyChange}))
+		m := &managedConfigManager{log: log, coord: &coordinator.Coordinator{}, stateStore: ss}
+
+		assert.Nil(t, m.actionSignatureValidationKey(),
+			"the applied policy's protection key, empty here, must be used once it is applied")
+	})
+}
+
 func TestManagedConfigManager_captureUninstallContext(t *testing.T) {
 	log, _ := loggertest.New("managed")
 

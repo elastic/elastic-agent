@@ -22,10 +22,11 @@ description: >
   A managed Elastic Agent that was unenrolled as the first step of a remote
   uninstall (and is awaiting the follow-up UNINSTALL) can now be returned to
   normal operation with a new Fleet REVERT_UNENROLL action, instead of the
-  unenroll being terminal. On receipt the agent verifies the action signature,
-  leaves the awaiting-uninstall state (clearing the retained uninstall context
-  and cancelling any scheduled UNINSTALL), and resumes applying the policy that
-  Fleet Server re-sends. This lets an operator undo an accidental unenroll.
+  unenroll being terminal. On receipt the agent verifies the action signature
+  and expiration, leaves the awaiting-uninstall state (cancelling any scheduled
+  UNINSTALL), and resumes applying the policy that Fleet Server re-sends. Until
+  that policy is applied, signed actions are verified with the key captured at
+  unenroll time. This lets an operator undo an accidental unenroll.
 
 # REQUIRED for all kinds
 # Affected component; usually one of "elastic-agent", "fleet-server", "filebeat", "metricbeat", "auditbeat", "all", etc.

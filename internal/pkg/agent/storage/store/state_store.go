@@ -223,20 +223,20 @@ func (s *StateStore) SetAction(a fleetapi.Action) {
 	}
 }
 
-// ClearUnenrollState atomically persists the removal of the fleet action (the
-// UNENROLL marker) and the retained uninstall context and, on success, updates
-// the in-memory state. It is used by the REVERT_UNENROLL handler to leave the
-// awaiting-uninstall state. On failure the in-memory state is left unchanged,
-// so the agent keeps awaiting the uninstall and a redelivered REVERT_UNENROLL
-// retries the whole transition.
-func (s *StateStore) ClearUnenrollState() error {
+// ClearAction atomically persists the removal of the fleet action (the UNENROLL
+// marker) and, on success, updates the in-memory state. It is used by the
+// REVERT_UNENROLL handler to leave the awaiting-uninstall state. The retained
+// uninstall context is kept: its signing key verifies actions until the policy
+// Fleet re-sends restores the live protection key. On failure the in-memory
+// state is left unchanged, so the agent keeps awaiting the uninstall and a
+// redelivered REVERT_UNENROLL retries the whole transition.
+func (s *StateStore) ClearAction() error {
 	s.mx.Lock()
 	defer s.mx.Unlock()
 
 	// tmp is a shallow copy; safe because the write lock is held throughout.
 	tmp := s.state
 	tmp.ActionSerializer.Action = nil
-	tmp.UninstallContext = nil
 	reader, err := jsonToReader(&tmp)
 	if err != nil {
 		return fmt.Errorf("could not marshal state: %w", err)
@@ -246,7 +246,6 @@ func (s *StateStore) ClearUnenrollState() error {
 	}
 
 	s.state.ActionSerializer.Action = nil
-	s.state.UninstallContext = nil
 	s.dirty = false
 	return nil
 }

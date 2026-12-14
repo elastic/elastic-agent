@@ -21,7 +21,7 @@ import (
 // RevertUnenroll handler.
 type revertUnenrollStateStore interface {
 	Action() fleetapi.Action
-	ClearUnenrollState() error
+	ClearAction() error
 }
 
 // scheduledUninstallCanceller cancels scheduled actions of a given type from the
@@ -46,7 +46,7 @@ type RevertUnenroll struct {
 	// signatureValidationKeyFn returns the key used to verify the REVERT_UNENROLL
 	// action signature. While the agent is awaiting a remote uninstall the live
 	// protection key has been reset by the empty unenroll policy, so managed mode
-	// overrides this with the key captured at unenroll time.
+	// provides the key captured at unenroll time.
 	signatureValidationKeyFn func() []byte
 
 	nowFn func() time.Time
@@ -117,8 +117,10 @@ func (h *RevertUnenroll) Handle(ctx context.Context, a fleetapi.Action, ack acke
 
 	// Leave the awaiting-uninstall state. Clearing the UNENROLL marker flips
 	// wasUnenrolled() to false, which re-opens the dispatcher to POLICY_CHANGE so
-	// the policy Fleet re-sends reactivates the agent; clearing the retained
-	// uninstall context drops the captured signing key and eligibility.
+	// the policy Fleet re-sends reactivates the agent. The retained uninstall
+	// context is kept: until that policy restores the live protection key, the
+	// live key is still the one reset by the empty unenroll policy, so managed
+	// mode verifies signed actions with the key captured at unenroll time.
 	//
 	// Any scheduled uninstall is cancelled, and the queue persisted, before the
 	// marker is cleared: a stale UNINSTALL left in the persisted queue of an agent
@@ -134,7 +136,7 @@ func (h *RevertUnenroll) Handle(ctx context.Context, a fleetapi.Action, ack acke
 		if err := h.queue.Save(); err != nil {
 			return fmt.Errorf("failed to persist action queue while processing revert unenroll action %s: %w", action.ActionID, err)
 		}
-		if err := h.stateStore.ClearUnenrollState(); err != nil {
+		if err := h.stateStore.ClearAction(); err != nil {
 			return fmt.Errorf("failed to persist state while processing revert unenroll action %s: %w", action.ActionID, err)
 		}
 		h.log.Infof("revert unenroll action %s: agent left the awaiting-uninstall state and resumed normal operation", action.ActionID)
