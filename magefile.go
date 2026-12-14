@@ -4086,7 +4086,12 @@ func (Otel) OsquerybeatFetchOsqueryDistros(ctx context.Context) error {
 
 	// crossBuild container is used to strip the osqueryd binary (strip needs to be built for the specific
 	// os/architecture for it to work properly)
-	opts := []devtools.CrossBuildOption{devtools.WithName("strip-osqueryd"), devtools.WithTarget("otel:stripOsquerydGolangCrossBuild"), devtools.ForPlatforms("linux darwin")}
+	// osquerybeat has no FIPS build for darwin, so there is nothing to strip there.
+	stripPlatforms := "linux darwin"
+	if cfg.Build.FIPSBuild {
+		stripPlatforms = "linux"
+	}
+	opts := []devtools.CrossBuildOption{devtools.WithName("strip-osqueryd"), devtools.WithTarget("otel:stripOsquerydGolangCrossBuild"), devtools.ForPlatforms(stripPlatforms)}
 	return devtools.CrossBuild(ctx, cfg, opts...)
 }
 
@@ -4257,13 +4262,7 @@ func (Otel) OsquerybeatCrossBuildExt(ctx context.Context) error {
 }
 
 func (Otel) Prepare(ctx context.Context) {
-	cfg := devtools.SettingsFromContext(ctx)
-	deps := []interface{}{Otel.MetricbeatPrepareLightModules}
-	if !cfg.Build.FIPSBuild {
-		// fips build doesn't embed osquerybeat
-		deps = append(deps, Otel.OsquerybeatFetchOsqueryDistros, Otel.OsquerybeatCrossBuildExt)
-	}
-	mg.Deps(deps...)
+	mg.Deps(Otel.MetricbeatPrepareLightModules, Otel.OsquerybeatFetchOsqueryDistros, Otel.OsquerybeatCrossBuildExt)
 }
 
 type Helm mg.Namespace

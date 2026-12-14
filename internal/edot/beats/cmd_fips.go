@@ -22,4 +22,5 @@ func AddCommands(cmd *cobra.Command) {
 		prepareCommand(heartbeat.RootCmd),
 		prepareCommand(metricbeat.Initialize()),
 	)
+	addOsquerybeatCommand(cmd)
 }
