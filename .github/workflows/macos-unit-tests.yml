@@ -42,6 +42,10 @@ jobs:
           go-version-file: .go-version
           cache: false
 
+      - name: Resolve cache paths
+        id: gopaths
+        run: echo "gomodcache=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+
       - name: Select Go build cache scope
         id: cache-scope
         env:
@@ -69,7 +73,9 @@ jobs:
       - name: Restore Go build cache
         uses: actions/cache/restore@v6
         with:
-          path: &go-build-cache-path ${{ steps.go.outputs.GOCACHE }}
+          path: &go-build-cache-path |
+            ${{ steps.go.outputs.GOCACHE }}
+            ${{ steps.gopaths.outputs.gomodcache }}
           # macOS lint restores the root module cache using the test:unit prefix.
           key: &go-build-cache-key go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ steps.cache-scope.outputs.prefix }}${{ hashFiles('go.sum', 'internal/edot/go.sum') }}
           restore-keys: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ steps.cache-scope.outputs.prefix }}

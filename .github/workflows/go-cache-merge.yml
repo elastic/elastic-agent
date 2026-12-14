@@ -1,8 +1,8 @@
 name: go-cache-merge
 
-# Builds a single Go build cache shared across main and the other active
-# branches on main's major version (today, 9.6/9.5) instead of each branch
-# keeping its own multi-GB copy. Those branches' go.sum content overlaps
+# Builds a single Go build+module cache shared across main and the other
+# active branches on main's major version (today, 9.6/9.5) instead of each
+# branch keeping its own multi-GB copy. Those branches' go.sum content overlaps
 # ~85-90%, so one shared cache, refreshed daily, covers nearly all of them and
 # avoids the per-branch cache eviction churn tracked in
 # https://github.com/elastic/observability-robots/issues/5374.
@@ -20,11 +20,12 @@ name: go-cache-merge
 # One entry is saved per architecture. Both unit-test targets restore it through
 # the same `test:unit-merged-` prefix, since the cache content is identical.
 #
-# Run it manually with workflow_dispatch to rebuild the cache on demand. Every
-# run saves a new entry (run id and attempt are part of the key) and restores
-# pick the most recent one, so a manual rebuild or a re-run is never blocked by
-# an existing entry. Old entries are evicted by GitHub when the repository cache
-# quota is exceeded.
+# Run it manually with workflow_dispatch to rebuild the cache on demand, from
+# any ref/repo (useful for testing in a fork) — the schedule itself still only
+# ever runs on elastic/elastic-agent's main. Every run saves a new entry (run
+# id and attempt are part of the key) and restores pick the most recent one,
+# so a manual rebuild or a re-run is never blocked by an existing entry. Old
+# entries are evicted by GitHub when the repository cache quota is exceeded.
 #
 # All branches built here must use the same Go version as main (read from
 # .go-version), otherwise their entries would not match the consumers' keys.
@@ -67,6 +68,10 @@ jobs:
           go-version-file: .go-version
           cache: false
 
+      - name: Resolve cache paths
+        id: gopaths
+        run: echo "gomodcache=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+
       - name: Determine branches to merge
         id: branches
         run: |
@@ -90,7 +95,9 @@ jobs:
         # point, they're built from the same branches) instead of starting cold.
         uses: actions/cache/restore@v6
         with:
-          path: ${{ steps.go.outputs.GOCACHE }}
+          path: |
+            ${{ steps.go.outputs.GOCACHE }}
+            ${{ steps.gopaths.outputs.gomodcache }}
           key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-test:unit-merged-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-test:unit-merged-
 
@@ -135,5 +142,7 @@ jobs:
         if: success()
         uses: actions/cache/save@v6
         with:
-          path: ${{ steps.go.outputs.GOCACHE }}
+          path: |
+            ${{ steps.go.outputs.GOCACHE }}
+            ${{ steps.gopaths.outputs.gomodcache }}
           key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-test:unit-merged-${{ github.run_id }}-${{ github.run_attempt }}
