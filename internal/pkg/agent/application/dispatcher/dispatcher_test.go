@@ -1001,7 +1001,7 @@ func Test_ActionDispatcher_scheduleRetry(t *testing.T) {
 		action.On("RetryAttempt").Return(0).Once()
 		action.On("SetRetryAttempt", 1).Once()
 		action.On("SetStartTime", mock.Anything).Once()
-		action.On("Type").Return(fleetapi.ActionTypeUpgrade).Twice()
+		action.On("Type").Return(fleetapi.ActionTypeUpgrade).Times(3)
 		action.On("GetError").Return(nil).Once()
 
 		upgradeDetailsNeedUpdate := false
@@ -1257,7 +1257,7 @@ func TestDispatchRevertUnenrollRetry(t *testing.T) {
 		require.NoError(t, dispatch(t, d, ack, revert))
 		require.Len(t, d.queue.Actions(), 1, "the failed REVERT_UNENROLL must be queued for a retry")
 		assert.Equal(t, 1, revert.RetryAttempt())
-		require.Len(t, ack.acked, 1, "the retry is acknowledged to Fleet")
+		assert.Empty(t, ack.acked, "a failed attempt must not be acknowledged to Fleet")
 		assert.ErrorContains(t, revert.Err, "disk full")
 
 		// A later dispatch cycle runs the due retry; no new actions arrive from
@@ -1265,6 +1265,22 @@ func TestDispatchRevertUnenrollRetry(t *testing.T) {
 		require.NoError(t, dispatch(t, d, ack))
 		h.AssertNumberOfCalls(t, "Handle", 2)
 		assert.Empty(t, d.queue.Actions(), "a successful retry leaves nothing queued")
+	})
+
+	t.Run("the failure is acknowledged once retries are exhausted", func(t *testing.T) {
+		revert := &fleetapi.ActionRevertUnenroll{ActionID: "r1", ActionType: fleetapi.ActionTypeRevertUnenroll}
+		h := &mockHandler{}
+		h.On("Handle", mock.Anything, revert, mock.Anything).Return(errors.New("disk full")).Twice()
+		d := newDispatcher(t, h)
+		ack := &recordingAcker{}
+
+		require.NoError(t, dispatch(t, d, ack, revert))
+		assert.Empty(t, ack.acked)
+		require.NoError(t, dispatch(t, d, ack))
+		h.AssertNumberOfCalls(t, "Handle", 2)
+		assert.Empty(t, d.queue.Actions(), "an exhausted REVERT_UNENROLL must not be queued again")
+		require.Len(t, ack.acked, 1, "the final failure is acknowledged to Fleet")
+		assert.ErrorContains(t, revert.Err, "disk full")
 	})
 
 	t.Run("a not-retryable failure is not retried", func(t *testing.T) {

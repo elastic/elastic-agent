@@ -812,6 +812,13 @@ func (ad *ActionDispatcher) scheduleRetry(ctx context.Context, action fleetapi.R
 		*upgradeDetailsNeedUpdate = true
 	}
 
+	// A REVERT_UNENROLL is acknowledged only with its final result: Fleet Server
+	// keeps the first result recorded for an action, so acknowledging a failed
+	// attempt would hide the outcome of a later retry.
+	if action.Type() == fleetapi.ActionTypeRevertUnenroll {
+		return
+	}
+
 	if err := acker.Ack(ctx, action); err != nil {
 		ad.log.Errorf("Unable to ack action retry (id %s) to fleet-server: %v", action.ID(), err)
 		return
