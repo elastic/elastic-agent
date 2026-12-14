@@ -97,14 +97,18 @@ jobs:
             warm go -C internal/edot test -race -run '^$' ./...
             echo "::endgroup::"
           done
-          # Keep going on failures so a partial cache is still saved, but turn
-          # the job red so a broken warm-up does not go unnoticed.
+          # Keep going on a single branch's failure instead of aborting the
+          # whole matrix job, but still turn the job red so the save step
+          # below skips and a broken warm-up does not go unnoticed.
           exit "$failed"
 
       - name: Save merged cache
-        if: always()
+        # Only save a cache built from a fully successful warm-up: consumers
+        # restore the most recent entry by prefix regardless of its content,
+        # so a cache saved from a partial/failed run would silently shadow a
+        # good previous one for every PR until the next successful run.
+        if: success()
         uses: actions/cache/save@v6
-        continue-on-error: true
         with:
           path: ${{ steps.go.outputs.GOCACHE }}
           key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-test:unit-merged-${{ github.run_id }}-${{ github.run_attempt }}
