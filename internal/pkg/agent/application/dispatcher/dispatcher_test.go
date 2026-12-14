@@ -1480,18 +1480,19 @@ func TestDispatchRechecksEligibilityPerHandler(t *testing.T) {
 		assert.ErrorIs(t, queuedUpgrade.Err, errActionWhileAwaitingUninstall)
 	})
 
-	// revertBatch dispatches a REVERT_UNENROLL followed by a new UNENROLL and
-	// extra, on an agent awaiting uninstall with a due UNINSTALL queued. The
-	// revert leaves the awaiting-uninstall state only when reverts is true. It
-	// returns the UNINSTALL handler.
-	revertBatch := func(t *testing.T, reverts bool, extra ...fleetapi.Action) *mockHandler {
+	dueUninstall := func(id string) *fleetapi.ActionUninstall {
+		return &fleetapi.ActionUninstall{ActionID: id, ActionType: fleetapi.ActionTypeUninstall, ActionStartTime: rfc(now.Add(-time.Minute))}
+	}
+	revert := &fleetapi.ActionRevertUnenroll{ActionID: "r1", ActionType: fleetapi.ActionTypeRevertUnenroll}
+	unenroll := &fleetapi.ActionUnenroll{ActionID: "ue2", ActionType: fleetapi.ActionTypeUnenroll}
+
+	// revertBatch dispatches actions on an agent awaiting uninstall with queued
+	// actions. A REVERT_UNENROLL leaves the awaiting-uninstall state only when
+	// reverts is true; an UNENROLL enters it. It returns the UNINSTALL handler
+	// and the dispatcher.
+	revertBatch := func(t *testing.T, reverts bool, queued []fleetapi.ScheduledAction, actions ...fleetapi.Action) (*mockHandler, *ActionDispatcher) {
 		t.Helper()
-		queuedUninstall := &fleetapi.ActionUninstall{
-			ActionID:        "u1",
-			ActionType:      fleetapi.ActionTypeUninstall,
-			ActionStartTime: rfc(now.Add(-time.Minute)), // due
-		}
-		d := newTestDispatcher(t, queuedUninstall)
+		d := newTestDispatcher(t, queued...)
 
 		awaiting := true
 		d.SetWasUnenrolled(func() bool { return awaiting })
@@ -1510,14 +1511,9 @@ func TestDispatchRechecksEligibilityPerHandler(t *testing.T) {
 		uninstallHandler.On("Handle", mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
 		require.NoError(t, d.Register(&fleetapi.ActionUninstall{}, uninstallHandler))
 
-		actions := append([]fleetapi.Action{
-			&fleetapi.ActionRevertUnenroll{ActionID: "r1", ActionType: fleetapi.ActionTypeRevertUnenroll},
-			&fleetapi.ActionUnenroll{ActionID: "ue2", ActionType: fleetapi.ActionTypeUnenroll},
-		}, extra...)
 		go d.Dispatch(context.Background(), func(*details.Details) {}, &recordingAcker{}, actions...)
 		require.NoError(t, <-d.Errors())
-		assert.Empty(t, d.queue.Actions())
-		return uninstallHandler
+		return uninstallHandler, d
 	}
 	uninstallIDs := func(h *mockHandler) []string {
 		var ids []string
@@ -1527,20 +1523,58 @@ func TestDispatchRechecksEligibilityPerHandler(t *testing.T) {
 		return ids
 	}
 
-	t.Run("a due uninstall dequeued in the same batch as a revert is discarded", func(t *testing.T) {
-		h := revertBatch(t, true)
+	t.Run("a due queued uninstall is discarded after a revert", func(t *testing.T) {
+		h, d := revertBatch(t, true, []fleetapi.ScheduledAction{dueUninstall("u1")}, revert, unenroll)
 		assert.Empty(t, uninstallIDs(h), "the uninstall of the reverted unenroll must not run after a new unenroll")
+		assert.Empty(t, d.queue.Actions())
+	})
+
+	t.Run("a due uninstall received before a revert is discarded", func(t *testing.T) {
+		h, d := revertBatch(t, true, nil, dueUninstall("u1"), revert, unenroll)
+		assert.Empty(t, uninstallIDs(h), "the uninstall of the reverted unenroll must not run after a new unenroll")
+		assert.Empty(t, d.queue.Actions())
 	})
 
 	t.Run("a due uninstall runs when the revert leaves the agent awaiting uninstall", func(t *testing.T) {
-		h := revertBatch(t, false)
+		h, _ := revertBatch(t, false, []fleetapi.ScheduledAction{dueUninstall("u1")}, revert, unenroll)
 		assert.Equal(t, []string{"u1"}, uninstallIDs(h))
 	})
 
-	t.Run("a new uninstall in the same batch as a revert runs", func(t *testing.T) {
-		h := revertBatch(t, true, &fleetapi.ActionUninstall{ActionID: "u2", ActionType: fleetapi.ActionTypeUninstall})
-		assert.Equal(t, []string{"u2"}, uninstallIDs(h))
+	t.Run("an uninstall received after a revert is not cancelled by it", func(t *testing.T) {
+		// The agent is not unenrolled when the actions after the revert are
+		// received, so the uninstall is rejected on receipt and the failure is
+		// acknowledged, like any uninstall received in the same batch as its
+		// unenroll.
+		scheduled := &fleetapi.ActionUninstall{ActionID: "u2", ActionType: fleetapi.ActionTypeUninstall, ActionStartTime: rfc(now.Add(time.Hour))}
+		h, d := revertBatch(t, true, nil, revert, unenroll, scheduled)
+		assert.Empty(t, uninstallIDs(h))
+		assert.Empty(t, d.queue.Actions())
+		assert.ErrorIs(t, scheduled.Err, errUninstallRequiresUnenroll)
 	})
+}
+
+func TestSplitAfterRevertUnenroll(t *testing.T) {
+	revert := func(id string) fleetapi.Action {
+		return &fleetapi.ActionRevertUnenroll{ActionID: id, ActionType: fleetapi.ActionTypeRevertUnenroll}
+	}
+	other := func(id string) fleetapi.Action {
+		return &fleetapi.ActionUnenroll{ActionID: id, ActionType: fleetapi.ActionTypeUnenroll}
+	}
+	ids := func(parts [][]fleetapi.Action) [][]string {
+		out := make([][]string, len(parts))
+		for i, p := range parts {
+			out[i] = []string{}
+			for _, a := range p {
+				out[i] = append(out[i], a.ID())
+			}
+		}
+		return out
+	}
+
+	assert.Equal(t, [][]string{{}}, ids(splitAfterRevertUnenroll(nil)))
+	assert.Equal(t, [][]string{{"a", "b"}}, ids(splitAfterRevertUnenroll([]fleetapi.Action{other("a"), other("b")})))
+	assert.Equal(t, [][]string{{"a", "r1"}, {"b"}}, ids(splitAfterRevertUnenroll([]fleetapi.Action{other("a"), revert("r1"), other("b")})))
+	assert.Equal(t, [][]string{{"r1"}, {"r2"}}, ids(splitAfterRevertUnenroll([]fleetapi.Action{revert("r1"), revert("r2")})))
 }
 
 func TestReportUninstallPending(t *testing.T) {
