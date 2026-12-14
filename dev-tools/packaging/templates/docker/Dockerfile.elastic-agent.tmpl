@@ -61,7 +61,7 @@ RUN true && \
     chmod +x /opt/filebeat/filebeat && \
     cp -f {{ $beatHome }}/data/cloud_downloads/metricbeat.sh /opt/metricbeat/metricbeat && \
     chmod +x /opt/metricbeat/metricbeat && \
-    tar xf {{ $beatHome }}/data/cloud_downloads/agentbeat-*.tar.gz -C /opt/agentbeat --strip-components=1 && \
+    tar xzf {{ $beatHome }}/data/cloud_downloads/agentbeat-*.tar.gz -C /opt/agentbeat --strip-components=1 && \
     rm -rf {{ $beatHome }}/data/cloud_downloads && \
 {{- end }}
     true
