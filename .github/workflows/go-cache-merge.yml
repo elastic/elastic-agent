@@ -27,8 +27,13 @@ name: go-cache-merge
 # so a manual rebuild or a re-run is never blocked by an existing entry. Old
 # entries are evicted by GitHub when the repository cache quota is exceeded.
 #
-# All branches built here must use the same Go version as main (read from
-# .go-version), otherwise their entries would not match the consumers' keys.
+# A branch is only built into the cache if its .go-version matches main's;
+# this job only installs one toolchain (main's), and a branch pinned to a
+# different Go version resolves a different go-version into its own
+# consumer's restore key, so it could never restore this entry anyway (e.g.
+# mid a staggered Go-bump rollout across branches). Such a branch is skipped
+# with a warning instead of wasting runner time building it, and falls back
+# to a cold build on its own consumer job until its .go-version catches up.
 
 on:
   schedule:
@@ -106,6 +111,7 @@ jobs:
         timeout-minutes: 70
         env:
           BRANCHES: ${{ steps.branches.outputs.branches }}
+          MAIN_GO_VERSION: ${{ steps.go.outputs.go-version }}
         run: |
           set -o pipefail
           failed=0
@@ -118,6 +124,18 @@ jobs:
             git fetch --depth=1 origin "$branch"
             git checkout -qf FETCH_HEAD
             git clean -ffdx
+            # This job only has one Go toolchain installed (main's), and the
+            # saved cache entry's key only encodes main's go-version. A branch
+            # pinned to a different .go-version (e.g. mid Go-bump rollout)
+            # would build fine here, but its own consumer job resolves its
+            # own go-version into the restore key, which would never match
+            # this entry — so building it would just waste runner time.
+            branch_go_version=$(cat .go-version)
+            if [ "$branch_go_version" != "$MAIN_GO_VERSION" ]; then
+              echo "::warning::skipping $branch: its .go-version ($branch_go_version) differs from main's ($MAIN_GO_VERSION), so its consumer job could never restore this entry anyway"
+              echo "::endgroup::"
+              continue
+            fi
             git submodule sync --recursive
             git submodule update --init --recursive
             warm go build ./...
