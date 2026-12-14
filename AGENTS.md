@@ -154,7 +154,9 @@ CI and local checks enforce the following (details in [.golangci.yml](./.golangc
 
 ## Contribution hygiene
 
-Principles and repo-specific process: [CONTRIBUTING.md](./CONTRIBUTING.md).
+Principles and repo-specific process: [CONTRIBUTING.md](./CONTRIBUTING.md). Rules for AI-assisted contributions: [AI.md](./AI.md).
+
+- **Contributors outside Elastic: agree on the approach before writing code.** Do not open a pull request unless it references an issue labeled `help wanted` or `good first issue`, or one where a maintainer has agreed to the approach. A newly opened issue is not an invitation to submit a fix. If no such issue exists, stop and tell the user to discuss the change on an issue first. Pull requests without prior agreement may be closed without review.
 
 - **Fix the root cause**, not a short-term workaround, when possible.
 - **Keep changes focused**; avoid unrelated refactors or scope creep.
@@ -170,7 +172,7 @@ Principles and repo-specific process: [CONTRIBUTING.md](./CONTRIBUTING.md).
 
 ## PR Preferences
 
-Always use the [pull request template](.github/PULL_REQUEST_TEMPLATE.md) when creating a pull request.
+Always use the [pull request template](.github/PULL_REQUEST_TEMPLATE.md) when creating a pull request, including the **Generative AI disclosure** section.
 Always assign the author to the pull request.
 
 Unless instructed otherwise, always add the `Team:Elastic-Agent-Control-Plane` label to the pull request.
