@@ -249,7 +249,7 @@ func (ad *ActionDispatcher) Dispatch(ctx context.Context, detailsSetter details.
 
 		if err := ad.dispatchAction(ctx, action, acker); err != nil {
 			rAction, ok := action.(fleetapi.RetryableAction)
-			if ok {
+			if ok && !errors.Is(err, fleetapi.ErrNotRetryable) {
 				rAction.SetError(err) // set the retryable action error to what the dispatcher returned
 				ad.scheduleRetry(ctx, rAction, acker, &upgradeDetailsNeedUpdate)
 				continue
@@ -563,12 +563,14 @@ func (ad *ActionDispatcher) queueScheduledActions(input []fleetapi.Action, upgra
 		}
 
 		_, isUpgradeAction := sAction.(*fleetapi.ActionUpgrade)
+		_, isRevertUnenrollAction := sAction.(*fleetapi.ActionRevertUnenroll)
 
 		start, err := sAction.StartTime()
 		if err != nil {
-			if !isUpgradeAction {
+			if !isUpgradeAction && !isRevertUnenrollAction {
 				// upgrade actions can be both scheduled and immediate actions, so
-				// they can appear without a start time
+				// they can appear without a start time; a REVERT_UNENROLL only gets
+				// a start time when it is retried
 				ad.log.Warnf("Skipping addition to action-queue, issue gathering start time from action id %s: %v", sAction.ID(), err)
 			}
 
@@ -657,6 +659,11 @@ func (ad *ActionDispatcher) mergeWithQueuedActions(ts time.Time, actions []fleet
 				// the uninstall (see the action.Err branch in the UNINSTALL handler).
 				ua.Err = fmt.Errorf("uninstall action expired at %s before it could run", ua.ActionExpiration)
 				ad.log.Warnf("queued uninstall action %s expired before running; acknowledging the failure", ua.ID())
+				actions = append(actions, action)
+			} else if action.Type() == fleetapi.ActionTypeRevertUnenroll {
+				// A REVERT_UNENROLL queued for a retry that expired meanwhile is
+				// routed to its handler, which acknowledges the expiry so Fleet
+				// learns the revert was not applied.
 				actions = append(actions, action)
 			} else {
 				expired = append(expired, action)

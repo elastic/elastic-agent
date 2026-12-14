@@ -1219,6 +1219,86 @@ func newTestDispatcher(t *testing.T, queued ...fleetapi.ScheduledAction) *Action
 	return d
 }
 
+func TestDispatchRevertUnenrollRetry(t *testing.T) {
+	detailsSetter := func(*details.Details) {}
+
+	newDispatcher := func(t *testing.T, h *mockHandler) *ActionDispatcher {
+		d := newTestDispatcher(t)
+		// Make a retry due immediately.
+		d.rt = &retryConfig{steps: []time.Duration{0}}
+		require.NoError(t, d.Register(&fleetapi.ActionRevertUnenroll{}, h))
+		return d
+	}
+	// dispatch runs one dispatch cycle and returns the error it reports.
+	dispatch := func(t *testing.T, d *ActionDispatcher, ack acker.Acker, actions ...fleetapi.Action) error {
+		t.Helper()
+		done := make(chan struct{})
+		go func() {
+			d.Dispatch(t.Context(), detailsSetter, ack, actions...)
+			close(done)
+		}()
+		select {
+		case err := <-d.Errors():
+			<-done
+			return err
+		case <-done:
+			return nil
+		}
+	}
+
+	t.Run("a failed attempt is retried locally and the retry completes the revert", func(t *testing.T) {
+		revert := &fleetapi.ActionRevertUnenroll{ActionID: "r1", ActionType: fleetapi.ActionTypeRevertUnenroll}
+		h := &mockHandler{}
+		h.On("Handle", mock.Anything, revert, mock.Anything).Return(errors.New("disk full")).Once()
+		h.On("Handle", mock.Anything, revert, mock.Anything).Return(nil).Once()
+		d := newDispatcher(t, h)
+		ack := &recordingAcker{}
+
+		require.NoError(t, dispatch(t, d, ack, revert))
+		require.Len(t, d.queue.Actions(), 1, "the failed REVERT_UNENROLL must be queued for a retry")
+		assert.Equal(t, 1, revert.RetryAttempt())
+		require.Len(t, ack.acked, 1, "the retry is acknowledged to Fleet")
+		assert.ErrorContains(t, revert.Err, "disk full")
+
+		// A later dispatch cycle runs the due retry; no new actions arrive from
+		// Fleet, because Fleet Server does not deliver the action again.
+		require.NoError(t, dispatch(t, d, ack))
+		h.AssertNumberOfCalls(t, "Handle", 2)
+		assert.Empty(t, d.queue.Actions(), "a successful retry leaves nothing queued")
+	})
+
+	t.Run("a not-retryable failure is not retried", func(t *testing.T) {
+		revert := &fleetapi.ActionRevertUnenroll{ActionID: "r1", ActionType: fleetapi.ActionTypeRevertUnenroll}
+		h := &mockHandler{}
+		h.On("Handle", mock.Anything, revert, mock.Anything).
+			Return(fmt.Errorf("signature verification failed: %w", fleetapi.ErrNotRetryable)).Once()
+		d := newDispatcher(t, h)
+		ack := &recordingAcker{}
+
+		require.ErrorIs(t, dispatch(t, d, ack, revert), fleetapi.ErrNotRetryable)
+		assert.Empty(t, d.queue.Actions(), "a not-retryable failure must not be queued")
+		assert.Empty(t, ack.acked, "a not-retryable failure must not be acknowledged")
+	})
+
+	t.Run("a queued retry that expired is routed to its handler", func(t *testing.T) {
+		now := time.Now().UTC()
+		revert := &fleetapi.ActionRevertUnenroll{
+			ActionID:         "r1",
+			ActionType:       fleetapi.ActionTypeRevertUnenroll,
+			ActionStartTime:  now.Add(-time.Minute).Format(time.RFC3339),
+			ActionExpiration: now.Add(-time.Second).Format(time.RFC3339),
+			Retry:            1,
+		}
+		h := &mockHandler{}
+		h.On("Handle", mock.Anything, revert, mock.Anything).Return(nil).Once()
+		d := newDispatcher(t, h)
+		d.queue.Add(revert, now.Add(-time.Minute).Unix())
+
+		require.NoError(t, dispatch(t, d, &recordingAcker{}))
+		h.AssertNumberOfCalls(t, "Handle", 1)
+	})
+}
+
 func TestScheduleUninstallActions(t *testing.T) {
 	now := time.Now().UTC()
 	rfc := func(ts time.Time) string { return ts.Format(time.RFC3339) }

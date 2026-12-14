@@ -90,6 +90,11 @@ type RetryableAction interface {
 	SetError(error)
 }
 
+// ErrNotRetryable marks a handler error that a retry cannot fix, such as a
+// failed signature verification. The dispatcher does not reschedule a
+// RetryableAction whose handler error wraps it.
+var ErrNotRetryable = errors.New("not retryable")
+
 type Signed struct {
 	Data      string `json:"data" yaml:"data" mapstructure:"data"`
 	Signature string `json:"signature" yaml:"signature"  mapstructure:"signature"`
@@ -684,11 +689,17 @@ func (a *ActionUnenroll) MarshalMap() (map[string]interface{}, error) {
 // data; the agent clears its awaiting-uninstall state and resumes applying its
 // policy (re-sent by Fleet Server). The action is signed so the agent can
 // verify it.
+//
+// It is a RetryableAction: Fleet Server does not deliver an action again once
+// the agent's check-in has moved past it, so a failure to persist the
+// transition is retried locally by the dispatcher.
 type ActionRevertUnenroll struct {
 	ActionID         string  `json:"id" yaml:"id" mapstructure:"id"`
 	ActionType       string  `json:"type" yaml:"type" mapstructure:"type"`
+	ActionStartTime  string  `json:"start_time,omitempty" yaml:"start_time,omitempty" mapstructure:"-"`
 	ActionExpiration string  `json:"expiration,omitempty" yaml:"expiration,omitempty" mapstructure:"-"`
 	Signature        *Signed `json:"signed,omitempty" yaml:"signed,omitempty" mapstructure:"signed,omitempty"`
+	Retry            int     `json:"retry_attempt,omitempty" yaml:"retry_attempt,omitempty" mapstructure:"-"`
 
 	Err error `json:"-" yaml:"-" mapstructure:"-"`
 }
@@ -718,6 +729,19 @@ func (a *ActionRevertUnenroll) Signed() *Signed {
 	return a.Signature
 }
 
+// StartTime returns the start_time as a UTC time.Time or ErrNoStartTime if there
+// is no start time. Only a retry sets it.
+func (a *ActionRevertUnenroll) StartTime() (time.Time, error) {
+	if a.ActionStartTime == "" {
+		return time.Time{}, ErrNoStartTime
+	}
+	ts, err := time.Parse(time.RFC3339, a.ActionStartTime)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return ts.UTC(), nil
+}
+
 // Expiration returns the expiration as a UTC time.Time or ErrNoExpiration if there is no expiration.
 func (a *ActionRevertUnenroll) Expiration() (time.Time, error) {
 	if a.ActionExpiration == "" {
@@ -728,6 +752,31 @@ func (a *ActionRevertUnenroll) Expiration() (time.Time, error) {
 		return time.Time{}, err
 	}
 	return ts.UTC(), nil
+}
+
+// RetryAttempt returns the retry_attempt of the action.
+func (a *ActionRevertUnenroll) RetryAttempt() int {
+	return a.Retry
+}
+
+// SetRetryAttempt sets the retry_attempt of the action.
+func (a *ActionRevertUnenroll) SetRetryAttempt(n int) {
+	a.Retry = n
+}
+
+// SetStartTime sets the start time of the action.
+func (a *ActionRevertUnenroll) SetStartTime(t time.Time) {
+	a.ActionStartTime = t.Format(time.RFC3339)
+}
+
+// GetError returns the error associated with the attempt to run the action.
+func (a *ActionRevertUnenroll) GetError() error {
+	return a.Err
+}
+
+// SetError sets the error associated with the attempt to run the action.
+func (a *ActionRevertUnenroll) SetError(err error) {
+	a.Err = err
 }
 
 func (a *ActionRevertUnenroll) AckEvent(agentID string, ts time.Time) api.AckRequest_Events_Item {

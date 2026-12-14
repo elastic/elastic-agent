@@ -229,7 +229,7 @@ func (s *StateStore) SetAction(a fleetapi.Action) {
 // uninstall context is kept: its signing key verifies actions until the policy
 // Fleet re-sends restores the live protection key. On failure the in-memory
 // state is left unchanged, so the agent keeps awaiting the uninstall and a
-// redelivered REVERT_UNENROLL retries the whole transition.
+// retried REVERT_UNENROLL redoes the whole transition.
 func (s *StateStore) ClearAction() error {
 	s.mx.Lock()
 	defer s.mx.Unlock()

@@ -78,12 +78,16 @@ func (h *RevertUnenroll) Handle(ctx context.Context, a fleetapi.Action, ack acke
 		return fmt.Errorf("invalid type, expected ActionRevertUnenroll and received %T", a)
 	}
 
+	// A retried action still carries the error of its previous attempt.
+	action.Err = nil
+
 	// Verify the signature before changing any state. When a signature validation
 	// key is configured (tamper protection), the action must be signed and valid.
-	// The error is returned (not acked) so a tampered action is never acknowledged.
+	// The error is returned (not acked) and marked as not retryable, so a tampered
+	// action is never acknowledged.
 	verified, err := protection.VerifyActionSignature(action, h.signatureValidationKeyFn(), h.agentInfo.AgentID())
 	if err != nil {
-		return fmt.Errorf("revert unenroll action %s rejected: signature verification failed: %w", action.ActionID, err)
+		return fmt.Errorf("revert unenroll action %s rejected: signature verification failed: %w: %w", action.ActionID, fleetapi.ErrNotRetryable, err)
 	}
 
 	// For a signed action, only the expiration from the verified signed envelope
@@ -126,9 +130,9 @@ func (h *RevertUnenroll) Handle(ctx context.Context, a fleetapi.Action, ack acke
 	// marker is cleared: a stale UNINSTALL left in the persisted queue of an agent
 	// that is no longer awaiting the uninstall would become eligible again after
 	// a later UNENROLL. The queue is saved even when nothing was cancelled, so a
-	// redelivered REVERT_UNENROLL retries a previously failed save. Until both
-	// writes succeed the error is returned without an ack, the agent keeps
-	// awaiting the uninstall, and Fleet redelivers the action.
+	// retry redoes a previously failed save. Until both writes succeed the error
+	// is returned, the agent keeps awaiting the uninstall, and the dispatcher
+	// retries the action: Fleet Server does not deliver it again.
 	if cur := h.stateStore.Action(); cur != nil && cur.Type() == fleetapi.ActionTypeUnenroll {
 		if n := h.queue.CancelType(fleetapi.ActionTypeUninstall); n > 0 {
 			h.log.Infof("revert unenroll action %s cancelled %d scheduled uninstall action(s)", action.ActionID, n)

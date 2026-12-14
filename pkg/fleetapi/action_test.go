@@ -55,6 +55,30 @@ func TestActionErrorAckEvents(t *testing.T) {
 	}
 }
 
+func TestActionRevertUnenrollRetryPersistence(t *testing.T) {
+	var _ RetryableAction = (*ActionRevertUnenroll)(nil)
+
+	// A REVERT_UNENROLL queued for a retry is persisted with the action queue and
+	// must keep its start time and retry attempt across a restart.
+	start := time.Now().UTC().Truncate(time.Second)
+	a := &ActionRevertUnenroll{ActionID: "r1", ActionType: ActionTypeRevertUnenroll}
+	a.SetStartTime(start)
+	a.SetRetryAttempt(2)
+
+	data, err := json.Marshal([]Action{a})
+	require.NoError(t, err)
+	var decoded Actions
+	require.NoError(t, json.Unmarshal(data, &decoded))
+	require.Len(t, decoded, 1)
+
+	got, ok := decoded[0].(*ActionRevertUnenroll)
+	require.True(t, ok, "expected *ActionRevertUnenroll, got %T", decoded[0])
+	gotStart, err := got.StartTime()
+	require.NoError(t, err)
+	assert.Equal(t, start, gotStart)
+	assert.Equal(t, 2, got.RetryAttempt())
+}
+
 func TestActionSerialization(t *testing.T) {
 	a := ActionApp{
 		ActionID:   "1231232",

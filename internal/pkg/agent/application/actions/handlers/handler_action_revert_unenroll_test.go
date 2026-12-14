@@ -146,7 +146,8 @@ func TestActionRevertUnenrollHandler(t *testing.T) {
 		h := NewRevertUnenroll(log, &info.AgentInfo{}, st, q, func() []byte { return []byte("signing-key") })
 
 		action := &fleetapi.ActionRevertUnenroll{ActionID: "r1", ActionType: fleetapi.ActionTypeRevertUnenroll}
-		require.Error(t, h.Handle(ctx, action, acker))
+		require.ErrorIs(t, h.Handle(ctx, action, acker), fleetapi.ErrNotRetryable,
+			"a failed signature verification must not be retried")
 
 		require.NotNil(t, st.Action(), "state must not change when signature verification fails")
 		assert.Equal(t, fleetapi.ActionTypeUnenroll, st.Action().Type())
@@ -241,7 +242,7 @@ func TestActionRevertUnenrollHandler(t *testing.T) {
 		require.Len(t, acker.Acked, 1)
 	})
 
-	t.Run("a failed state save keeps the agent awaiting and the redelivered action completes the revert", func(t *testing.T) {
+	t.Run("a failed state save keeps the agent awaiting and the retried action completes the revert", func(t *testing.T) {
 		st, disk := newRevertUnenrollStateStoreWithDisk(t)
 		st.SetAction(&fleetapi.ActionUnenroll{ActionID: "u1", ActionType: fleetapi.ActionTypeUnenroll})
 		st.SetUninstallContext([]byte("signing-key"), true)
@@ -253,17 +254,22 @@ func TestActionRevertUnenrollHandler(t *testing.T) {
 		action := &fleetapi.ActionRevertUnenroll{ActionID: "r1", ActionType: fleetapi.ActionTypeRevertUnenroll}
 
 		disk.fail = true
-		require.Error(t, h.Handle(ctx, action, acker))
+		err := h.Handle(ctx, action, acker)
+		require.Error(t, err)
+		assert.NotErrorIs(t, err, fleetapi.ErrNotRetryable, "a failed save must be retried")
 		require.NotNil(t, st.Action(), "the in-memory state must not change when the save fails")
 		assert.Equal(t, fleetapi.ActionTypeUnenroll, st.Action().Type())
 		_, _, ok := st.UninstallContext()
 		assert.True(t, ok, "the retained uninstall context must be kept when the save fails")
 		assert.Empty(t, acker.Acked, "the action must not be acknowledged when the save fails")
 
+		// The dispatcher records the error of the failed attempt on the action.
+		action.SetError(err)
 		disk.fail = false
 		require.NoError(t, h.Handle(ctx, action, acker))
 		assert.Nil(t, st.Action())
 		require.Len(t, acker.Acked, 1)
+		assert.NoError(t, action.Err, "a successful retry must not report the previous attempt's error")
 
 		reloaded := reloadStateStore(t, disk)
 		assert.Nil(t, reloaded.Action(), "the cleared marker must be persisted")
@@ -271,7 +277,7 @@ func TestActionRevertUnenrollHandler(t *testing.T) {
 		assert.True(t, ok, "the retained uninstall context must survive a restart")
 	})
 
-	t.Run("a failed queue save keeps the agent awaiting and the redelivered action saves the queue again", func(t *testing.T) {
+	t.Run("a failed queue save keeps the agent awaiting and the retried action saves the queue again", func(t *testing.T) {
 		st := awaitingStateStore(t)
 		q := &fakeUninstallQueue{cancelN: 1, saveErr: errors.New("disk full")}
 		acker := &MockAcker{}
@@ -284,7 +290,7 @@ func TestActionRevertUnenrollHandler(t *testing.T) {
 		assert.Empty(t, acker.Acked, "the action must not be acknowledged when the queue save fails")
 
 		// The uninstall was already removed from the in-memory queue, so nothing
-		// is cancelled on redelivery, but the queue must still be saved.
+		// is cancelled on the retry, but the queue must still be saved.
 		q.cancelN = 0
 		q.saveErr = nil
 		require.NoError(t, h.Handle(ctx, action, acker))
