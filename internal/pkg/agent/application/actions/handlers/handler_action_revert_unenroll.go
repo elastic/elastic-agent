@@ -6,7 +6,9 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/info"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/protection"
@@ -48,6 +50,8 @@ type RevertUnenroll struct {
 	// protection key has been reset by the empty unenroll policy, so managed mode
 	// overrides this with the key captured at unenroll time.
 	signatureValidationKeyFn func() []byte
+
+	nowFn func() time.Time
 }
 
 // NewRevertUnenroll creates a new RevertUnenroll handler.
@@ -64,6 +68,7 @@ func NewRevertUnenroll(
 		stateStore:               stateStore,
 		queue:                    queue,
 		signatureValidationKeyFn: signatureValidationKeyFn,
+		nowFn:                    time.Now,
 	}
 }
 
@@ -78,8 +83,38 @@ func (h *RevertUnenroll) Handle(ctx context.Context, a fleetapi.Action, ack acke
 	// Verify the signature before changing any state. When a signature validation
 	// key is configured (tamper protection), the action must be signed and valid.
 	// The error is returned (not acked) so a tampered action is never acknowledged.
-	if _, err := protection.VerifyActionSignature(action, h.signatureValidationKeyFn(), h.agentInfo.AgentID()); err != nil {
+	verified, err := protection.VerifyActionSignature(action, h.signatureValidationKeyFn(), h.agentInfo.AgentID())
+	if err != nil {
 		return fmt.Errorf("revert unenroll action %s rejected: signature verification failed: %w", action.ActionID, err)
+	}
+
+	// For a signed action, only the expiration from the verified signed envelope
+	// is trustworthy: the signature does not cover the action's outer JSON, so an
+	// expired signed action could otherwise be replayed with its outer expiration
+	// stripped or extended. When the action is unsigned (no key configured)
+	// verified is nil and the outer expiration is used as-is.
+	if verified != nil {
+		action.ActionExpiration = verified.Expiration
+	}
+
+	// An expired action or one with an invalid expiration must not change state.
+	// The failure is acked so Fleet learns the revert was not applied.
+	exp, err := action.Expiration()
+	switch {
+	case err == nil:
+		if h.nowFn().After(exp) {
+			h.log.Warnf("revert unenroll action %s expired at %s, ignoring it", action.ActionID, exp)
+			action.Err = fmt.Errorf("revert unenroll action expired at %s", exp)
+			h.ackNow(ctx, ack, action)
+			return nil
+		}
+	case errors.Is(err, fleetapi.ErrNoExpiration):
+		// No expiration set; the action never expires.
+	default:
+		h.log.Warnf("revert unenroll action %s has an invalid expiration, ignoring it: %v", action.ActionID, err)
+		action.Err = fmt.Errorf("revert unenroll action has an invalid expiration: %w", err)
+		h.ackNow(ctx, ack, action)
+		return nil
 	}
 
 	// Leave the awaiting-uninstall state. Clearing the UNENROLL marker flips
@@ -104,11 +139,15 @@ func (h *RevertUnenroll) Handle(ctx context.Context, a fleetapi.Action, ack acke
 		h.log.Debugf("revert unenroll action %s: agent is not awaiting a remote uninstall, nothing to clear", action.ActionID)
 	}
 
+	h.ackNow(ctx, ack, action)
+	return nil
+}
+
+// ackNow acknowledges the action and commits immediately.
+func (h *RevertUnenroll) ackNow(ctx context.Context, ack acker.Acker, action *fleetapi.ActionRevertUnenroll) {
 	if err := ack.Ack(ctx, action); err != nil {
 		h.log.Errorf("failed to acknowledge REVERT_UNENROLL action with id '%s'", action.ActionID)
 	} else if err := ack.Commit(ctx); err != nil {
 		h.log.Errorf("failed to commit acker after acknowledging action with id '%s'", action.ActionID)
 	}
-
-	return nil
 }

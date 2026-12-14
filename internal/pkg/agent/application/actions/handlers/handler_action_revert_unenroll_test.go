@@ -6,8 +6,11 @@ package handlers
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -112,5 +115,92 @@ func TestActionRevertUnenrollHandler(t *testing.T) {
 		assert.Equal(t, fleetapi.ActionTypeUnenroll, st.Action().Type())
 		assert.Empty(t, q.cancelTypeArg, "the queue must not be touched when verification fails")
 		assert.Empty(t, acker.Acked, "a tampered action must not be acknowledged")
+	})
+
+	awaitingStateStore := func(t *testing.T) *store.StateStore {
+		st := newRevertUnenrollStateStore(t)
+		st.SetAction(&fleetapi.ActionUnenroll{ActionID: "u1", ActionType: fleetapi.ActionTypeUnenroll})
+		st.SetUninstallContext([]byte("signing-key"), true)
+		require.NoError(t, st.Save())
+		return st
+	}
+	past := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
+	future := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+
+	expirationCases := []struct {
+		name   string
+		action func(t *testing.T) *fleetapi.ActionRevertUnenroll
+		errMsg string
+	}{
+		{
+			name: "expired action acks the failure without changing state",
+			action: func(t *testing.T) *fleetapi.ActionRevertUnenroll {
+				return &fleetapi.ActionRevertUnenroll{ActionID: "r1", ActionType: fleetapi.ActionTypeRevertUnenroll, ActionExpiration: past}
+			},
+			errMsg: "expired at",
+		},
+		{
+			name: "invalid expiration acks the failure without changing state",
+			action: func(t *testing.T) *fleetapi.ActionRevertUnenroll {
+				return &fleetapi.ActionRevertUnenroll{ActionID: "r1", ActionType: fleetapi.ActionTypeRevertUnenroll, ActionExpiration: "not-a-timestamp"}
+			},
+			errMsg: "invalid expiration",
+		},
+		{
+			name: "signed expired action with a tampered future outer expiration is rejected",
+			action: func(t *testing.T) *fleetapi.ActionRevertUnenroll {
+				// The agents list must contain the agent ID, which is empty for
+				// &info.AgentInfo{}. Without a validation key the signed envelope
+				// is still parsed and its expiration used.
+				envelope, err := json.Marshal(map[string]any{
+					"action_id":  "r1",
+					"type":       fleetapi.ActionTypeRevertUnenroll,
+					"agents":     []string{""},
+					"expiration": past,
+				})
+				require.NoError(t, err)
+				return &fleetapi.ActionRevertUnenroll{
+					ActionID:         "r1",
+					ActionType:       fleetapi.ActionTypeRevertUnenroll,
+					ActionExpiration: future,
+					Signature: &fleetapi.Signed{
+						Data:      base64.StdEncoding.EncodeToString(envelope),
+						Signature: base64.StdEncoding.EncodeToString([]byte("signature")),
+					},
+				}
+			},
+			errMsg: "expired at",
+		},
+	}
+	for _, tc := range expirationCases {
+		t.Run(tc.name, func(t *testing.T) {
+			st := awaitingStateStore(t)
+			q := &fakeUninstallQueue{cancelN: 1}
+			acker := &MockAcker{}
+			h := NewRevertUnenroll(log, &info.AgentInfo{}, st, q, func() []byte { return nil })
+
+			action := tc.action(t)
+			require.NoError(t, h.Handle(ctx, action, acker))
+
+			require.NotNil(t, st.Action(), "state must not change for a rejected action")
+			assert.Equal(t, fleetapi.ActionTypeUnenroll, st.Action().Type())
+			assert.Empty(t, q.cancelTypeArg, "the queue must not be touched for a rejected action")
+			require.Len(t, acker.Acked, 1, "the failure is acknowledged")
+			assert.ErrorContains(t, action.Err, tc.errMsg)
+		})
+	}
+
+	t.Run("unexpired action is applied", func(t *testing.T) {
+		st := awaitingStateStore(t)
+		q := &fakeUninstallQueue{}
+		acker := &MockAcker{}
+		h := NewRevertUnenroll(log, &info.AgentInfo{}, st, q, func() []byte { return nil })
+
+		action := &fleetapi.ActionRevertUnenroll{ActionID: "r1", ActionType: fleetapi.ActionTypeRevertUnenroll, ActionExpiration: future}
+		require.NoError(t, h.Handle(ctx, action, acker))
+
+		assert.Nil(t, st.Action(), "the unenroll marker must be cleared")
+		assert.NoError(t, action.Err)
+		require.Len(t, acker.Acked, 1)
 	})
 }

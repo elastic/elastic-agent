@@ -685,9 +685,12 @@ func (a *ActionUnenroll) MarshalMap() (map[string]interface{}, error) {
 // policy (re-sent by Fleet Server). The action is signed so the agent can
 // verify it.
 type ActionRevertUnenroll struct {
-	ActionID   string  `json:"id" yaml:"id" mapstructure:"id"`
-	ActionType string  `json:"type" yaml:"type" mapstructure:"type"`
-	Signature  *Signed `json:"signed,omitempty" yaml:"signed,omitempty" mapstructure:"signed,omitempty"`
+	ActionID         string  `json:"id" yaml:"id" mapstructure:"id"`
+	ActionType       string  `json:"type" yaml:"type" mapstructure:"type"`
+	ActionExpiration string  `json:"expiration,omitempty" yaml:"expiration,omitempty" mapstructure:"-"`
+	Signature        *Signed `json:"signed,omitempty" yaml:"signed,omitempty" mapstructure:"signed,omitempty"`
+
+	Err error `json:"-" yaml:"-" mapstructure:"-"`
 }
 
 func (a *ActionRevertUnenroll) String() string {
@@ -715,8 +718,25 @@ func (a *ActionRevertUnenroll) Signed() *Signed {
 	return a.Signature
 }
 
+// Expiration returns the expiration as a UTC time.Time or ErrNoExpiration if there is no expiration.
+func (a *ActionRevertUnenroll) Expiration() (time.Time, error) {
+	if a.ActionExpiration == "" {
+		return time.Time{}, ErrNoExpiration
+	}
+	ts, err := time.Parse(time.RFC3339, a.ActionExpiration)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return ts.UTC(), nil
+}
+
 func (a *ActionRevertUnenroll) AckEvent(agentID string, ts time.Time) api.AckRequest_Events_Item {
-	return newAckEvent(a.ActionID, a.ActionType, agentID, ts)
+	event := newGenericEvent(a.ActionID, a.ActionType, agentID, ts)
+	if a.Err != nil {
+		errStr := a.Err.Error()
+		event.Error = &errStr
+	}
+	return toGenericAckEvent(event)
 }
 
 // MarshalMap marshals ActionRevertUnenroll into a corresponding map.
