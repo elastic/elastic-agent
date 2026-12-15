@@ -23,16 +23,16 @@ The `elasticapm` connector is included by default in {{agent}} deployments that 
 
 ### Standalone deployments
 
-In standalone deployments, the Elastic {{product.apm}} connector is used in both agent and gateway modes:
+In standalone deployments, the Elastic {{product.apm}} connector is used in both edge collectors and gateways:
 
-* **Agent mode**: The connector is part of the default [application and traces collection pipeline](../config/default-config-standalone.md#application-and-traces-collection-pipeline). It receives trace data from the pipeline, generates metrics, and forwards them to {{es}}.
+* **Edge collector**: The connector is part of the default [application and traces collection pipeline](../config/default-config-standalone.md#application-and-traces-collection-pipeline). It receives trace data from the pipeline, generates metrics, and forwards them to {{es}}.
 
-* **Gateway mode**: The connector is part of the [Gateway mode pipeline](../config/default-config-standalone.md#gateway-mode), where it generates metrics from traces received from other collectors running in agent mode before ingesting them into {{es}}.
+* **Gateway**: The connector is part of the [gateway pipeline](../config/default-config-standalone.md#gateway-mode), where it generates metrics from traces received from edge collectors before ingesting them into {{es}}.
 
 
 ### Kubernetes deployment
 
-In Kubernetes, the Elastic {{product.apm}} connector runs in the [Gateway collectors pipeline](../config/default-config-k8s.md#gateway-collectors-pipeline) when using direct ingestion to {{es}}. The Gateway receives traces from DaemonSet collectors, generates {{product.apm}} metrics, and writes both metrics and traces to {{es}}.
+In Kubernetes, the Elastic {{product.apm}} connector runs in the [gateway collectors pipeline](../config/default-config-k8s.md#gateway-collectors-pipeline) when using direct ingestion to {{es}}. The gateway receives traces from DaemonSet collectors, generates {{product.apm}} metrics, and writes both metrics and traces to {{es}}.
 
 For more details about the Kubernetes configuration, refer to [Default configuration (Kubernetes)](../config/default-config-k8s.md).
 
@@ -113,7 +113,7 @@ Follow these recommendations when using the Elastic {{product.apm}} connector:
 
 * **Create a separate metrics pipeline for connector output**: Set up a dedicated metrics pipeline with the connector as the receiver. This isolates metric handling and makes it easier to apply metric-specific processing if needed.
 
-* **Use only for direct {{es}} ingestion**: If you're using the {{motlp}}, you don't need the Elastic {{product.apm}} connector, because the endpoint handles metric aggregation automatically. Using both can cause conflicts or duplicate metrics.
+* **Skip it with the {{motlp}}, unless you sample at the edge**: The {{motlp}} handles metric aggregation automatically, so you don't normally need the Elastic {{product.apm}} connector. The exception is a self-managed gateway that performs [tail-based sampling and APM aggregation before sending the processed telemetry to the {{motlp}}](../config/configure-tracing-collection.md#send-tail-sampled-data), using the `x-elastic-apm-aggregation-processed` header.
 
 * **Keep the connector updated**: The Elastic {{product.apm}} connector evolves with new Elastic {{product.apm}} features. Keep your {{agent}} version current to benefit from the latest enhancements and compatibility improvements.
 

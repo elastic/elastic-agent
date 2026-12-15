@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths/pathstest"
+
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/status"
 	"github.com/stretchr/testify/require"
 	otelcomponent "go.opentelemetry.io/collector/component"
@@ -28,7 +30,7 @@ import (
 	internalConfig "github.com/elastic/elastic-agent/internal/pkg/config"
 
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
-	"github.com/elastic/elastic-agent/internal/pkg/util"
+	"github.com/elastic/elastic-agent/internal/pkg/hostinfo"
 
 	"github.com/stretchr/testify/assert"
 	"go.opentelemetry.io/collector/pipeline"
@@ -607,7 +609,8 @@ func TestGetOtelConfig(t *testing.T) {
 		cfg["heartbeat"] = map[string]any{
 			"monitors": []map[string]any{
 				{
-					"id": "test-1",
+					// No origin: monitor.id is the input id, as in classic heartbeat.
+					"id": "test",
 					"data_stream": map[string]any{
 						"dataset": "generic-1",
 					},
@@ -3959,6 +3962,82 @@ func TestGetInputsForUnitSyntheticsAPI(t *testing.T) {
 	assert.Equal(t, "api", inputs[0].config["type"])
 }
 
+func TestRemoveRedactionMarkers(t *testing.T) {
+	cfg := map[string]any{
+		"password":               "secret",
+		"__mark_redact_password": true,
+		"nested": map[string]any{
+			"token":               "secret",
+			"__mark_redact_token": true,
+		},
+		"list": []any{
+			map[string]any{
+				"value":               "secret",
+				"__mark_redact_value": true,
+			},
+			"plain",
+		},
+		"untouched": "value",
+	}
+
+	removeRedactionMarkers(cfg)
+
+	assert.Equal(t, map[string]any{
+		"password": "secret",
+		"nested": map[string]any{
+			"token": "secret",
+		},
+		"list": []any{
+			map[string]any{
+				"value": "secret",
+			},
+			"plain",
+		},
+		"untouched": "value",
+	}, cfg)
+}
+
+func TestGetInputsForUnitKeepsRedactionMarkers(t *testing.T) {
+	unit := component.Unit{
+		ID:   "httpjson-unit",
+		Type: client.UnitTypeInput,
+		Config: component.MustExpectedConfig(map[string]any{
+			"id":   "test",
+			"type": "httpjson",
+			"streams": []any{
+				map[string]any{
+					"id": "test-1",
+					"request": map[string]any{
+						"transforms": []any{
+							map[string]any{
+								"set": map[string]any{
+									"target":              "header.Authorization",
+									"value":               "stream-secret",
+									"__mark_redact_value": true,
+								},
+							},
+						},
+					},
+				},
+			},
+		}),
+	}
+
+	inputs, err := getInputsForUnit(unit, "logs", &component.Component{InputType: "httpjson"}, nil)
+	require.NoError(t, err)
+	require.Len(t, inputs, 1)
+
+	transforms, ok := inputs[0].config["request"].(map[string]any)["transforms"].([]any)
+	require.True(t, ok)
+	set, ok := transforms[0].(map[string]any)["set"].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, map[string]any{
+		"target":              "header.Authorization",
+		"value":               "stream-secret",
+		"__mark_redact_value": true,
+	}, set)
+}
+
 // TestKeepScheduledMonitors verifies the schedule-based filtering used to drop
 // auxiliary Synthetics browser sub-streams, including the malformed-config fallback.
 func TestKeepScheduledMonitors(t *testing.T) {
@@ -3977,6 +4056,91 @@ func TestKeepScheduledMonitors(t *testing.T) {
 		got := keepScheduledMonitors(in)
 		assert.Equal(t, in, got)
 	})
+}
+
+// TestUseInputIDForMonitorsWithoutOrigin verifies that Fleet-integration monitors (no
+// origin) get the input id as monitor id, mirroring classic heartbeat.
+func TestUseInputIDForMonitorsWithoutOrigin(t *testing.T) {
+	cfg := component.MustExpectedConfig(map[string]any{"id": "input-id", "type": "synthetics/http"})
+	noID := component.MustExpectedConfig(map[string]any{"type": "synthetics/http"})
+	stream := func(origin string) receiverInput {
+		c := map[string]any{"id": "stream-id"}
+		if origin != "" {
+			c["origin"] = origin
+		}
+		return receiverInput{streamID: "stream-id", config: c}
+	}
+
+	tests := []struct {
+		name   string
+		inputs []receiverInput
+		cfg    *proto.UnitExpectedConfig
+		wantID []string
+	}{
+		{"no origin uses input id", []receiverInput{stream("")}, cfg, []string{"input-id"}},
+		{"origin ui keeps stream id", []receiverInput{stream("ui")}, cfg, []string{"stream-id"}},
+		{"origin project keeps stream id", []receiverInput{stream("project")}, cfg, []string{"stream-id"}},
+		{"empty input id keeps stream id", []receiverInput{stream("")}, noID, []string{"stream-id"}},
+		{"multiple inputs unchanged", []receiverInput{stream(""), stream("")}, cfg, []string{"stream-id", "stream-id"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := useInputIDForMonitorsWithoutOrigin(tt.inputs, tt.cfg)
+			require.Len(t, got, len(tt.wantID), "number of inputs must not change")
+			for i, want := range tt.wantID {
+				assert.Equal(t, want, got[i].config["id"], "monitor id of input %d", i)
+				assert.Equal(t, "stream-id", got[i].streamID, "receiver stream id must not change")
+			}
+		})
+	}
+}
+
+// TestGetInputsForUnitSyntheticsHTTPInputID verifies the input id override end to end
+// through getInputsForUnit.
+func TestGetInputsForUnitSyntheticsHTTPInputID(t *testing.T) {
+	newUnit := func(origin string) component.Unit {
+		s := map[string]any{
+			"id":          "stream-no-origin",
+			"data_stream": map[string]any{"dataset": "http"},
+			"schedule":    "@every 5s",
+		}
+		if origin != "" {
+			s["origin"] = origin
+		}
+		return component.Unit{
+			ID:   "heartbeat-http-unit",
+			Type: client.UnitTypeInput,
+			Config: component.MustExpectedConfig(map[string]any{
+				"id":         "input-no-origin",
+				"use_output": "default",
+				"type":       "synthetics/http",
+				"streams":    []any{s},
+			}),
+		}
+	}
+	comp := &component.Component{
+		InputType: "synthetics/http",
+		InputSpec: &component.InputRuntimeSpec{
+			BinaryName: "elastic-otel-collector",
+			Spec: component.InputSpec{
+				Name: "synthetics/http",
+				Command: &component.CommandSpec{
+					Args: []string{"heartbeat"},
+				},
+			},
+		},
+	}
+
+	inputs, err := getInputsForUnit(newUnit(""), "synthetics", comp, nil)
+	require.NoError(t, err)
+	require.Len(t, inputs, 1)
+	assert.Equal(t, "input-no-origin", inputs[0].config["id"], "no origin must use the input id")
+	assert.Equal(t, "stream-no-origin", inputs[0].streamID, "receiver name must keep the stream id")
+
+	inputs, err = getInputsForUnit(newUnit("ui"), "synthetics", comp, nil)
+	require.NoError(t, err)
+	require.Len(t, inputs, 1)
+	assert.Equal(t, "stream-no-origin", inputs[0].config["id"], "origin must keep the stream id")
 }
 
 // TestGetReceiversConfigForComponentFeatures verifies that all agent feature flags
@@ -4318,46 +4482,6 @@ func TestVerifyComponentIsOtelSupported(t *testing.T) {
 			},
 		},
 		{
-			name: "unsupported configuration",
-			component: &component.Component{
-				ID:         "unsupported-config",
-				InputType:  "filestream",
-				OutputType: "elasticsearch",
-				OutputName: "default",
-				InputSpec: &component.InputRuntimeSpec{
-					BinaryName: "elastic-otel-collector",
-					Spec: component.InputSpec{
-						Command: &component.CommandSpec{
-							Args: []string{"filebeat"},
-						},
-					},
-				},
-				Units: []component.Unit{
-					{
-						ID:   "filestream-unit",
-						Type: client.UnitTypeInput,
-						Config: component.MustExpectedConfig(map[string]any{
-							"streams": []any{
-								map[string]any{
-									"paths": []any{"/var/log/*.log"},
-								},
-							},
-						}),
-					},
-					{
-						ID:   "filestream-default",
-						Type: client.UnitTypeOutput,
-						Config: component.MustExpectedConfig(map[string]any{
-							"type":    "elasticsearch",
-							"hosts":   []any{"localhost:9200"},
-							"indices": []any{},
-						}),
-					},
-				},
-			},
-			expectedError: "unsupported configuration for unsupported-config: error translating config for output: default, unit: filestream-default, error: indices is currently not supported: unsupported operation",
-		},
-		{
 			// A unit with nil Config contributes no inputs. The component falls back to
 			// the no-op receiver and remains supported.
 			name: "input unit with nil config is supported",
@@ -4466,24 +4590,23 @@ func TestVerifyOutputIsOtelSupported(t *testing.T) {
 			outputCfg:  map[string]any{},
 		},
 		{
-			name:       "unsupported configuration - indices field",
+			name:       "unsupported configuration - loadbalance:false field",
 			outputType: "elasticsearch",
 			outputCfg: map[string]any{
-				"type":    "elasticsearch",
-				"hosts":   []any{"localhost:9200"},
-				"indices": []any{},
+				"type":        "elasticsearch",
+				"hosts":       []any{"localhost:9200"},
+				"loadbalance": false,
 			},
 			expectedError: "unsupported configuration for elasticsearch:",
 		},
 		{
-			name:       "unsupported configuration - negative retries",
+			name:       "supported configuration - negative retries",
 			outputType: "elasticsearch",
 			outputCfg: map[string]any{
 				"type":        "elasticsearch",
 				"hosts":       []any{"localhost:9200"},
 				"max_retries": -1,
 			},
-			expectedError: "unsupported configuration for elasticsearch:",
 		},
 		{
 			name:       "supported configuration - 0 retries",
@@ -5355,6 +5478,23 @@ func TestInjectOsqueryConfig(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("redaction markers are kept in the injected osquery config", func(t *testing.T) {
+		unitWithSecret := component.Unit{
+			Config: component.MustExpectedConfig(map[string]any{
+				"osquery": map[string]any{
+					"options":               map[string]any{"tls_password": "secret"},
+					"__mark_redact_options": true,
+				},
+			}),
+		}
+		got := injectOsqueryConfig([]receiverInput{makeStream("result", true)}, unitWithSecret)
+		require.Len(t, got, 1)
+		assert.Equal(t, map[string]any{
+			"options":               map[string]any{"tls_password": "secret"},
+			"__mark_redact_options": true,
+		}, got[0].config["osquery"])
+	})
 }
 
 func TestGetReceiversConfigHostnameOverride(t *testing.T) {
@@ -5387,7 +5527,7 @@ func TestGetReceiversConfigHostnameOverride(t *testing.T) {
 	}
 
 	t.Run("env_set", func(t *testing.T) {
-		t.Setenv(util.EnvHostName, "override-node")
+		t.Setenv(hostinfo.EnvOverride, "override-node")
 
 		result, err := getReceiversConfigForComponent(comp, nil, nil)
 		require.NoError(t, err)
@@ -5402,7 +5542,7 @@ func TestGetReceiversConfigHostnameOverride(t *testing.T) {
 	})
 
 	t.Run("env_set_whitespace_trimmed", func(t *testing.T) {
-		t.Setenv(util.EnvHostName, "  override-node  ")
+		t.Setenv(hostinfo.EnvOverride, "  override-node  ")
 
 		result, err := getReceiversConfigForComponent(comp, nil, nil)
 		require.NoError(t, err)
@@ -5417,7 +5557,7 @@ func TestGetReceiversConfigHostnameOverride(t *testing.T) {
 	})
 
 	t.Run("env_unset", func(t *testing.T) {
-		t.Setenv(util.EnvHostName, "")
+		t.Setenv(hostinfo.EnvOverride, "")
 		result, err := getReceiversConfigForComponent(comp, nil, nil)
 		require.NoError(t, err)
 		require.NotEmpty(t, result)
@@ -5435,8 +5575,7 @@ func TestGetReceiversConfigHostnameOverride(t *testing.T) {
 // unversioned: a home and a data path, no logs path. Files receivers write directly therefore resolve to the
 // default logs path. Versioned homes are covered by TestGetReceiversConfigForComponent.
 func TestGetReceiversConfigPathsContract(t *testing.T) {
-	paths.SetVersionHome(false)
-	t.Cleanup(func() { paths.SetVersionHome(true) })
+	pathstest.SetVersionHome(t, false)
 
 	comp := &component.Component{
 		ID:        "filestream-paths-contract-test",

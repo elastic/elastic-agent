@@ -29,11 +29,8 @@ const (
 	ActionTypeDiagnostics          = string(api.REQUESTDIAGNOSTICS)
 	ActionTypeMigrate              = string(api.MIGRATE)
 	ActionTypePrivilegeLevelChange = string(api.PRIVILEGELEVELCHANGE)
-	// ActionTypeRestart is defined locally because the Fleet Server API spec
-	// does not yet expose a RESTART action type. Switch to string(api.RESTART)
-	// once it is added upstream.
-	// TODO: Replace with the real reference once Fleet supports the action.
-	ActionTypeRestart = "RESTART"
+	ActionTypeRestart              = string(api.RESTART)
+	ActionTypeUninstall            = string(api.UNINSTALL)
 )
 
 // Error values that the Action interface can return
@@ -124,6 +121,8 @@ func NewAction(actionType string) Action {
 		action = &ActionPrivilegeLevelChange{}
 	case ActionTypeRestart:
 		action = &ActionRestart{}
+	case ActionTypeUninstall:
+		action = &ActionUninstall{}
 	default:
 		action = &ActionUnknown{OriginalType: actionType}
 	}
@@ -201,6 +200,8 @@ type ActionPolicyReassign struct {
 	ActionID   string                   `json:"id" yaml:"id"`
 	ActionType string                   `json:"type" yaml:"type"`
 	Data       ActionPolicyReassignData `json:"data,omitempty"`
+
+	Err error `json:"-" yaml:"-"`
 }
 
 type ActionPolicyReassignData struct {
@@ -227,7 +228,12 @@ func (a *ActionPolicyReassign) ID() string {
 }
 
 func (a *ActionPolicyReassign) AckEvent(agentID string, ts time.Time) api.AckRequest_Events_Item {
-	return newAckEvent(a.ActionID, a.ActionType, agentID, ts)
+	event := newGenericEvent(a.ActionID, a.ActionType, agentID, ts)
+	if a.Err != nil {
+		errStr := a.Err.Error()
+		event.Error = &errStr
+	}
+	return toGenericAckEvent(event)
 }
 
 // ActionPolicyChange is a request to apply a new
@@ -235,6 +241,8 @@ type ActionPolicyChange struct {
 	ActionID   string                 `json:"id" yaml:"id"`
 	ActionType string                 `json:"type" yaml:"type"`
 	Data       ActionPolicyChangeData `json:"data,omitempty" yaml:"data,omitempty"`
+
+	Err error `json:"-" yaml:"-"`
 }
 
 type ActionPolicyChangeData struct {
@@ -261,7 +269,12 @@ func (a *ActionPolicyChange) ID() string {
 }
 
 func (a *ActionPolicyChange) AckEvent(agentID string, ts time.Time) api.AckRequest_Events_Item {
-	return newAckEvent(a.ActionID, a.ActionType, agentID, ts)
+	event := newGenericEvent(a.ActionID, a.ActionType, agentID, ts)
+	if a.Err != nil {
+		errStr := a.Err.Error()
+		event.Error = &errStr
+	}
+	return toGenericAckEvent(event)
 }
 
 // PolicyID returns the policy ID from the action's policy data, or "" if
@@ -530,6 +543,98 @@ func (a *ActionRestart) MarshalMap() (map[string]interface{}, error) {
 	return res, err
 }
 
+// ActionUninstall is a request for the agent to uninstall itself.
+// Unlike an upgrade or restart, the agent cannot acknowledge the action on the
+// next startup because there is none: the uninstall is terminal. Instead the
+// action is acknowledged by the detached uninstaller process at the point of no
+// return (after the agent is effectively uninstalled but before its credentials
+// are removed), and failures before that point are acknowledged with the error
+// set so Fleet learns the uninstall did not complete.
+type ActionUninstall struct {
+	ActionID         string `json:"id" yaml:"id" mapstructure:"id"`
+	ActionType       string `json:"type" yaml:"type" mapstructure:"type"`
+	ActionStartTime  string `json:"start_time,omitempty" yaml:"start_time,omitempty" mapstructure:"-"`
+	ActionExpiration string `json:"expiration,omitempty" yaml:"expiration,omitempty" mapstructure:"-"`
+	// Signature is the action signature (JSON key "signed"). It is exposed via the
+	// Signed() method so the action satisfies the signed-action contract used by
+	// in-agent signature verification.
+	Signature *Signed `json:"signed,omitempty" yaml:"signed,omitempty" mapstructure:"signed,omitempty"`
+
+	Err error `json:"-" yaml:"-" mapstructure:"-"`
+}
+
+// Signed returns the action signature, allowing the UNINSTALL action's signature
+// to be verified in-agent (see internal/pkg/agent/protection).
+func (a *ActionUninstall) Signed() *Signed {
+	return a.Signature
+}
+
+func (a *ActionUninstall) String() string {
+	var s strings.Builder
+	s.WriteString("id: ")
+	s.WriteString(a.ActionID)
+	s.WriteString(", type: ")
+	s.WriteString(a.ActionType)
+	return s.String()
+}
+
+// Type returns the type of the Action.
+func (a *ActionUninstall) Type() string {
+	return a.ActionType
+}
+
+// ID returns the ID of the Action.
+func (a *ActionUninstall) ID() string {
+	return a.ActionID
+}
+
+// StartTime returns the start_time as a UTC time.Time or ErrNoStartTime if there is no start time.
+func (a *ActionUninstall) StartTime() (time.Time, error) {
+	if a.ActionStartTime == "" {
+		return time.Time{}, ErrNoStartTime
+	}
+	ts, err := time.Parse(time.RFC3339, a.ActionStartTime)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return ts.UTC(), nil
+}
+
+// Expiration returns the expiration as a UTC time.Time or ErrNoExpiration if there is no expiration.
+func (a *ActionUninstall) Expiration() (time.Time, error) {
+	if a.ActionExpiration == "" {
+		return time.Time{}, ErrNoExpiration
+	}
+	ts, err := time.Parse(time.RFC3339, a.ActionExpiration)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return ts.UTC(), nil
+}
+
+// SetStartTime sets the start_time of the action. UNINSTALL actions are held in
+// the action queue (cancellable, persisted across restarts) until their Fleet-
+// provided start_time is reached; this satisfies the ScheduledAction interface.
+func (a *ActionUninstall) SetStartTime(t time.Time) {
+	a.ActionStartTime = t.Format(time.RFC3339)
+}
+
+func (a *ActionUninstall) AckEvent(agentID string, ts time.Time) api.AckRequest_Events_Item {
+	event := newGenericEvent(a.ActionID, a.ActionType, agentID, ts)
+	if a.Err != nil {
+		errStr := a.Err.Error()
+		event.Error = &errStr
+	}
+	return toGenericAckEvent(event)
+}
+
+// MarshalMap marshals ActionUninstall into a corresponding map.
+func (a *ActionUninstall) MarshalMap() (map[string]interface{}, error) {
+	var res map[string]interface{}
+	err := mapstructure.Decode(a, &res)
+	return res, err
+}
+
 // ActionUnenroll is a request for agent to unhook from fleet.
 type ActionUnenroll struct {
 	ActionID   string  `json:"id" yaml:"id" mapstructure:"id"`
@@ -573,6 +678,8 @@ type ActionSettings struct {
 	ActionID   string             `json:"id" yaml:"id"`
 	ActionType string             `json:"type" yaml:"type"`
 	Data       ActionSettingsData `json:"data,omitempty"`
+
+	Err error `json:"-" yaml:"-"`
 }
 
 type ActionSettingsData struct {
@@ -664,7 +771,12 @@ type ActionMigrateData struct {
 }
 
 func (a *ActionSettings) AckEvent(agentID string, ts time.Time) api.AckRequest_Events_Item {
-	return newAckEvent(a.ActionID, a.ActionType, agentID, ts)
+	event := newGenericEvent(a.ActionID, a.ActionType, agentID, ts)
+	if a.Err != nil {
+		errStr := a.Err.Error()
+		event.Error = &errStr
+	}
+	return toGenericAckEvent(event)
 }
 
 // ActionCancel is a request to cancel an action.

@@ -19,6 +19,7 @@ import (
 	koanfmaps "github.com/knadh/koanf/maps"
 
 	"github.com/elastic/elastic-agent-client/v7/pkg/client"
+	"github.com/elastic/elastic-agent-client/v7/pkg/proto"
 
 	"github.com/elastic/beats/v7/pkg/logp"
 
@@ -30,7 +31,8 @@ import (
 	"github.com/elastic/beats/v7/pkg/config"
 	"github.com/elastic/beats/v7/x-pack/libbeat/management"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
-	"github.com/elastic/elastic-agent/internal/pkg/util"
+	"github.com/elastic/elastic-agent/internal/pkg/diagnostics"
+	"github.com/elastic/elastic-agent/internal/pkg/hostinfo"
 	"github.com/elastic/elastic-agent/pkg/component"
 	"github.com/elastic/elastic-agent/pkg/features"
 )
@@ -201,9 +203,12 @@ func VerifyComponentIsOtelSupported(comp *component.Component) error {
 		return fmt.Errorf("unsupported output type: %s", comp.OutputType)
 	}
 
-	// check if the actual configuration is supported. We need to actually generate the config and look for
-	// the right kind of error
-	_, compErr := getCollectorConfigForComponent(comp, logp.NewNopLogger())
+	// Only the output config can be unsupported; translating the inputs too is expensive for components with many inputs.
+	exporterType, err := OutputTypeToExporterType(comp.OutputType)
+	if err != nil {
+		return err
+	}
+	_, _, _, _, compErr := getExporterConfigForComponent(comp, exporterType, logp.NewNopLogger())
 	if errors.Is(compErr, errors.ErrUnsupported) {
 		return fmt.Errorf("unsupported configuration for %s: %w", comp.ID, compErr)
 	}
@@ -258,6 +263,16 @@ func getPipelineID(comp *component.Component) (pipeline.ID, error) {
 	}
 	pipelineName := fmt.Sprintf("%s%s", OtelNamePrefix, EncodeNameSegment(comp.ID))
 	return pipeline.NewIDWithName(signal, pipelineName), nil
+}
+
+// GetControlProtocolReceiverID returns the ID of the single receiver of a component
+// whose units are delivered over the control protocol.
+func GetControlProtocolReceiverID(comp *component.Component) (otelcomponent.ID, error) {
+	receiverType, err := getReceiverTypeForComponent(comp)
+	if err != nil {
+		return otelcomponent.ID{}, err
+	}
+	return GetReceiverID(receiverType, EncodeNameSegment(comp.ID)+"/"+SingleReceiverStreamID), nil
 }
 
 // GetReceiverID returns the receiver id for the given unit and exporter type.
@@ -463,6 +478,10 @@ func getReceiversConfigForComponent(
 	// get inputs for all the units
 	var inputs []receiverInput
 	for _, unit := range comp.Units {
+		if comp.UsesControlProtocolUnits() {
+			// the receiver gets its inputs over the control protocol
+			break
+		}
 		if unit.Type == client.UnitTypeInput && unit.Config != nil {
 			unitInputs, err := getInputsForUnit(unit, defaultDataStreamType, comp, effectiveDefaultProcessors)
 			if err != nil {
@@ -477,7 +496,9 @@ func getReceiversConfigForComponent(
 	// fall back to a no-op receiver: the component stays OTel-managed and healthy, just
 	// collecting no data. The receiver is named after the component so it is unique, and
 	// getComponentState reports the status of every input unit itself.
-	if len(inputs) == 0 {
+	// A component with control protocol units has no inputs here, but its receiver
+	// gets them over the control protocol, so it doesn't need the fallback.
+	if len(inputs) == 0 && !comp.UsesControlProtocolUnits() {
 		receiverID := GetReceiverID(otelcomponent.MustNewType(NoEnabledStreamsReceiverType), EncodeNameSegment(comp.ID))
 		return map[string]any{receiverID.String(): map[string]any{}}, nil
 	}
@@ -548,8 +569,8 @@ func getReceiversConfigForComponent(
 
 	// OTel Beat receivers never see CLI flags, so pass ELASTIC_AGENT_HOSTNAME via the
 	// native Beat hostname config key for the receiver's own identity initialisation.
-	if hostname := util.HostnameOverride(); hostname != "" {
-		sharedConfig["hostname"] = hostname
+	if override := hostinfo.Override(); override != "" {
+		sharedConfig["hostname"] = override
 	}
 
 	// When SingleReceiver is set, merge all stream inputs into one receiver instead of
@@ -774,6 +795,7 @@ func unitToExporterConfig(unit component.Unit, outputName string, exporterType o
 
 	// translate the configuration
 	unitConfigMap := unit.Config.GetSource().AsMap() // this is what beats do in libbeat/management/generate.go
+	removeRedactionMarkers(unitConfigMap)
 	outputCfgC, err := config.NewConfigFrom(unitConfigMap)
 	if err != nil {
 		return nil, nil, nil, nil, fmt.Errorf("error translating config for output: %s, unit: %s, error: %w", outputName, unit.ID, err)
@@ -841,6 +863,26 @@ func unitToExporterConfig(unit component.Unit, outputName string, exporterType o
 	}
 
 	return exporterConfig, queueSettings, extensionConfig, processorConfig, nil
+}
+
+// removeRedactionMarkers deletes the keys the coordinator adds next to secrets for diagnostics
+// redaction. Collector components reject unknown keys, so these must not reach their configs.
+// Beat receiver inputs keep them: the Beats ignore them and diagnostics need them to redact.
+func removeRedactionMarkers(v any) {
+	switch t := v.(type) {
+	case map[string]any:
+		for k, child := range t {
+			if strings.HasPrefix(k, diagnostics.RedactionMarkerPrefix) {
+				delete(t, k)
+				continue
+			}
+			removeRedactionMarkers(child)
+		}
+	case []any:
+		for _, child := range t {
+			removeRedactionMarkers(child)
+		}
+	}
 }
 
 // getInputsForUnit returns the beat inputs for a unit. These can directly be plugged into a beats receiver config.
@@ -938,6 +980,10 @@ func getInputsForUnit(unit component.Unit, defaultDataStreamType string, comp *c
 		result = keepScheduledMonitors(result)
 	}
 
+	if comp.BeatName() == "heartbeat" {
+		result = useInputIDForMonitorsWithoutOrigin(result, unit.Config)
+	}
+
 	if comp.InputSpec != nil && comp.InputSpec.Spec.SingleReceiver && comp.InputType == "osquery" {
 		result = injectOsqueryConfig(result, unit)
 	}
@@ -963,6 +1009,21 @@ func keepScheduledMonitors(inputs []receiverInput) []receiverInput {
 		return inputs
 	}
 	return scheduled
+}
+
+// useInputIDForMonitorsWithoutOrigin sets the input id as the monitor id for
+// monitors without an "origin" (created from the Fleet integration), as classic
+// heartbeat does in stdfields.UnnestStream.
+func useInputIDForMonitorsWithoutOrigin(inputs []receiverInput, cfg *proto.UnitExpectedConfig) []receiverInput {
+	inputID := cfg.GetId()
+	if inputID == "" || len(inputs) != 1 {
+		return inputs
+	}
+	if origin, _ := inputs[0].config["origin"].(string); origin != "" {
+		return inputs
+	}
+	inputs[0].config["id"] = inputID
+	return inputs
 }
 
 // stripDefaultProcessors removes per-input processor entries that exactly match

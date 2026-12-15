@@ -16,7 +16,6 @@ import (
 	"go.opentelemetry.io/collector/otelcol"
 	"go.opentelemetry.io/collector/processor"
 	"go.opentelemetry.io/collector/receiver"
-	"go.opentelemetry.io/collector/service/telemetry/otelconftelemetry"
 
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
 
@@ -65,6 +64,7 @@ import (
 
 	akamaisiemreceiver "github.com/elastic/opentelemetry-collector-components/receiver/akamaisiemreceiver"
 	elasticapmintakereceiver "github.com/elastic/opentelemetry-collector-components/receiver/elasticapmintakereceiver" // for collecting APM data from Elastic APM agents
+	prometheusremotewritev1receiver "github.com/elastic/opentelemetry-collector-components/receiver/prometheusremotewritev1receiver"
 
 	abreceiver "github.com/elastic/beats/v7/x-pack/auditbeat/abreceiver"
 	fbreceiver "github.com/elastic/beats/v7/x-pack/filebeat/fbreceiver"
@@ -142,6 +142,7 @@ import (
 	forwardconnector "go.opentelemetry.io/collector/connector/forwardconnector"
 
 	"github.com/elastic/beats/v7/x-pack/otel/extension/beatsauthextension"
+	"github.com/elastic/beats/v7/x-pack/otel/extension/elasticsearchauth"
 	elasticmonitoringconnector "github.com/elastic/elastic-agent/internal/edot/connectors/elasticmonitoring"
 	elasticmonitoringprocessor "github.com/elastic/elastic-agent/internal/edot/processors/elasticmonitoring"
 	elasticapmconnector "github.com/elastic/opentelemetry-collector-components/connector/elasticapmconnector"
@@ -158,11 +159,10 @@ func Default(extensionFactories ...extension.Factory) func() (otelcol.Factories,
 	return func() (otelcol.Factories, error) {
 		var err error
 		factories := otelcol.Factories{
-			Telemetry: otelconftelemetry.NewFactory(),
+			// Wraps the default telemetry factory so the
+			// elasticmonitoringreceiver can read the Collector's internal telemetry.
+			Telemetry: internaltelemetry.NewFactory(),
 		}
-
-		// Internal telemetry monitoring
-		factories.Telemetry = internaltelemetry.NewFactory()
 
 		// Receivers
 		receivers := []receiver.Factory{
@@ -214,6 +214,7 @@ func Default(extensionFactories ...extension.Factory) func() (otelcol.Factories,
 			googlecloudmonitoringreceiver.NewFactory(),
 			windowsperfcountersreceiver.NewFactory(),
 			prometheusremotewritereceiver.NewFactory(),
+			prometheusremotewritev1receiver.NewFactory(),
 			akamaisiemreceiver.NewFactory(),
 		}
 
@@ -305,6 +306,7 @@ func Default(extensionFactories ...extension.Factory) func() (otelcol.Factories,
 			apmconfigextension.NewFactory(),
 			headersetterextension.NewFactory(),
 			beatsauthextension.NewFactory(),
+			elasticsearchauth.NewFactory(),
 			elasticdiagnostics.NewFactory(),
 			meterlifecycle.NewFactory(),
 			elasticsearchstorage.NewFactory(),

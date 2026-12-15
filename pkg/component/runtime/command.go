@@ -21,7 +21,7 @@ import (
 	"github.com/elastic/elastic-agent-client/v7/pkg/proto"
 
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
-	"github.com/elastic/elastic-agent/internal/pkg/util"
+	"github.com/elastic/elastic-agent/internal/pkg/hostinfo"
 	"github.com/elastic/elastic-agent/pkg/component"
 	"github.com/elastic/elastic-agent/pkg/core/logger"
 	"github.com/elastic/elastic-agent/pkg/core/process"
@@ -261,14 +261,14 @@ func (c *commandRuntime) Run(ctx context.Context, comm Communicator) error {
 					}
 					if c.missedCheckins == 0 {
 						c.compState(client.UnitStateHealthy)
-					} else if c.missedCheckins > 0 && c.missedCheckins < maxCheckinMisses {
+					} else if c.missedCheckins > 0 && c.missedCheckins < MaxCheckinMisses {
 						c.compState(client.UnitStateDegraded)
-					} else if c.missedCheckins >= maxCheckinMisses {
+					} else if c.missedCheckins >= MaxCheckinMisses {
 						// something is wrong; the command should be checking in
 						//
 						// at this point it is assumed the sub-process has locked up and will not respond to a nice
 						// termination signal, so we jump directly to killing the process
-						msg := fmt.Sprintf("Failed: pid '%d' missed %d check-ins and will be killed", c.proc.PID, maxCheckinMisses)
+						msg := fmt.Sprintf("Failed: pid '%d' missed %d check-ins and will be killed", c.proc.PID, MaxCheckinMisses)
 						c.forceCompState(client.UnitStateFailed, msg)
 						_ = c.proc.Kill() // watcher will handle it from here
 					}
@@ -455,7 +455,7 @@ func (c *commandRuntime) start(comm Communicator) error {
 
 	args = append(args, pathArgs(workDir, c.current.BeatName())...)
 
-	args = append(args, hostnameOverrideArgs(c.current.BeatName(), util.HostnameOverride())...)
+	args = append(args, hostnameOverrideArgs(c.current.BeatName(), hostinfo.Override())...)
 
 	// reset checkin state before starting the process.
 	c.lastCheckin = time.Time{}

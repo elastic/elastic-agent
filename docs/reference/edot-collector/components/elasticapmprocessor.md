@@ -23,11 +23,11 @@ The `elasticapmprocessor` is included by default in {{agent}} deployments that i
 
 ### Standalone deployments
 
-In standalone deployments, the Elastic APM processor is used in both agent and gateway modes:
+In standalone deployments, the Elastic APM processor is used in both edge collectors and gateways:
 
-**Agent mode**: The processor is part of the default [application and traces collection pipeline](../config/default-config-standalone.md#application-and-traces-collection-pipeline). It processes trace data received from OpenTelemetry SDKs before exporting to {{es}}.
+**Edge collector**: The processor is part of the default [application and traces collection pipeline](../config/default-config-standalone.md#application-and-traces-collection-pipeline). It processes trace data received from OpenTelemetry SDKs before exporting to {{es}}.
 
-**Gateway mode**: The processor is part of the [Gateway mode pipeline](../config/default-config-standalone.md#gateway-mode), where it enriches traces received from other collectors running in agent mode before ingesting them into {{es}}.
+**Gateway**: The processor is part of the [gateway pipeline](../config/default-config-standalone.md#gateway-mode), where it enriches traces received from edge collectors before ingesting them into {{es}}.
 
 :::{note}
 The `elasticapm` processor replaces the deprecated `elastictrace` processor. If you're upgrading from an older version, update your configuration to use `elasticapm` instead of `elastictrace`.
@@ -35,7 +35,7 @@ The `elasticapm` processor replaces the deprecated `elastictrace` processor. If 
 
 ### Kubernetes deployment
 
-In Kubernetes, the Elastic APM processor runs in the [Gateway collectors pipeline](../config/default-config-k8s.md#gateway-collectors-pipeline) when using direct ingestion to {{es}}. The Gateway receives traces from DaemonSet collectors and enriches them before writing to {{es}}.
+In Kubernetes, the Elastic APM processor runs in the [gateway collectors pipeline](../config/default-config-k8s.md#gateway-collectors-pipeline) when using direct ingestion to {{es}}. The gateway receives traces from DaemonSet collectors and enriches them before writing to {{es}}.
 
 For more details about the Kubernetes configuration, refer to [Default configuration (Kubernetes)](../config/default-config-k8s.md).
 
@@ -111,7 +111,7 @@ Follow these recommendations when using the Elastic APM processor:
 
 * **Place after batching in the pipeline**: Configure the Elastic APM processor after the batch processor to ensure optimal throughput. Batching first reduces the number of processing operations.
 
-* **Use only for direct {{es}} ingestion**: If you're using the {{motlp}}, you don't need the Elastic APM processor, because the endpoint handles enrichment automatically. Using both can cause conflicts or duplicate processing.
+* **Skip it with the {{motlp}}, unless you sample at the edge**: The {{motlp}} handles span enrichment automatically, so you don't normally need the Elastic APM processor. The exception is a self-managed gateway that performs [tail-based sampling and APM aggregation before sending the processed telemetry to the {{motlp}}](../config/configure-tracing-collection.md#send-tail-sampled-data), using the `x-elastic-apm-aggregation-processed` header.
 
 * **Keep the processor updated**: The Elastic APM processor evolves with new Elastic {{product.apm}} features. Keep your {{agent}} version current to benefit from the latest enhancements and compatibility improvements.
 

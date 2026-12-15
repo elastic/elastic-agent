@@ -2838,6 +2838,10 @@ func generateEnvFile(stack tcommon.Stack) error {
 		return err
 	}
 
+	if runtime.GOOS != "windows" {
+		return nil
+	}
+
 	return writeEnvFile("./env.ps1", func(w io.Writer) error {
 		if _, err := fmt.Fprintf(w, "$env:ELASTICSEARCH_HOST=\"%s\"\n", stack.Elasticsearch); err != nil {
 			return fmt.Errorf("write ELASTICSEARCH_HOST: %w", err)
@@ -2945,7 +2949,7 @@ func (Integration) Stacks() error {
 	return nil
 }
 
-// GenerateEnvFile generates 'env.sh' containing envvars to connect to a cloud stack
+// GenerateEnvFile generates 'env.sh' (and 'env.ps1' on Windows) containing envvars to connect to a cloud stack
 func (Integration) GenerateEnvFile() error {
 	stack, err := askForStack()
 	if err != nil {
@@ -2954,6 +2958,10 @@ func (Integration) GenerateEnvFile() error {
 
 	if err := generateEnvFile(stack); err != nil {
 		return fmt.Errorf("cannot generate env file: %w", err)
+	}
+	if runtime.GOOS == "windows" {
+		fmt.Println("run '. .\\env.ps1' to load the environment variables to your shell")
+		return nil
 	}
 	fmt.Println("run 'source ./env.sh' to load the environment variables to your shell")
 
@@ -4186,14 +4194,38 @@ func restoreBeatsSubmodule() error {
 		return nil
 	}
 
+	// Point beats/.git back at the submodule's git directory, which PrepareBeats copied but left in place.
+	// Don't let "git submodule update" recreate it: that also checks beats out at the commit recorded in
+	// the parent repo, which differs from the working tree whenever the gitlink moved without a submodule
+	// update (for example after CI merges a PR into its target branch). Switching the tree here breaks
+	// builds that are compiling beats concurrently and throws away local beats changes.
+	modulesPath, err := sh.Output("git", "rev-parse", "--git-path", "modules/beats")
+	if err != nil {
+		return fmt.Errorf("failed to find the beats submodule git directory: %w", err)
+	}
+	modulesAbsPath, err := filepath.Abs(modulesPath)
+	if err != nil {
+		return fmt.Errorf("failed to resolve %s: %w", modulesPath, err)
+	}
+	if _, err := os.Stat(modulesAbsPath); err != nil {
+		return fmt.Errorf("beats submodule git directory not found at %s: %w", modulesAbsPath, err)
+	}
+	beatsAbsPath, err := filepath.Abs("beats")
+	if err != nil {
+		return fmt.Errorf("failed to resolve beats directory: %w", err)
+	}
+	gitdirRelPath, err := filepath.Rel(beatsAbsPath, modulesAbsPath)
+	if err != nil {
+		return fmt.Errorf("failed to compute beats gitdir path: %w", err)
+	}
+
 	// Remove the copied git directory
 	if err := os.RemoveAll(beatsGitPath); err != nil {
 		return fmt.Errorf("failed to remove beats/.git directory: %w", err)
 	}
-
-	// Let git restore the submodule's .git file and worktree linkage
-	if err := sh.Run("git", "submodule", "update", "--no-fetch", "--", "beats"); err != nil {
-		return fmt.Errorf("failed to restore beats submodule: %w", err)
+	gitFileContent := "gitdir: " + filepath.ToSlash(gitdirRelPath) + "\n"
+	if err := os.WriteFile(beatsGitPath, []byte(gitFileContent), 0o644); err != nil {
+		return fmt.Errorf("failed to write beats/.git file: %w", err)
 	}
 
 	fmt.Println(">> Reverted beats/.git to submodule reference")
@@ -4751,7 +4783,7 @@ func getMacOSMajorVersion() (int, error) {
 	return majorVer, nil
 }
 
-// loadReleaseConfig loads mage Settings and requires CURRENT_RELEASE for workflows.
+// loadReleaseConfig loads mage Settings and requires NEXT_RELEASE for workflows.
 func loadReleaseConfig() (*release.ReleaseConfig, error) {
 	settings, err := devtools.LoadSettings()
 	if err != nil {
@@ -4805,7 +4837,7 @@ func (Release) RunPatch() error {
 }
 
 // EnsureIssueTracker creates or updates the Elastic Agent release checklist issue for
-// CURRENT_RELEASE, linking related Elastic Agent PRs labeled "release".
+// NEXT_RELEASE, linking related Elastic Agent PRs labeled "release".
 func (Release) EnsureIssueTracker() error {
 	cfg, err := loadReleaseConfig()
 	if err != nil {

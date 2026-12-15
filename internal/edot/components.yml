@@ -35,12 +35,15 @@ core_components:
   - kafkareceiver
   - kubeletstatsreceiver
   - otlpreceiver
+  - prometheusscrapereceiver
+  - prometheusremotewritev1receiver
 
 # Exporters
   - elasticsearchexporter
   - kafkaexporter
   - otlpexporter
   - otlphttpexporter
+  - prometheusremotewriteexporter
 
 # Processors
   - attributesprocessor
@@ -143,6 +146,7 @@ annotations:
 # Automatically updated by the update-docs workflow on each new release.
 #
 since:
+  adaptivetailsamplingprocessor: v9.6.0
   akamaisiemreceiver: v9.5.0
   apachereceiver: v9.2.0
   apikeyauthextension: v9.1.0
@@ -170,6 +174,7 @@ since:
   elasticsearchexporter: v9.0.0
   elastictraceprocessor: v9.0.0
   envprovider: v9.0.0
+  extensioncapabilities: v9.6.0
   fileexporter: v9.0.0
   filelogreceiver: v9.0.0
   fileprovider: v9.0.0
@@ -209,6 +214,7 @@ since:
   nginxreceiver: v9.0.0
   nopexporter: v9.0.1
   nopreceiver: v9.0.0
+  oauth2clientauthextension: v9.6.0
   opampextension: v9.2.6
   oracledbreceiver: v9.4.0
   otlpexporter: v9.0.0
@@ -220,7 +226,10 @@ since:
   profiling: v9.2.0
   profilingmetricsconnector: v9.2.0
   prometheusreceiver: v9.0.0
+  prometheusremotewriteexporter: v9.6.0
   prometheusremotewritereceiver: v9.3.0
+  prometheusremotewritev1receiver: v9.6.0
+  prometheusscrapereceiver: v9.6.0
   rabbitmqreceiver: v9.4.0
   ratelimitprocessor: v9.4.0
   receivercreator: v9.0.0
@@ -229,10 +238,12 @@ since:
   resourcedetectionprocessor: v9.0.0
   resourceprocessor: v9.0.0
   routingconnector: v9.0.0
+  sigv4authextension: v9.5.7
   snmpreceiver: v9.3.0
   spanmetricsconnector: v9.0.0
   sqlserverreceiver: v9.2.0
   statsdreceiver: v9.2.6
+  syslogreceiver: v9.6.0
   tailsamplingprocessor: v9.2.0
   transformprocessor: v9.0.0
   vcenterreceiver: v9.4.0

@@ -6,6 +6,7 @@ package fleetapi
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -13,6 +14,44 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestActionPolicyChangeAckEvent(t *testing.T) {
+	ts := time.Now().UTC()
+
+	t.Run("no error acks as acknowledged", func(t *testing.T) {
+		a := &ActionPolicyChange{ActionID: "p1", ActionType: ActionTypePolicyChange}
+		event, err := a.AckEvent("agent-1", ts).AsGenericEvent()
+		require.NoError(t, err)
+		assert.Nil(t, event.Error, "a successful policy change must not carry an error")
+	})
+
+	t.Run("error is reported in the ack", func(t *testing.T) {
+		a := &ActionPolicyChange{ActionID: "p1", ActionType: ActionTypePolicyChange, Err: errors.New("rejected")}
+		event, err := a.AckEvent("agent-1", ts).AsGenericEvent()
+		require.NoError(t, err)
+		require.NotNil(t, event.Error, "a rejected policy change must carry the error so Fleet does not treat it as applied")
+		assert.Equal(t, "rejected", *event.Error)
+	})
+}
+
+func TestActionErrorAckEvents(t *testing.T) {
+	ts := time.Now().UTC()
+
+	// Action types that can be rejected by the uninstall gate must report the
+	// rejection in their ack, otherwise Fleet treats them as successfully applied.
+	cases := map[string]Action{
+		"SETTINGS":        &ActionSettings{ActionID: "s1", ActionType: ActionTypeSettings, Err: errors.New("rejected")},
+		"POLICY_REASSIGN": &ActionPolicyReassign{ActionID: "pr1", ActionType: ActionTypePolicyReassign, Err: errors.New("rejected")},
+	}
+	for name, a := range cases {
+		t.Run(name, func(t *testing.T) {
+			event, err := a.AckEvent("agent-1", ts).AsGenericEvent()
+			require.NoError(t, err)
+			require.NotNil(t, event.Error, "a rejected action must carry the error")
+			assert.Equal(t, "rejected", *event.Error)
+		})
+	}
+}
 
 func TestActionSerialization(t *testing.T) {
 	a := ActionApp{
@@ -276,6 +315,100 @@ func TestActionRestartMarshalMap(t *testing.T) {
 	diff := cmp.Diff(map[string]interface{}{
 		"id":   "164a6819-5c58-40f7-a33c-821c98ab0a8c",
 		"type": "RESTART",
+		"signed": map[string]interface{}{
+			"data":      "eyJAdGltZXN0YW1wIjoiMjAy",
+			"signature": "MEQCIGxsrI742xKL6OSI",
+		},
+	}, m)
+	if diff != "" {
+		t.Fatal(diff)
+	}
+}
+
+func TestActionUninstallUnmarshalJSON(t *testing.T) {
+	t.Run("UNINSTALL maps to ActionUninstall", func(t *testing.T) {
+		p := []byte(`[{"id":"testid","type":"UNINSTALL","start_time":"2022-01-02T12:00:00Z","expiration":"2022-01-02T13:00:00Z"}]`)
+		a := &Actions{}
+		require.NoError(t, a.UnmarshalJSON(p))
+
+		action, ok := (*a)[0].(*ActionUninstall)
+		require.True(t, ok, "unable to cast action to ActionUninstall")
+		assert.Equal(t, "testid", action.ActionID)
+		assert.Equal(t, ActionTypeUninstall, action.ActionType)
+		assert.Equal(t, "2022-01-02T12:00:00Z", action.ActionStartTime)
+		assert.Equal(t, "2022-01-02T13:00:00Z", action.ActionExpiration)
+
+		st, err := action.StartTime()
+		require.NoError(t, err)
+		assert.Equal(t, "2022-01-02T12:00:00Z", st.Format(time.RFC3339))
+
+		exp, err := action.Expiration()
+		require.NoError(t, err)
+		assert.Equal(t, "2022-01-02T13:00:00Z", exp.Format(time.RFC3339))
+	})
+
+	t.Run("UNINSTALL without start time or expiration", func(t *testing.T) {
+		p := []byte(`[{"id":"testid","type":"UNINSTALL"}]`)
+		a := &Actions{}
+		require.NoError(t, a.UnmarshalJSON(p))
+
+		action, ok := (*a)[0].(*ActionUninstall)
+		require.True(t, ok, "unable to cast action to ActionUninstall")
+
+		_, err := action.StartTime()
+		assert.ErrorIs(t, err, ErrNoStartTime)
+		_, err = action.Expiration()
+		assert.ErrorIs(t, err, ErrNoExpiration)
+	})
+
+	t.Run("UNINSTALL ignores any data (no payload fields)", func(t *testing.T) {
+		// The UNINSTALL action carries no data fields; a data attribute, if any,
+		// is ignored. The action must still unmarshal cleanly.
+		p := []byte(`[{"id":"testid","type":"UNINSTALL","data":{"ignored":"value"}}]`)
+		a := &Actions{}
+		require.NoError(t, a.UnmarshalJSON(p))
+
+		_, ok := (*a)[0].(*ActionUninstall)
+		require.True(t, ok, "unable to cast action to ActionUninstall")
+	})
+
+	t.Run("UNINSTALL carries the Fleet-provided start time", func(t *testing.T) {
+		p := []byte(`[{"id":"testid","type":"UNINSTALL","start_time":"2022-01-02T12:00:00Z","expiration":"2022-01-02T13:00:00Z"}]`)
+		a := &Actions{}
+		require.NoError(t, a.UnmarshalJSON(p))
+
+		action, ok := (*a)[0].(*ActionUninstall)
+		require.True(t, ok, "unable to cast action to ActionUninstall")
+
+		st, err := action.StartTime()
+		require.NoError(t, err)
+		assert.Equal(t, "2022-01-02T12:00:00Z", st.Format(time.RFC3339))
+	})
+
+}
+
+func TestNewActionUninstall(t *testing.T) {
+	a := NewAction(ActionTypeUninstall)
+	_, ok := a.(*ActionUninstall)
+	assert.True(t, ok, "NewAction(UNINSTALL) should return *ActionUninstall")
+}
+
+func TestActionUninstallMarshalMap(t *testing.T) {
+	action := ActionUninstall{
+		ActionID:   "164a6819-5c58-40f7-a33c-821c98ab0a8c",
+		ActionType: "UNINSTALL",
+		Signature: &Signed{
+			Data:      "eyJAdGltZXN0YW1wIjoiMjAy",
+			Signature: "MEQCIGxsrI742xKL6OSI",
+		},
+	}
+
+	m, err := action.MarshalMap()
+	require.NoError(t, err)
+
+	diff := cmp.Diff(map[string]interface{}{
+		"id":   "164a6819-5c58-40f7-a33c-821c98ab0a8c",
+		"type": "UNINSTALL",
 		"signed": map[string]interface{}{
 			"data":      "eyJAdGltZXN0YW1wIjoiMjAy",
 			"signature": "MEQCIGxsrI742xKL6OSI",

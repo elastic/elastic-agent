@@ -699,7 +699,7 @@ func (s *serviceRuntime) checkinFailureTimeout() time.Duration {
 // operation timeout so slow-starting services (e.g. Elastic Defend) are not
 // prematurely failed during an upgrade.
 func (s *serviceRuntime) maxCheckinMisses(checkinPeriod time.Duration) int {
-	misses := maxCheckinMisses
+	misses := MaxCheckinMisses
 	timeout := s.checkinFailureTimeout()
 	if timeout > 0 && checkinPeriod > 0 {
 		if m := int(timeout / checkinPeriod); m > misses {

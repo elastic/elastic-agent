@@ -56,7 +56,6 @@ func TestResolveManifestPackage(t *testing.T) {
 			expectedUrlList: []string{
 				"https://staging.elastic.co/8.14.2-cfd42f49/downloads/apm-server/apm-server-8.14.2-linux-x86_64.tar.gz",
 				"https://staging.elastic.co/8.14.2-cfd42f49/downloads/apm-server/apm-server-8.14.2-linux-x86_64.tar.gz.sha512",
-				"https://staging.elastic.co/8.14.2-cfd42f49/downloads/apm-server/apm-server-8.14.2-linux-x86_64.tar.gz.asc",
 			},
 		},
 		{
@@ -76,7 +75,6 @@ func TestResolveManifestPackage(t *testing.T) {
 			expectedUrlList: []string{
 				"https://snapshots.elastic.co/8.14.2-1ceac187/downloads/apm-server/apm-server-8.14.2-SNAPSHOT-linux-x86_64.tar.gz",
 				"https://snapshots.elastic.co/8.14.2-1ceac187/downloads/apm-server/apm-server-8.14.2-SNAPSHOT-linux-x86_64.tar.gz.sha512",
-				"https://snapshots.elastic.co/8.14.2-1ceac187/downloads/apm-server/apm-server-8.14.2-SNAPSHOT-linux-x86_64.tar.gz.asc",
 			},
 		},
 		{
@@ -88,7 +86,6 @@ func TestResolveManifestPackage(t *testing.T) {
 			expectedUrlList: []string{
 				"https://staging.elastic.co/8.14.0-fe696c51/downloads/apm-server/apm-server-8.14.0-linux-x86_64.tar.gz",
 				"https://staging.elastic.co/8.14.0-fe696c51/downloads/apm-server/apm-server-8.14.0-linux-x86_64.tar.gz.sha512",
-				"https://staging.elastic.co/8.14.0-fe696c51/downloads/apm-server/apm-server-8.14.0-linux-x86_64.tar.gz.asc",
 			},
 		},
 		{
@@ -100,7 +97,6 @@ func TestResolveManifestPackage(t *testing.T) {
 			expectedUrlList: []string{
 				"https://staging.elastic.co/8.14.2-cfd42f49/downloads/endpoint-dev/endpoint-security-8.14.2-linux-x86_64.tar.gz",
 				"https://staging.elastic.co/8.14.2-cfd42f49/downloads/endpoint-dev/endpoint-security-8.14.2-linux-x86_64.tar.gz.sha512",
-				"https://staging.elastic.co/8.14.2-cfd42f49/downloads/endpoint-dev/endpoint-security-8.14.2-linux-x86_64.tar.gz.asc",
 			},
 		},
 		{
@@ -112,7 +108,6 @@ func TestResolveManifestPackage(t *testing.T) {
 			expectedUrlList: []string{
 				"https://snapshots.elastic.co/8.14.2-1ceac187/downloads/endpoint-dev/endpoint-security-8.14.2-SNAPSHOT-linux-x86_64.tar.gz",
 				"https://snapshots.elastic.co/8.14.2-1ceac187/downloads/endpoint-dev/endpoint-security-8.14.2-SNAPSHOT-linux-x86_64.tar.gz.sha512",
-				"https://snapshots.elastic.co/8.14.2-1ceac187/downloads/endpoint-dev/endpoint-security-8.14.2-SNAPSHOT-linux-x86_64.tar.gz.asc",
 			},
 		},
 		{
@@ -125,7 +120,6 @@ func TestResolveManifestPackage(t *testing.T) {
 			expectedUrlList: []string{
 				"https://staging.elastic.co/independent-agent/8.14.1+build202406201002/downloads/endpoint-dev/endpoint-security-8.14.1-linux-x86_64.tar.gz",
 				"https://staging.elastic.co/independent-agent/8.14.1+build202406201002/downloads/endpoint-dev/endpoint-security-8.14.1-linux-x86_64.tar.gz.sha512",
-				"https://staging.elastic.co/independent-agent/8.14.1+build202406201002/downloads/endpoint-dev/endpoint-security-8.14.1-linux-x86_64.tar.gz.asc",
 			},
 		},
 	}
@@ -150,10 +144,7 @@ func TestResolveManifestPackage(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, resolvedPackage)
 
-			assert.Len(t, resolvedPackage.URLs, 3)
-			for _, url := range resolvedPackage.URLs {
-				assert.Contains(t, tc.expectedUrlList, url)
-			}
+			assert.ElementsMatch(t, tc.expectedUrlList, resolvedPackage.URLs)
 		})
 	}
 }

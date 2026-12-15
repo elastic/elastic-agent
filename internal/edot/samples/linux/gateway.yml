@@ -31,7 +31,7 @@ extensions:
   #           key_file: your/path/to/server.key
 
 receivers:
-  # Receives data from other Collectors in Agent mode
+  # Receives data from edge collectors
   otlp:
     protocols:
       grpc:

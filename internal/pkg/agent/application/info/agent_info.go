@@ -12,7 +12,6 @@ import (
 
 	"github.com/elastic/elastic-agent/internal/pkg/release"
 	"github.com/elastic/elastic-agent/pkg/core/logger"
-	"github.com/elastic/elastic-agent/pkg/ecsmeta"
 	"github.com/elastic/elastic-agent/pkg/utils"
 )
 
@@ -60,17 +59,18 @@ type Agent interface {
 	// IsStandalone returns true is the agent is running in standalone mode, i.e, without fleet
 	IsStandalone() bool
 
-	// ECSMetadata returns the ECS metadata that is attached as part of every Fleet checkin.
-	ECSMetadata(*logger.Logger) (*ecsmeta.ECSMeta, error)
+	// RunningFleetServer returns true when this agent hosts its own Fleet Server.
+	RunningFleetServer() bool
 }
 
 // AgentInfo is a collection of information about agent.
 type AgentInfo struct {
-	agentID          string
-	logLevelPolicy   string
-	logLevelOverride string
-	unprivileged     bool
-	isStandalone     bool
+	agentID            string
+	logLevelPolicy     string
+	logLevelOverride   string
+	unprivileged       bool
+	isStandalone       bool
+	runningFleetServer bool
 
 	// esHeaders will be injected into the headers field of any elasticsearch
 	// output created by this agent (see component.toIntermediate).
@@ -89,7 +89,7 @@ var doLoadAgentInfoWithBackoff = loadAgentInfoWithBackoff
 // If agent config file does not exist it gets created.
 // Initiates log level to predefined value.
 func NewAgentInfoWithLog(ctx context.Context, level string, createAgentID bool) (*AgentInfo, error) {
-	agentInfo, isStandalone, err := doLoadAgentInfoWithBackoff(ctx, false, level, createAgentID)
+	agentInfo, fleetMode, err := doLoadAgentInfoWithBackoff(ctx, false, level, createAgentID)
 	if err != nil {
 		return nil, err
 	}
@@ -102,18 +102,19 @@ func NewAgentInfoWithLog(ctx context.Context, level string, createAgentID bool) 
 	// default; in standalone mode keep the supplied default since there is no
 	// fleet to round-trip a value through.
 	policyLogLevel := level
-	if !isStandalone {
+	if !fleetMode.standalone {
 		policyLogLevel = agentInfo.LogLevel
 	}
 
 	return &AgentInfo{
-		agentID:          agentInfo.ID,
-		logLevelPolicy:   policyLogLevel,
-		logLevelOverride: agentInfo.LogLevelOverride,
-		unprivileged:     !isRoot,
-		esHeaders:        agentInfo.Headers,
-		tags:             agentInfo.Tags,
-		isStandalone:     isStandalone,
+		agentID:            agentInfo.ID,
+		logLevelPolicy:     policyLogLevel,
+		logLevelOverride:   agentInfo.LogLevelOverride,
+		unprivileged:       !isRoot,
+		esHeaders:          agentInfo.Headers,
+		tags:               agentInfo.Tags,
+		isStandalone:       fleetMode.standalone,
+		runningFleetServer: fleetMode.runningFleetServer,
 	}, nil
 }
 
@@ -210,6 +211,11 @@ func (i *AgentInfo) Unprivileged() bool {
 // IsStandalone returns true when the agent is running in standalone mode.
 func (i *AgentInfo) IsStandalone() bool {
 	return i.isStandalone
+}
+
+// RunningFleetServer returns true when this agent hosts its own Fleet Server.
+func (i *AgentInfo) RunningFleetServer() bool {
+	return i.runningFleetServer
 }
 
 // NormalizeTags trims each tag, drops empty ones and removes duplicates.
