@@ -74,6 +74,8 @@ const (
 	InstallUninstall = "install-uninstall"
 
 	// FleetEndpointSecurity group of tests. Used for the long running fleet-related "TestInstall..." tests.
+	// They install Elastic Defend, which Windows only runs in test signing mode, so on Windows they run with
+	// the images that have it (IMAGE_WIN_*_TESTSIGNING in .buildkite/bk.integration.pipeline.yml).
 	FleetEndpointSecurity = "fleet-endpoint-security"
 
 	// FleetEndpointSecurityMTLS group of tests. Used for TestInstallDefendWithMTLSandEncCertKey,
@@ -81,7 +83,8 @@ const (
 	FleetEndpointSecurityMTLS = "fleet-endpoint-security-mtls"
 
 	// FleetEDR group of tests. Used for the tests of the EDR flavor of the Elastic Agent, which needs
-	// the EDR packages to be built (FLAVORS=edr) and available to the tests.
+	// the EDR packages to be built (FLAVORS=edr) and available to the tests. It installs Elastic Defend, so on
+	// Windows it runs with the images that have test signing, like FleetEndpointSecurity.
 	FleetEDR = "fleet-edr"
 
 	// ECHDeployment group of tests. Used for tests that orchestrate ECH deployments.

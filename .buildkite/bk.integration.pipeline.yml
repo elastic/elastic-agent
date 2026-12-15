@@ -19,6 +19,10 @@ env:
   IMAGE_WIN_2022: "platform-ingest-elastic-agent-windows-2022-1794704524"
   IMAGE_WIN_2025: "platform-ingest-elastic-agent-windows-2025-1794704524"
   IMAGE_WIN_2016: "platform-ingest-elastic-agent-windows-2016-1794704524"
+  # Windows images with test signing enabled. Windows only runs Elastic Defend in them, so they are used by the
+  # groups of windows_testsigning_variants.
+  IMAGE_WIN_2022_TESTSIGNING: "platform-ingest-elastic-agent-win-2022-testsigning-1797296505"
+  IMAGE_WIN_2016_TESTSIGNING: "platform-ingest-elastic-agent-win-2016-testsigning-1797296505"
   IMAGE_WIN_10: "platform-ingest-elastic-agent-windows-10-pro"
   IMAGE_WIN_11: "platform-ingest-elastic-agent-windows-11-pro"
   IMAGE_WIN_11_ARM64: "platform-ingest-elastic-agent-windows-11-pro-arm64"
@@ -63,8 +67,6 @@ common:
   - windows_variants: &windows_variants
       - "default"
       - "fleet"
-      - "fleet-edr"
-      - "fleet-endpoint-security"
       - "fleet-endpoint-security-mtls"
       - "fleet-privileged"
       - "fleet-proxy"
@@ -75,6 +77,12 @@ common:
       - "upgrade"
       - "upgrade-flavor"
       - "upgrade-rollback"
+  # Variants/Groups for the Windows ITs that install Elastic Defend. Windows only runs Elastic Defend in test
+  # signing mode, so they run in the Windows images that have it (IMAGE_WIN_*_TESTSIGNING), with their own steps,
+  # and are not part of windows_variants.
+  - windows_testsigning_variants: &windows_testsigning_variants
+      - "fleet-edr"
+      - "fleet-endpoint-security"
   # Variants/Groups for the Linux AMD64 ITs (tar.gz package)
   - linux_variants: &linux_variants
     - container
@@ -405,6 +413,32 @@ steps:
           setup:
             variant: *windows_variants
 
+      - label: "windows:amd64:tier1:sudo:{{matrix.variant}}:testsigning"
+        depends_on:
+          - packaging-windows-amd64
+        env:
+          TEST_PACKAGE: "github.com/elastic/elastic-agent/testing/integration/ess"
+        command: |
+          buildkite-agent artifact download build/distributions/elastic-agent-*-windows-x86_64* . --step 'packaging-windows-amd64'
+          .buildkite/scripts/steps/integration_tests_tf.ps1 {{matrix.variant}} true
+        artifact_paths:
+          - build/*
+          - build/diagnostics/**
+        agents:
+          provider: "gcp"
+          machineType: "n2-standard-8"
+          image: "${IMAGE_WIN_2022_TESTSIGNING}"
+        retry:
+          automatic:
+            limit: 1
+        plugins:
+          - *google_oidc_observability_plugin
+          - *oblt_cli_plugin
+          - *vault_github_token
+        matrix:
+          setup:
+            variant: *windows_testsigning_variants
+
       - label: "windows:amd64:tier1:non-sudo:{{matrix.variant}}"
         depends_on:
           - packaging-windows-amd64
@@ -477,6 +511,37 @@ steps:
             os:
               - "${IMAGE_WIN_2016}"
             variant: *windows_variants
+
+      - label: "windows:amd64:tier2:sudo:{{matrix.variant}}:{{matrix.os}}"
+        depends_on:
+          - packaging-windows-amd64
+        env:
+          TEST_PACKAGE: "github.com/elastic/elastic-agent/testing/integration/ess"
+          # Disable redaction for Windows 2016 when using OIDC plugin due to some unsupported Windows build system
+          # https://buildkite.com/resources/changelog/329-agent-v3-dot-104-oidc-token-requests-now-require-job-api-socket-for-redaction/#main-content
+          BUILDKITE_AGENT_OIDC_REQUEST_TOKEN_SKIP_TOKEN_REDACTION: "true"
+        command: |
+          buildkite-agent artifact download build/distributions/elastic-agent-*-windows-x86_64* . --step 'packaging-windows-amd64'
+          .buildkite/scripts/steps/integration_tests_tf.ps1 {{matrix.variant}} true
+        artifact_paths:
+          - build/*
+          - build/diagnostics/**
+        agents:
+          provider: "gcp"
+          machineType: "n2-standard-8"
+          image: "{{matrix.os}}"
+        retry:
+          automatic:
+            limit: 1
+        plugins:
+          - *google_oidc_observability_plugin
+          - *oblt_cli_plugin
+          - *vault_github_token
+        matrix:
+          setup:
+            os:
+              - "${IMAGE_WIN_2016_TESTSIGNING}"
+            variant: *windows_testsigning_variants
 
       - label: "windows:amd64:tier2:non-sudo:{{matrix.variant}}:{{matrix.os}}"
         depends_on:
