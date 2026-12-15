@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/magefile/mage/mg"
+	"github.com/stretchr/testify/assert"
 )
 
 const envGoTestHelper = "GOTEST_WANT_HELPER"
@@ -243,3 +244,26 @@ var wantTestWithWrongPanic = `(?sm:
 .*
 panic: Fail in goroutine after TestGoTest_Helper_WithWrongPanic/setup_failing_go-routine has completed.*
 )`
+
+func TestMakeGoTestArgsFIPS(t *testing.T) {
+	t.Run("FIPS disabled: no FIPS settings", func(t *testing.T) {
+		s := DefaultSettings()
+		s.Build.FIPSBuild = false
+
+		args := makeGoTestArgs(s, "Unit")
+
+		assert.NotContains(t, args.Tags, "requirefips")
+		assert.NotContains(t, args.Env, "GOFIPS140")
+	})
+
+	t.Run("FIPS enabled: requirefips tag and Go FIPS module", func(t *testing.T) {
+		s := DefaultSettings()
+		s.Build.FIPSBuild = true
+
+		args := makeGoTestArgs(s, "Unit")
+
+		assert.Contains(t, args.Tags, "requirefips")
+		// packages.yml sets GOFIPS140=v1.0.0 under settings.fips.compile.env.
+		assert.Equal(t, "v1.0.0", args.Env["GOFIPS140"])
+	})
+}

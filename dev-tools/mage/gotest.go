@@ -18,6 +18,7 @@ import (
 	"github.com/magefile/mage/mg"
 
 	"github.com/elastic/elastic-agent/dev-tools/mage/gotool"
+	"github.com/elastic/elastic-agent/dev-tools/packaging"
 )
 
 // GoTestArgs are the arguments used for the "go*Test" targets and they define
@@ -54,6 +55,12 @@ func makeGoTestArgs(cfg *Settings, name string) GoTestArgs {
 	}
 	if cfg.Test.Coverage {
 		params.CoverageProfileFile = fileName + ".cov"
+	}
+	if cfg.Build.FIPSBuild {
+		// Compile the tests against the same FIPS module as the FIPS artifacts.
+		for k, v := range packaging.Settings().FIPS.Compile.Env {
+			params.Env[k] = v
+		}
 	}
 	return params
 }
