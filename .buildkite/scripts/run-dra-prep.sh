@@ -25,13 +25,6 @@ fi
 export BUILDKITE_PLUGIN_DRA_PREP_STACK_VERSION="${DRA_VERSION}"
 export BUILDKITE_PLUGIN_DRA_PREP_WORKFLOW="${DRA_WORKFLOW}"
 
-# --- Dry-run gate: skip GCS upload when DRA_DRY_RUN is set ----------------
-# Buildkite YAML only supports :- and : operators, not :+, so we cannot use
-# ${DRA_DRY_RUN:+false} in YAML. Set the plugin env var from the script instead.
-if [[ -n "${DRA_DRY_RUN:-}" ]]; then
-  export BUILDKITE_PLUGIN_DRA_PREP_UPLOAD=false
-fi
-
 echo "--- :compression: Downloading artifacts"
 mkdir -p build/distributions/
 
@@ -41,7 +34,7 @@ buildkite-agent artifact download "build/distributions/reports/*.csv" . || true
 echo "--- :package: Staged artifacts"
 find build/distributions/ -type f | sort
 
-if ! find build/distributions/ -maxdepth 1 -type f | head -1 | grep -q .; then
+if ! find build/distributions/ -maxdepth 1 -type f -print -quit | grep -q .; then
   echo "ERROR: no package files found in build/distributions/" >&2
   exit 1
 fi
