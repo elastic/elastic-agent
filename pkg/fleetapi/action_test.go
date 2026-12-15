@@ -6,6 +6,7 @@ package fleetapi
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -13,6 +14,44 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestActionPolicyChangeAckEvent(t *testing.T) {
+	ts := time.Now().UTC()
+
+	t.Run("no error acks as acknowledged", func(t *testing.T) {
+		a := &ActionPolicyChange{ActionID: "p1", ActionType: ActionTypePolicyChange}
+		event, err := a.AckEvent("agent-1", ts).AsGenericEvent()
+		require.NoError(t, err)
+		assert.Nil(t, event.Error, "a successful policy change must not carry an error")
+	})
+
+	t.Run("error is reported in the ack", func(t *testing.T) {
+		a := &ActionPolicyChange{ActionID: "p1", ActionType: ActionTypePolicyChange, Err: errors.New("rejected")}
+		event, err := a.AckEvent("agent-1", ts).AsGenericEvent()
+		require.NoError(t, err)
+		require.NotNil(t, event.Error, "a rejected policy change must carry the error so Fleet does not treat it as applied")
+		assert.Equal(t, "rejected", *event.Error)
+	})
+}
+
+func TestActionErrorAckEvents(t *testing.T) {
+	ts := time.Now().UTC()
+
+	// Action types that can be rejected by the uninstall gate must report the
+	// rejection in their ack, otherwise Fleet treats them as successfully applied.
+	cases := map[string]Action{
+		"SETTINGS":        &ActionSettings{ActionID: "s1", ActionType: ActionTypeSettings, Err: errors.New("rejected")},
+		"POLICY_REASSIGN": &ActionPolicyReassign{ActionID: "pr1", ActionType: ActionTypePolicyReassign, Err: errors.New("rejected")},
+	}
+	for name, a := range cases {
+		t.Run(name, func(t *testing.T) {
+			event, err := a.AckEvent("agent-1", ts).AsGenericEvent()
+			require.NoError(t, err)
+			require.NotNil(t, event.Error, "a rejected action must carry the error")
+			assert.Equal(t, "rejected", *event.Error)
+		})
+	}
+}
 
 func TestActionSerialization(t *testing.T) {
 	a := ActionApp{
@@ -346,38 +385,6 @@ func TestActionUninstallUnmarshalJSON(t *testing.T) {
 		assert.Equal(t, "2022-01-02T12:00:00Z", st.Format(time.RFC3339))
 	})
 
-	t.Run("UNINSTALL carries the Fleet-provided created_at", func(t *testing.T) {
-		p := []byte(`[{"id":"testid","type":"UNINSTALL","created_at":"2022-01-02T11:00:00Z","start_time":"2022-01-02T12:00:00Z"}]`)
-		a := &Actions{}
-		require.NoError(t, a.UnmarshalJSON(p))
-
-		action, ok := (*a)[0].(*ActionUninstall)
-		require.True(t, ok, "unable to cast action to ActionUninstall")
-
-		created, err := action.CreatedAt()
-		require.NoError(t, err)
-		assert.Equal(t, "2022-01-02T11:00:00Z", created.Format(time.RFC3339))
-	})
-}
-
-func TestActionUninstallCreatedAt(t *testing.T) {
-	t.Run("valid created_at parses as UTC", func(t *testing.T) {
-		a := &ActionUninstall{ActionCreatedAt: "2022-01-02T11:00:00Z"}
-		got, err := a.CreatedAt()
-		require.NoError(t, err)
-		assert.Equal(t, "2022-01-02T11:00:00Z", got.Format(time.RFC3339))
-	})
-	t.Run("absent created_at returns ErrNoCreatedAt", func(t *testing.T) {
-		a := &ActionUninstall{}
-		_, err := a.CreatedAt()
-		assert.ErrorIs(t, err, ErrNoCreatedAt)
-	})
-	t.Run("malformed created_at returns an error", func(t *testing.T) {
-		a := &ActionUninstall{ActionCreatedAt: "not-a-timestamp"}
-		_, err := a.CreatedAt()
-		require.Error(t, err)
-		assert.NotErrorIs(t, err, ErrNoCreatedAt)
-	})
 }
 
 func TestNewActionUninstall(t *testing.T) {

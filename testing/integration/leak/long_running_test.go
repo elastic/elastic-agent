@@ -129,7 +129,8 @@ func (runner *ExtendedRunner) SetupSuite() {
 		},
 	}
 
-	require.NoError(runner.T(), fleettools.UpdateESOutputPreset(ctx, runner.info.KibanaClient, fleettools.DefaultFleetOutputID, fleettools.OutputPresetLatency))
+	require.NoError(runner.T(), fleettools.AssignOutputLikeDefault(ctx, runner.info.KibanaClient, &basePolicy, fleettools.ElasticsearchOutputSettings{Preset: fleettools.OutputPresetLatency}))
+
 	policyResp, _, err := tools.InstallAgentWithPolicy(ctx, runner.T(), installOpts, runner.agentFixture, runner.info.KibanaClient, basePolicy)
 	require.NoError(runner.T(), err)
 

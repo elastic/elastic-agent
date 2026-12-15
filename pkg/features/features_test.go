@@ -321,6 +321,51 @@ agent:
 	}
 }
 
+func TestRemoteUninstall(t *testing.T) {
+	tests := []struct {
+		name string
+		yaml string
+		want bool
+	}{
+		{
+			name: "absent block uses default (enabled)",
+			yaml: `
+agent:
+  features:`,
+			want: true,
+		},
+		{
+			name: "explicitly disabled",
+			yaml: `
+agent:
+  features:
+    remote_uninstall:
+      enabled: false`,
+			want: false,
+		},
+		{
+			name: "explicitly enabled",
+			yaml: `
+agent:
+  features:
+    remote_uninstall:
+      enabled: true`,
+			want: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c, err := config.NewConfigFrom(tt.yaml)
+			require.NoError(t, err)
+
+			flags, err := Parse(c)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, flags.RemoteUninstall())
+		})
+	}
+}
+
 func TestIncludeTagsInEventsReachesProtoSource(t *testing.T) {
 	c, err := config.NewConfigFrom(`
 agent:

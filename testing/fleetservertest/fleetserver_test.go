@@ -452,6 +452,7 @@ func ExampleNewServer_enroll() {
 	//           "id": "agentID",
 	//           "log_level": "",
 	//           "snapshot": false,
+	//           "uninstallable": false,
 	//           "unprivileged": false,
 	//           "upgradeable": false,
 	//           "version": ""

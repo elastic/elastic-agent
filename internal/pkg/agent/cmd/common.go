@@ -39,6 +39,13 @@ func NewCommandWithArgs(args []string, streams *cli.IOStreams) *cobra.Command {
 				// the agent state dir which might not have proper permissions when
 				// running inside a container
 				initContainer(streams)
+			} else if envBool("ELASTIC_CONTAINER") {
+				// other commands running in a container start without effective capabilities.
+				// Subprocesses such as enroll lose the ambient capabilities raised by the
+				// container subcommand because the agent binary has file capabilities
+				// (setcap =p). They need to raise their own effective capabilities to access
+				// the same files
+				raiseProcessCapabilities(streams)
 			}
 
 			return tryContainerLoadPaths()
