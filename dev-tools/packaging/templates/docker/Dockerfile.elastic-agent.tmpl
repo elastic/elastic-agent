@@ -61,7 +61,7 @@ RUN true && \
     chmod +x /opt/filebeat/filebeat && \
     cp -f {{ $beatHome }}/data/cloud_downloads/metricbeat.sh /opt/metricbeat/metricbeat && \
     chmod +x /opt/metricbeat/metricbeat && \
-    tar xf {{ $beatHome }}/data/cloud_downloads/agentbeat-*.tar.gz -C /opt/agentbeat --strip-components=1 && \
+    tar xzf {{ $beatHome }}/data/cloud_downloads/agentbeat-*.tar.gz -C /opt/agentbeat --strip-components=1 && \
     rm -rf {{ $beatHome }}/data/cloud_downloads && \
 {{- end }}
     true
@@ -197,10 +197,16 @@ RUN mkdir /app && \
 {{- end }}
 
 {{- if eq .Variant "service" }}
+# Connectors releases up to 8.19.26 install pip-licenses unpinned to generate their NOTICE file,
+# and pip-licenses 6 fails there with "KeyError: 'license_text'". Connectors pinned it to 5.5.5
+# in later releases (elastic/connectors#5094); the constraint keeps the older releases buildable.
+# TODO: Drop this after a new staging IAR becomes available.
 RUN apk add --no-cache git make python-3.11 py3.11-pip && \
     unzip {{ $beatHome }}/data/service/connectors-*.zip -d {{ $beatHome }}/data/service && \
     mv {{ $beatHome }}/data/service/elasticsearch_connectors-* /usr/share/connectors && \
-    PYTHON=python3.11 make -C /usr/share/connectors clean install install-agent && \
+    echo "pip-licenses<6" > /tmp/connectors-constraints.txt && \
+    PIP_CONSTRAINT=/tmp/connectors-constraints.txt PYTHON=python3.11 make -C /usr/share/connectors clean install install-agent && \
+    rm /tmp/connectors-constraints.txt && \
     chmod 0755 {{ $beatHome }}/data/elastic-agent-*/components/connectors
 {{- end }}
 
