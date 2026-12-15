@@ -1,0 +1,241 @@
+version: 9.5.8
+entries:
+    - kind: bug-fix
+      summary: Override fleet.server.ssl settings from env vars in container mode
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/17854
+      issue:
+        - https://github.com/elastic/elastic-agent/issues/17357
+      impact: ""
+      action: ""
+      timestamp: 1793892071
+      file:
+        name: 1793892071-override-fleet-server-tls-container-mode.yaml
+        checksum: d2656a696d4700df0c0295591703afc3e2575558
+    - kind: enhancement
+      summary: Allow liveness, readiness and startup probes on Helm chart agent presets
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/17895
+      issue:
+        - https://github.com/elastic/elastic-agent/issues/17894
+      impact: ""
+      action: ""
+      timestamp: 1794233716
+      file:
+        name: 1794233716-helm-preset-probes.yaml
+        checksum: 5859fb49734e62e67605fcf1146b8cb4eacbe78b
+    - kind: bug-fix
+      summary: Fix duplicate entries in tar.gz and zip packages
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/17916
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1794315890
+      file:
+        name: 1794315890-fix-duplicated-entries-in-tar.gz-and-zip-packages.yaml
+        checksum: 444986ea95f7e69b8dceffcfb91879d7fc4b3507
+    - kind: other
+      summary: Bump Node.js to 24.22.3 and npm to 12.2.2 in Elastic Agent complete Docker images
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/17952
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1794327136
+      file:
+        name: 1794327136-bump-npm-to-12.2.2-in-elastic-agent-complete-docker-images.yaml
+        checksum: 67a6a71fd9c07633285e734a16efd516eeef0537
+    - kind: upgrade
+      summary: Update Go to 1.27.4. Elastic Agent now requires macOS 13 Ventura or later.
+      description: |
+        Go 1.27 drops support for macOS 12 Monterey, so Elastic Agent binaries built
+        with this change no longer run on macOS 12.
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/18271
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1795692915
+      file:
+        name: 1795692915-Update-Go-to-1.27.4.yaml
+        checksum: 4b120353a587c6f005f783411da60dffb0498921
+    - kind: breaking-change
+      summary: The Elasticsearch exporter in the EDOT Collector now retries with at-least-once delivery by default
+      description: |
+        In OTel Collector Contrib v0.166.0, the `elasticsearch` exporter changed its retry defaults.
+        It now retries requests that fail with a transport error or an HTTP client timeout,
+        `retry::retry_on_status` defaults to `[400, 401, 403, 404, 409, 429, 500, 502, 503, 504]`
+        (previously `[429]`), and `retry::retry_on_document_status` defaults to `[429, 500, 502, 503, 504]`
+        instead of following `retry::retry_on_status`. HTTP client timeouts are always retried.
+        Elasticsearch outputs that Elastic Agent translates for the OTel runtime are not affected,
+        because Elastic Agent sets both lists explicitly.
+        See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52551
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/18291
+      issue: []
+      impact: |
+        EDOT Collector configurations that rely on the exporter's default retry settings retry more failures,
+        which can produce duplicate documents.
+      action: |
+        To restore the earlier status code defaults, set both `retry::retry_on_status` and `retry::retry_on_document_status` to `[429]`.
+        This doesn't stop retries on HTTP client timeouts, which are always retried.
+        If you set `retry::retry_on_status` without `retry::retry_on_document_status`, also set
+        `retry::retry_on_document_status` to the same list.
+      timestamp: 1795776971
+      file:
+        name: 1795776971-otel-elasticsearch-exporter-at-least-once-retries.yaml
+        checksum: 3e65170a539ae769118b6291847fdc7be1e10b44
+    - kind: breaking-change
+      summary: The Azure Monitor receiver in the EDOT Collector now reports metric units in UCUM
+      description: |
+        In OTel Collector Contrib v0.166.0, the `azure_monitor` receiver converts Azure Monitor metric units
+        to UCUM, for example `Bytes` to `By`.
+        See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52325
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/18291
+      issue: []
+      impact: |
+        Dashboards, alerts, queries or processors that match on the previous unit strings no longer match.
+      action: |
+        Update anything that matches on Azure Monitor metric units to use the UCUM units.
+      timestamp: 1795776972
+      file:
+        name: 1795776972-otel-azuremonitor-receiver-ucum-units.yaml
+        checksum: 5eadf1ade58d6db4343e66d94e02ac142792eb62
+    - kind: breaking-change
+      summary: The Azure encoding extension in the EDOT Collector no longer emits the error.message attribute
+      description: |
+        In OTel Collector Contrib v0.166.0, the `extension.azureencoding.EmitV1LogConventions` and
+        `extension.azureencoding.DontEmitV0LogConventions` feature gates of the `azure_encoding` extension
+        are stable and can no longer be disabled. The extension always emits `exception.message` and
+        no longer emits the deprecated `error.message` attribute.
+        See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52858
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/18291
+      issue: []
+      impact: |
+        Dashboards, alerts, queries, ingest pipelines or processors that use `error.message` from Azure logs
+        decoded by the extension no longer find it.
+      action: |
+        Use `exception.message` instead of `error.message`.
+      timestamp: 1795776973
+      file:
+        name: 1795776973-otel-azureencoding-extension-exception-message.yaml
+        checksum: 49cbc7c1961548ac857b10e10fb393a086c95e4e
+    - kind: breaking-change
+      summary: The Prometheus remote write receiver in the EDOT Collector rejects requests that don't follow the protocol
+      description: |
+        In OTel Collector Contrib v0.166.0, the `prometheus_remote_write` receiver enforces the HTTP POST method,
+        `snappy` block-format `Content-Encoding`, `Content-Type` parsing with `mode` validation and `Accept`
+        headers on `415` responses. `compression_algorithms` now defaults to `["snappy"]`, and the `snappy`
+        decoder rejects framed Snappy streams with `400 Bad Request`.
+        See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/53273
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/18291
+      issue: []
+      impact: |
+        Senders that use another encoding or framed Snappy streams have their requests rejected.
+      action: |
+        Configure `compression_algorithms` explicitly for encodings other than `snappy`,
+        or enable `x-snappy-framed` for framed Snappy streams.
+      timestamp: 1795776974
+      file:
+        name: 1795776974-otel-prometheusremotewrite-receiver-stricter-requests.yaml
+        checksum: 9b4d57de32d61f7d366af5e0e0b136f7663f61ac
+    - kind: breaking-change
+      summary: The Kafka receiver in the EDOT Collector no longer accepts partition_processing.max_buffered_batches
+      description: |
+        In OTel Collector Contrib v0.166.0, the deprecated `partition_processing.max_buffered_batches` option
+        of the `kafka` receiver is removed.
+        See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52922
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/18291
+      issue: []
+      impact: |
+        The Collector fails to start if the configuration sets `partition_processing.max_buffered_batches`.
+      action: |
+        Use `partition_processing.max_prefetch.batches` instead.
+      timestamp: 1795776975
+      file:
+        name: 1795776975-otel-kafka-receiver-remove-max-buffered-batches.yaml
+        checksum: 59ed7bdeb2eb6e33d5c8ff50d03284aa80fcee46
+    - kind: breaking-change
+      summary: The AWS S3 receiver in the EDOT Collector limits decompressed objects to 256 MiB by default
+      description: |
+        In OTel Collector Contrib v0.166.0, the `aws_s3` receiver limits the decompressed objects that
+        non-streaming decoders buffer with `s3downloader.max_unmarshal_size`, which defaults to 256 MiB.
+        Streaming decoders are not subject to this limit.
+        See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/53137
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/18291
+      issue: []
+      impact: |
+        Objects larger than the limit that use a non-streaming decoder are no longer processed.
+      action: |
+        Increase `s3downloader.max_unmarshal_size` for larger objects.
+      timestamp: 1795776976
+      file:
+        name: 1795776976-otel-awss3-receiver-max-unmarshal-size.yaml
+        checksum: 6998f49a08631fe46d53976bcaf1fd8d5001f442
+    - kind: breaking-change
+      summary: The resource detection processor in the EDOT Collector reports gcp.cloud_run.job.task_index as an integer
+      description: |
+        In OTel Collector Contrib v0.166.0, the `gcp` detector of the `resource_detection` processor emits
+        `gcp.cloud_run.job.task_index` as an integer instead of a string.
+        See https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52807
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/18291
+      issue: []
+      impact: |
+        Mappings, queries or processors that expect `gcp.cloud_run.job.task_index` to be a string can fail
+        or stop matching.
+      action: |
+        Treat `gcp.cloud_run.job.task_index` as an integer.
+      timestamp: 1795776977
+      file:
+        name: 1795776977-otel-resourcedetection-gcp-task-index-int.yaml
+        checksum: fc2e3e27f4e3a6ed6b4a99ad25f1de4c2ba48c90
+    - kind: enhancement
+      summary: Update OTel Collector components to v0.166.0
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/18291
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1795998274
+      file:
+        name: 1795998274-update-otel-components-to-v0.166.0.yaml
+        checksum: 03d9af9c3f30fb0eaa52125152e0f03fc91bb73e
+    - kind: bug-fix
+      summary: Raise effective capabilities for subprocesses in container mode.
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/17431
+      issue:
+        - https://github.com/elastic/elastic-agent/issues/16644
+      impact: ""
+      action: ""
+      timestamp: 1796048274
+      file:
+        name: 1796048274-raise-subprocess-effective-capabilities.yaml
+        checksum: de28e8dd2d698a19d6c8e01a9fb7c52734c75994
