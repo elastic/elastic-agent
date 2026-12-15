@@ -1,33 +1,13 @@
-# Kind can be one of:
-# - breaking-change: a change to previously-documented behavior
-# - deprecation: functionality that is being removed in a later release
-# - bug-fix: fixes a problem in a previous version
-# - enhancement: extends functionality but does not break or fix existing behavior
-# - feature: new functionality
-# - known-issue: problems that we are aware of in a given version
-# - security: impacts on the security of a product or a user’s deployment.
-# - upgrade: important information for someone upgrading from a prior version
-# - other: does not fit into any of the other categories
-kind: bug-fix
-
-# Change summary; a 80ish characters long description of the change.
-summary: Fix FIPS Elastic Agent crashing on outgoing TLS connections in Docker images
-
-# Long description; in case the summary is not enough to describe the change
-# this field accommodate a description without length limits.
-# NOTE: This field will be rendered only for breaking-change and known-issue kinds at the moment.
-description: |
-  FIPS builds of Elastic Agent are now built with the FIPS 140-3 Go Cryptographic Module (GOFIPS140=v1.0.0) instead of Microsoft Go with the host's OpenSSL FIPS provider. In FIPS Docker images built on the Chainguard FIPS base image with OpenSSL FIPS provider 3.6.0, Elastic Agent panicked on its first outgoing TLS connection, for example when enrolling into Fleet Server. FIPS builds no longer use or need an OpenSSL FIPS provider.
-
-# Affected component; usually one of "elastic-agent", "fleet-server", "filebeat", "metricbeat", "auditbeat", "all", etc.
+kind: enhancement
+summary: Switch to Go's native FIPS module in FIPS mode
+description: >-
+  FIPS artifacts are now built with the FIPS 140-3 Go Cryptographic Module (v1.0.0) from the Go
+  standard library instead of Microsoft Go and OpenSSL. As a result, FIPS builds of Elastic Agent
+  no longer use, or require, an OpenSSL FIPS provider: they start on systems that do not have one,
+  and they ignore OpenSSL configuration such as openssl.cnf and the OPENSSL_CONF environment variable.
+  Before this change, FIPS builds of Elastic Agent panicked on their first outgoing TLS connection,
+  for example when enrolling into Fleet Server, when the OpenSSL FIPS provider on the host or in the
+  container image supported ML-KEM but refused to import ML-KEM keys from their seed, as the
+  Chainguard FIPS provider 3.6.0 does.
 component: elastic-agent
-
-# PR URL; optional; the PR number that added the changeset.
-# If not present is automatically filled by the tooling finding the PR where this changelog fragment has been added.
-# NOTE: the tooling supports backports, so it's able to fill the original PR number instead of the backport PR number.
-# Please provide it if you are adding a fragment for a different PR.
-#pr: https://github.com/owner/repo/1234
-
-# Issue URL; optional; the GitHub issue related to this changeset (either closes or is part of).
-# If not present is automatically filled by the tooling with the issue linked to the PR number.
-#issue: https://github.com/owner/repo/1234
+issue: https://github.com/elastic/elastic-agent/issues/18595
