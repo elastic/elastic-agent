@@ -26,9 +26,9 @@ In previous versions, the **EDOT Collector** was a standalone product. From this
 
 To install {{agent}} with basic settings in your environment, follow the [quickstart guides](docs-content://solutions/observability/get-started/opentelemetry/quickstart/index.md).
 
-## Deployment modes
+## Deployment patterns
 
-You can deploy {{agent}} in different modes to meet your architectural needs. The two primary modes are Agent and Gateway. Depending on your Elastic deployment type, various {{agent}} instances might be required in each mode to support the target architecture. Refer to [Deployment modes](/reference/edot-collector/modes.md) for more details.
+{{agent}} configured as an OTel Collector supports two primary deployment patterns: edge collector and gateway. Depending on your Elastic deployment type, you might run several {{agent}} instances, some as edge collectors and some as gateways. Refer to [Deployment patterns](/reference/edot-collector/modes.md) for more details.
 
 ## Configure
 

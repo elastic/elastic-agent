@@ -20,6 +20,14 @@ If you think you found a bug, it probably is a bug. Fill it in [GitHub](https://
 If you've found a security issue, before submitting anything via a PR, please
 get in touch with our security team [here](https://github.com/elastic/.github/blob/main/SECURITY.md).
 
+## Want to Contribute Code or Documentation?
+
+Please discuss your idea on a GitHub issue before you start writing code. If there is no issue for your idea, open one. Somebody may already be working on it, or there may be complexities you should know about before starting. There are often several ways to fix a problem, and it is important to agree on the right approach before spending time on a pull request that cannot be merged.
+
+We label issues where community contributions are particularly welcome with `help wanted`, and issues suitable for new contributors with `good first issue`. Other issues are usually already planned by the Elastic team: a newly opened issue is not an invitation to submit a fix. Pull requests from contributors outside Elastic must reference an issue labeled `help wanted` or `good first issue`, or one where a maintainer has agreed to the approach. Pull requests without that agreement may be closed without review.
+
+AI-assisted contributions are welcome and held to the same bar as any other. Read [AI.md](./AI.md) before opening a pull request that was written with the help of an AI tool.
+
 # Pull Request Guidelines
 
 The following exists as a way to set expectations for yourself and for the review process. We *want* to merge fixes and features, so let's describe how we can achieve this:
