@@ -62,18 +62,17 @@ if [[ "$BUILDKITE_PIPELINE_SLUG" == "elastic-agent-package" ]]; then
     # Must be in pre-command (sourced), not in the command script (subprocess
     # — exports there don't reach the plugin's post-command hook).
     if [[ -n "${MANIFEST_URL:-}" ]]; then
-      manifest_json=$(curl -sf --retry 3 --retry-delay 5 "${MANIFEST_URL}" || true)
-      if [[ -n "${manifest_json}" ]]; then
-        _dep_i=0
-        while IFS=$'\t' read -r _prefix _build_uri; do
-          [[ -n "${_prefix}" ]] || continue
-          export "BUILDKITE_PLUGIN_DRA_PREP_DEPENDENCIES_${_dep_i}=${_prefix}:${_build_uri}"
-          _dep_i=$((_dep_i + 1))
-        done < <(echo "${manifest_json}" | jq -r '.dep_manifests[]? | [.prefix, .build_uri] | @tsv')
-        echo "dra-prep: registered ${_dep_i} dependency manifest(s)"
-      else
-        echo "WARNING: could not fetch merged manifest from ${MANIFEST_URL} — deps not recorded" >&2
-      fi
+      manifest_json=$(curl -sf --retry 3 --retry-delay 5 "${MANIFEST_URL}") || {
+        echo "ERROR: failed to fetch merged manifest from ${MANIFEST_URL}" >&2
+        exit 1
+      }
+      _dep_i=0
+      while IFS=$'\t' read -r _prefix _build_uri; do
+        [[ -n "${_prefix}" ]] || continue
+        export "BUILDKITE_PLUGIN_DRA_PREP_DEPENDENCIES_${_dep_i}=${_prefix}:${_build_uri}"
+        _dep_i=$((_dep_i + 1))
+      done < <(echo "${manifest_json}" | jq -r '.dep_manifests[]? | [.prefix, .build_uri] | @tsv')
+      echo "dra-prep: registered ${_dep_i} dependency manifest(s)"
     fi
   fi
 fi

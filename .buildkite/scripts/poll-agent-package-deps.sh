@@ -164,7 +164,7 @@ for WORKFLOW in "${WORKFLOWS[@]}"; do
   # block the staging poll (and vice versa) even though they run in the same job.
   RUNNING=$(curl -sf --retry 3 \
     -H "Authorization: Bearer ${BUILDKITE_API_TOKEN}" \
-    "https://api.buildkite.com/v2/organizations/${BK_ORG}/pipelines/${BK_PIPELINE}/builds?branch=${BRANCH}&state[]=running&state[]=scheduled&per_page=50" \
+    "https://api.buildkite.com/v2/organizations/${BK_ORG}/pipelines/${BK_PIPELINE}/builds?branch=${BRANCH}&state[]=running&state[]=scheduled&state[]=failing&per_page=50" \
     | jq --arg wf "${WORKFLOW}" '[.[] | select(.env.DRA_WORKFLOW == $wf)] | length')
 
   if [[ "${RUNNING}" -gt 0 ]]; then

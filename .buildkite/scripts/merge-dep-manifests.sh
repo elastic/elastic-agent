@@ -69,7 +69,8 @@ for dep in "${DEPS[@]}"; do
   version=$(echo "${latest_json}" | jq -r '.version')
 
   echo "  ${dep}: version=${version} manifest=${manifest_url}"
-  [[ -z "${STACK_VERSION}" ]] && STACK_VERSION="${version}"
+  # Use elastic-agent-core as the authoritative version source (matches the poller).
+  [[ "${dep}" == "elastic-agent-core" ]] && STACK_VERSION="${version}"
 
   # Record the dep entry in dractl's {prefix, build_uri} format.
   DEP_MANIFESTS_JSON=$(echo "${DEP_MANIFESTS_JSON}" | jq \
@@ -102,7 +103,7 @@ for dep in "${DEPS[@]}"; do
 done
 
 if [[ -z "${STACK_VERSION}" ]]; then
-  echo "ERROR: could not determine stack version from dependencies" >&2
+  echo "ERROR: elastic-agent-core not in dep list, cannot determine stack version" >&2
   exit 1
 fi
 
