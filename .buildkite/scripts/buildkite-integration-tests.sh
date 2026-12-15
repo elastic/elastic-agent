@@ -30,17 +30,6 @@ source "$(dirname "$0")/retry.sh"
 # Make sure that all tools are installed
 retry 3 asdf install
 
-if [ "${FIPS:-false}" == "true" ]; then
-  echo "~~~FIPS: Checking msft-go is installed"
-  go version
-  # microsoft/go 1.27 rejects GOEXPERIMENT=systemcrypto, so look for its marker file instead.
-  if [ -f "$(go env GOROOT)/MICROSOFT_REVISION" ]; then
-    echo "microsoft/go revision $(cat "$(go env GOROOT)/MICROSOFT_REVISION")"
-  else
-    echo "WARNING: the Go toolchain is not microsoft/go"
-  fi
-fi
-
 echo "~~~ Running integration tests as $USER"
 
 retry 3 make install-gotestsum
