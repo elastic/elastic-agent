@@ -208,7 +208,10 @@ steps:
   - label: ":pipeline: DRA processing for elastic-agent-package / ${DRA_VERSION} / ${DRA_WORKFLOW}"
     trigger: "unified-release-dra-processing"
     depends_on: dra-prep
-    if: build.pull_request.id == null && build.env("DRA_DRY_RUN") == null && (build.branch == "main" || build.branch =~ /^[0-9]+\.[0-9]+$$/)
+    # Restrict to poller-triggered builds: DRA_VERSION and DRA_WORKFLOW are always
+    # set in env by the poller. For form builds they live only in meta-data and are
+    # empty at YAML interpolation time, so the trigger would fire with blank params.
+    if: build.pull_request.id == null && build.env("DRA_DRY_RUN") == null && build.env("DRA_VERSION") != null && build.env("DRA_WORKFLOW") != null && (build.branch == "main" || build.branch =~ /^[0-9]+\.[0-9]+$$/)
     build:
       env:
         DRA_PRODUCT_ID: "elastic-agent-package"

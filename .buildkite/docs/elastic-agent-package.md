@@ -46,7 +46,7 @@ If `MANIFEST_URL` is set, `package.sh` uses the merged dependency manifest as th
 
 ## Poller
 
-The `elastic-agent-package-poller` pipeline (`catalog-info.yaml` schedules, one per branch, hourly) polls each dependency's `latest/<branch>.json`. It compares the dep's current `manifest_url` against `build_uri` entries in the last successful elastic-agent-package DRA manifest. On any change it merges manifests, uploads to GCS, and triggers this pipeline via `buildkite-agent pipeline upload` with an async trigger step.
+The `elastic-agent-package-poller` pipeline (`catalog-info.yaml` schedules — currently only `main`; add a schedule per branch after backporting) polls each dependency's `latest/<branch>.json` hourly. It compares the dep's current `manifest_url` against `build_uri` entries in the last successful elastic-agent-package DRA manifest. On any change it merges manifests, uploads to GCS, and triggers this pipeline via `buildkite-agent pipeline upload` with an async trigger step.
 
 ## Inputs
 

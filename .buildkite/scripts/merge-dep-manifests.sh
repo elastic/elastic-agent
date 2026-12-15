@@ -46,9 +46,10 @@ echo "Dependencies: ${DEPS[*]}"
 PROJECTS_JSON="{}"
 STACK_VERSION=""
 # Dep manifest entries in dractl's {prefix, build_uri} format. Written into the
-# merged manifest so run-dra-prep.sh can export them as BUILDKITE_PLUGIN_DRA_PREP_DEPENDENCIES_N
-# env vars (as "<prefix>:<build_uri>") and so the poller can compare them
-# against elastic-agent-package's dependencies[].build_uri for change detection.
+# merged manifest so the pre-command hook can export them as
+# BUILDKITE_PLUGIN_DRA_PREP_DEPENDENCIES_N env vars (as "<prefix>:<build_uri>")
+# and so the poller can compare them against elastic-agent-package's
+# dependencies[].build_uri for change detection.
 DEP_MANIFESTS_JSON="[]"
 
 for dep in "${DEPS[@]}"; do

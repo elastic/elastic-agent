@@ -1,7 +1,8 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/buildkite/pipeline-schema/main/schema.json
 # Scheduled poller pipeline for elastic-agent-package DRA builds.
 #
-# Runs hourly per branch via schedules in catalog-info.yaml. Polls snapshot
+# Runs hourly via a schedule in catalog-info.yaml (currently main only; add a
+# schedule per branch after backporting). Polls snapshot
 # (and staging on release branches) in a single build. Triggers an
 # elastic-agent-package build when any dependency has a newer DRA artifact.
 #
