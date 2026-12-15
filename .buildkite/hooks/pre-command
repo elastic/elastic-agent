@@ -32,6 +32,9 @@ if [[ "$BUILDKITE_PIPELINE_SLUG" == "elastic-agent-package" ]]; then
   if [[ "$BUILDKITE_STEP_KEY" == "dra-publish" || "$BUILDKITE_STEP_KEY" == "bk-api-publish-independent-agent" ]]; then
     release_manager_login
   fi
+  if [[ "$BUILDKITE_STEP_KEY" == "dra-prep" && -n "${DRA_DRY_RUN:-}" ]]; then
+    export BUILDKITE_PLUGIN_DRA_PREP_UPLOAD=false
+  fi
 fi
 
 if [[ "$BUILDKITE_PIPELINE_SLUG" == "buildkite-elastic-agent-integration-matrix" ]]; then
