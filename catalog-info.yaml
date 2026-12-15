@@ -303,24 +303,14 @@ spec:
       pipeline_file: ".buildkite/pipeline.elastic-agent-package-poller.yml"
       maximum_timeout_in_minutes: 30
       # One schedule per branch. The poller script determines which workflows to
-      # run (snapshot always; staging on release branches). Schedules are defined
-      # here (not in the Buildkite UI) so they only fire on branches that have
-      # this pipeline file (i.e. branches where backports have landed).
+      # run (snapshot always; staging on release branches). Add a schedule here
+      # only after the backport for that branch has merged — a schedule on a
+      # branch that lacks this pipeline file fails every hour and spams
+      # #ingest-notifications. Remove this comment when all active branches are
+      # covered.
       schedules:
         Polling main:
           branch: main
-          cronline: "0 * * * *"
-          message: "Poll elastic-agent-package dependencies"
-        Polling 9.6:
-          branch: "9.6"
-          cronline: "0 * * * *"
-          message: "Poll elastic-agent-package dependencies"
-        Polling 9.5:
-          branch: "9.5"
-          cronline: "0 * * * *"
-          message: "Poll elastic-agent-package dependencies"
-        Polling 8.19:
-          branch: "8.19"
           cronline: "0 * * * *"
           message: "Poll elastic-agent-package dependencies"
       skip_intermediate_builds: true

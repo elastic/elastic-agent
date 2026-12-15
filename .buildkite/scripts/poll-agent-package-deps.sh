@@ -40,6 +40,9 @@ fi
 
 echo "--- :mag: Polling elastic-agent-package deps (branch=${BRANCH}, workflows=${WORKFLOWS[*]})"
 
+TEMP_FILES=()
+trap 'rm -f "${TEMP_FILES[@]}"' EXIT
+
 for WORKFLOW in "${WORKFLOWS[@]}"; do
   case "${WORKFLOW}" in
     snapshot)
@@ -73,7 +76,7 @@ for WORKFLOW in "${WORKFLOWS[@]}"; do
     body=$(curl -s --retry 3 --retry-delay 5 -w '\n%{http_code}' "${url}" 2>/dev/null)
     http_code=$(printf '%s' "${body}" | tail -1)
     body=$(printf '%s' "${body}" | head -n -1)
-    if [[ "${http_code}" == "404" || "${http_code}" == "000" ]]; then
+    if [[ "${http_code}" == "404" ]]; then
       echo ""
     elif [[ "${http_code}" =~ ^2 ]]; then
       echo "${body}"
@@ -176,8 +179,7 @@ for WORKFLOW in "${WORKFLOWS[@]}"; do
   echo "--- :compression: Merging ${WORKFLOW} dependency manifests"
 
   MERGED_MANIFEST_FILE=$(mktemp /tmp/merged-manifest-XXXXXX)
-  # shellcheck disable=SC2064
-  trap "rm -f '${MERGED_MANIFEST_FILE}'" EXIT
+  TEMP_FILES+=("${MERGED_MANIFEST_FILE}")
 
   PACKAGES_YML="${PACKAGES_YML}" \
     .buildkite/scripts/merge-dep-manifests.sh "${WORKFLOW}" "${BRANCH}" "${MERGED_MANIFEST_FILE}"

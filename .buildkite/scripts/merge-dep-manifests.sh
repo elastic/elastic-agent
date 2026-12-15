@@ -93,7 +93,7 @@ for dep in "${DEPS[@]}"; do
   # Fail on project key collision — two deps publishing the same project name
   # would silently overwrite each other.
   collisions=$(echo "${PROJECTS_JSON}" | jq -r --argjson dp "${dep_projects}" \
-    '($dp | keys[]) as $k | select(has($k)) | $k' 2>/dev/null || true)
+    '($dp | keys[]) as $k | select(has($k)) | $k')
   if [[ -n "${collisions}" ]]; then
     echo "ERROR: project key collision merging ${dep}: ${collisions}" >&2
     exit 1
