@@ -75,10 +75,11 @@ common:
       - "upgrade-flavor"
       - "upgrade-rollback"
   # Variants/Groups for the Linux AMD64 ITs (tar.gz package)
+  # The fleet group isn't listed here: it runs in separate steps with the CI VM's
+  # Auditbeat disabled, see the "fleet" steps below.
   - linux_variants: &linux_variants
     - container
     - default
-    - fleet
     - fleet-airgapped
     - fleet-airgapped-privileged
     - fleet-endpoint-security
@@ -104,9 +105,9 @@ common:
     - rpm
 
   # Variants/Groups for the Linux ARM ITs
+  # The fleet group runs in a separate step with the CI VM's Auditbeat disabled.
   - linux_arm_variants: &linux_arm_variants
     - default
-    - fleet
     - fleet-proxy
     - fleet-upgrade
     - standalone-upgrade
@@ -179,6 +180,10 @@ common:
       machineType: "n2-standard-8"
       image: "${IMAGE_UBUNTU_2404_X86_64}"
       diskSizeGb: 80
+      # The CI VM's Auditbeat exhausts root's inotify watches, which kind nodes
+      # share, and the cluster never comes up.
+      # https://github.com/elastic/platform-engineering-productivity/issues/2121
+      disableAuditbeat: true
     command: &k8s_test_command |
       .buildkite/scripts/steps/integration_tests_oblt-cli.sh kubernetes false
     command_retry: &k8s_test_command_with_sleep |
@@ -733,6 +738,38 @@ steps:
           setup:
             variant: *linux_variants
 
+      # Same as above, with the CI VM's Auditbeat disabled. Its auditd module holds
+      # the kernel audit socket, which only one process can own, so the agent's
+      # auditd_manager can't get events (TestAuditdCorrectBinaries).
+      # https://github.com/elastic/platform-engineering-productivity/issues/2121
+      - label: "linux:amd64:tier1:sudo:{{matrix.variant}}"
+        depends_on:
+          - packaging-linux-amd64
+        env:
+          TEST_PACKAGE: "github.com/elastic/elastic-agent/testing/integration/ess"
+        command: |
+          buildkite-agent artifact download build/distributions/elastic-agent-*-linux-x86_64* . --step packaging-linux-amd64
+          .buildkite/scripts/steps/integration_tests_oblt-cli.sh {{matrix.variant}} true
+        artifact_paths:
+          - build/*
+          - build/diagnostics/**
+        retry:
+          automatic:
+            limit: 1
+        agents:
+          provider: "gcp"
+          machineType: "n2-standard-8"
+          image: "${IMAGE_UBUNTU_2404_X86_64}"
+          disableAuditbeat: true
+        plugins:
+          - *google_oidc_observability_plugin
+          - *oblt_cli_plugin
+          - *vault_github_token
+        matrix:
+          setup:
+            variant:
+              - fleet
+
       - label: "linux:amd64:tier1:sudo:{{matrix.variant}}"
         depends_on:
           - packaging-linux-amd64
@@ -853,6 +890,37 @@ steps:
             os:
               - "${IMAGE_DEBIAN_13}"
             variant: *linux_variants
+
+      # Same as above, with the CI VM's Auditbeat disabled (see tier 1).
+      - label: "linux:amd64:tier2:sudo:{{matrix.variant}}:{{matrix.os}}"
+        depends_on:
+          - packaging-linux-amd64
+        env:
+          TEST_PACKAGE: "github.com/elastic/elastic-agent/testing/integration/ess"
+        command: |
+          buildkite-agent artifact download build/distributions/elastic-agent-*-linux-x86_64* . --step packaging-linux-amd64
+          .buildkite/scripts/steps/integration_tests_oblt-cli.sh {{matrix.variant}} true
+        artifact_paths:
+          - build/*
+          - build/diagnostics/**
+        retry:
+          automatic:
+            limit: 1
+        agents:
+          provider: "gcp"
+          machineType: "n2-standard-8"
+          image: "{{matrix.os}}"
+          disableAuditbeat: true
+        plugins:
+          - *google_oidc_observability_plugin
+          - *oblt_cli_plugin
+          - *vault_github_token
+        matrix:
+          setup:
+            os:
+              - "${IMAGE_DEBIAN_13}"
+            variant:
+              - fleet
 
       - label: "linux:amd64:tier2:sudo:{{matrix.variant}}:{{matrix.os}}"
         depends_on:
@@ -990,6 +1058,40 @@ steps:
               - "${IMAGE_DEBIAN_11}"
             variant: *linux_variants
 
+      # Same as above, with the CI VM's Auditbeat disabled (see tier 1).
+      - label: "linux:amd64:tier3:sudo:{{matrix.variant}}:{{matrix.os}}"
+        depends_on:
+          - packaging-linux-amd64
+        env:
+          TEST_PACKAGE: "github.com/elastic/elastic-agent/testing/integration/ess"
+        command: |
+          buildkite-agent artifact download build/distributions/elastic-agent-*-linux-x86_64* . --step packaging-linux-amd64
+          .buildkite/scripts/steps/integration_tests_oblt-cli.sh {{matrix.variant}} true
+        artifact_paths:
+          - build/*
+          - build/diagnostics/**
+        retry:
+          automatic:
+            limit: 1
+        agents:
+          provider: "gcp"
+          machineType: "n2-standard-8"
+          image: "{{matrix.os}}"
+          disableAuditbeat: true
+        plugins:
+          - *google_oidc_observability_plugin
+          - *oblt_cli_plugin
+          - *vault_github_token
+        matrix:
+          setup:
+            os:
+              - "${IMAGE_UBUNTU_2204_X86_64}"
+              - "${IMAGE_UBUNTU_2404_X86_64}"
+              - "${IMAGE_UBUNTU_2604_X86_64}"
+              - "${IMAGE_DEBIAN_11}"
+            variant:
+              - fleet
+
       - label: "linux:amd64:tier3:sudo:{{matrix.variant}}:{{matrix.os}}"
         depends_on:
           - packaging-linux-amd64
@@ -1083,6 +1185,38 @@ steps:
               - "${IMAGE_UBUNTU_2404_ARM_64}"
               - "${IMAGE_UBUNTU_2604_ARM_64}"
             variant: *linux_arm_variants
+
+      # Same as above, with the CI VM's Auditbeat disabled (see tier 1).
+      - label: "linux:arm64:tier3:sudo:{{matrix.variant}}:{{matrix.os}}"
+        depends_on:
+          - packaging-arm64
+        env:
+          TEST_PACKAGE: "github.com/elastic/elastic-agent/testing/integration/ess"
+        command: |
+          buildkite-agent artifact download build/distributions/elastic-agent-*-linux-arm64* . --step 'packaging-arm64'
+          .buildkite/scripts/steps/integration_tests_oblt-cli.sh {{matrix.variant}} true
+        artifact_paths:
+          - build/*
+          - build/diagnostics/**
+        agents:
+          provider: "aws"
+          image: "{{matrix.os}}"
+          instanceType: "m6g.2xlarge"
+          disableAuditbeat: true
+        retry:
+          automatic:
+            limit: 1
+        plugins:
+          - *google_oidc_observability_plugin
+          - *oblt_cli_plugin
+          - *vault_github_token
+        matrix:
+          setup:
+            os:
+              - "${IMAGE_UBUNTU_2404_ARM_64}"
+              - "${IMAGE_UBUNTU_2604_ARM_64}"
+            variant:
+              - fleet
 
       - label: "linux:arm64:tier3:non-sudo:{{matrix.variant}}:{{matrix.os}}"
         skip: true
