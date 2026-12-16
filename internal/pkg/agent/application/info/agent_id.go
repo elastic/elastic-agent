@@ -27,7 +27,9 @@ import (
 const (
 	agentInfoKey            = "agent"
 	defaultLogLevel         = "info"
-	maxRetriesloadAgentInfo = 5
+	// The first attempt does not wait, so six retries keep the same total wait
+	// (about 9s) as before the first attempt stopped sleeping.
+	maxRetriesloadAgentInfo = 6
 )
 
 type persistentAgentInfo struct {

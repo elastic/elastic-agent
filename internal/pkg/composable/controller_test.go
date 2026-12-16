@@ -560,7 +560,17 @@ func TestObserveReturnsAgentID(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	go func() { _ = c.Run(ctx) }()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = c.Run(ctx)
+	}()
+	// Run returns only after its providers stopped, so the config path is
+	// not restored while the agent provider is still reading it.
+	defer func() {
+		cancel()
+		<-done
+	}()
 	<-c.Watch() // initial empty vars
 
 	vars, err := c.Observe(ctx, []string{"agent.id"})
