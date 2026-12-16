@@ -9,7 +9,7 @@ It now retries requests that fail with a transport error or an HTTP client timeo
 instead of following `retry::retry_on_status`. HTTP client timeouts are always retried.
 Elasticsearch outputs that Elastic Agent translates for the OTel runtime are not affected,
 because Elastic Agent sets both lists explicitly.
-Refer to [Issue #52551](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52551).
+Refer to [#52551](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52551).
 
 
 For more information, check [#18291](https://github.com/elastic/elastic-agent/pull/18291).
@@ -28,7 +28,7 @@ If you set `retry::retry_on_status` without `retry::retry_on_document_status`, a
 ::::{dropdown} The Azure Monitor receiver in Elastic Agent configured as an OTel Collector now reports metric units in UCUM.
 In OTel Collector Contrib v0.166.0, the `azure_monitor` receiver converts Azure Monitor metric units
 to UCUM, for example `Bytes` to `By`.
-Refer to [Issue #52325](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52325).
+Refer to [#52325](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52325).
 
 
 For more information, check [#18291](https://github.com/elastic/elastic-agent/pull/18291).
@@ -45,7 +45,7 @@ In OTel Collector Contrib v0.166.0, the `extension.azureencoding.EmitV1LogConven
 `extension.azureencoding.DontEmitV0LogConventions` feature gates of the `azure_encoding` extension
 are stable and can no longer be disabled. The extension always emits `exception.message` and
 no longer emits the deprecated `error.message` attribute.
-Refer to [Issue #52858](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52858).
+Refer to [#52858](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/52858).
 
 
 For more information, check [#18291](https://github.com/elastic/elastic-agent/pull/18291).
@@ -63,7 +63,7 @@ In OTel Collector Contrib v0.166.0, the `prometheus_remote_write` receiver enfor
 `snappy` block-format `Content-Encoding`, `Content-Type` parsing with `mode` validation and `Accept`
 headers on `415` responses. `compression_algorithms` now defaults to `["snappy"]`, and the `snappy`
 decoder rejects framed Snappy streams with `400 Bad Request`.
-Refer to [Issue #53273](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/53273).
+Refer to [#53273](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/53273).
 
 
 For more information, check [#18291](https://github.com/elastic/elastic-agent/pull/18291).
@@ -79,7 +79,7 @@ or enable `x-snappy-framed` for framed Snappy streams.
 ::::{dropdown} The Kafka receiver in Elastic Agent configured as an OTel Collector no longer accepts `partition_processing.max_buffered_batches`.
 In OTel Collector Contrib v0.166.0, the deprecated `partition_processing.max_buffered_batches` option
 of the `kafka` receiver is removed.
-Refer to [PR #52922](https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/52922).
+Refer to [#52922](https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/52922).
 
 
 For more information, check [#18291](https://github.com/elastic/elastic-agent/pull/18291).
@@ -95,7 +95,7 @@ For more information, check [#18291](https://github.com/elastic/elastic-agent/pu
 In OTel Collector Contrib v0.166.0, the `aws_s3` receiver limits the decompressed objects that
 non-streaming decoders buffer with `s3downloader.max_unmarshal_size`, which defaults to 256 MiB.
 Streaming decoders are not subject to this limit.
-Refer to [Issue #53137](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/53137).
+Refer to [#53137](https://github.com/open-telemetry/opentelemetry-collector-contrib/issues/53137).
 
 
 For more information, check [#18291](https://github.com/elastic/elastic-agent/pull/18291).
@@ -110,7 +110,7 @@ For more information, check [#18291](https://github.com/elastic/elastic-agent/pu
 ::::{dropdown} The resource detection processor in Elastic Agent configured as an OTel Collector reports `gcp.cloud_run.job.task_index` as an integer.
 In OTel Collector Contrib v0.166.0, the `gcp` detector of the `resource_detection` processor emits
 `gcp.cloud_run.job.task_index` as an integer instead of a string.
-Refer to [PR #52807](https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/52807).
+Refer to [#52807](https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/52807).
 
 
 For more information, check [#18291](https://github.com/elastic/elastic-agent/pull/18291).
