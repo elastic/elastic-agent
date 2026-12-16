@@ -75,23 +75,36 @@ common:
       - "upgrade-flavor"
       - "upgrade-rollback"
   # Variants/Groups for the Linux AMD64 ITs (tar.gz package)
-  # The fleet group isn't listed here: it runs in separate steps with the CI VM's
-  # Auditbeat disabled, see the "fleet" steps below.
+  # Groups that conflict with the CI VM's Auditbeat are in
+  # linux_no_auditbeat_variants instead.
   - linux_variants: &linux_variants
     - container
     - default
     - fleet-airgapped
-    - fleet-airgapped-privileged
     - fleet-endpoint-security
     - fleet-endpoint-security-mtls
-    - fleet-privileged
     - fleet-proxy
-    - fleet-upgrade
-    - fleet-upgrade-to-pr-build
     - hostname
     - install-uninstall
-    - standalone-upgrade
     - standalone-upgrade-unprivileged
+
+  # Variants/Groups for the Linux AMD64 ITs (tar.gz package) that run in separate
+  # steps with the CI VM's Auditbeat disabled.
+  # https://github.com/elastic/platform-engineering-productivity/issues/2121
+  # - fleet: Auditbeat's auditd module holds the kernel audit socket, which only
+  #   one process can own, so the agent's auditd_manager gets no events
+  #   (TestAuditdCorrectBinaries).
+  # - The groups that upgrade a privileged Agent: Auditbeat's recursive
+  #   file_integrity watches use up root's inotify watches, so the upgrade can't
+  #   watch the upgrade marker and fails with "insufficient disk space for
+  #   upgrade" (inotify_add_watch returns ENOSPC).
+  - linux_no_auditbeat_variants: &linux_no_auditbeat_variants
+    - fleet
+    - fleet-airgapped-privileged
+    - fleet-privileged
+    - fleet-upgrade
+    - fleet-upgrade-to-pr-build
+    - standalone-upgrade
     - upgrade
     - upgrade-flavor
     - upgrade-rollback
@@ -105,16 +118,12 @@ common:
     - rpm
 
   # Variants/Groups for the Linux ARM ITs
-  # The fleet group runs in a separate step with the CI VM's Auditbeat disabled.
+  # Groups that conflict with the CI VM's Auditbeat are in
+  # linux_arm_no_auditbeat_variants instead.
   - linux_arm_variants: &linux_arm_variants
     - default
     - fleet-proxy
-    - fleet-upgrade
-    - standalone-upgrade
     - standalone-upgrade-unprivileged
-    - upgrade
-    - upgrade-flavor
-    - upgrade-rollback
     # ARM tests are enabled for only selected groups in order to save resources
     # - fleet-endpoint-security
     # - fleet-endpoint-security-mtls
@@ -126,6 +135,16 @@ common:
     # - hostname
     # - deb
     # - container
+
+  # Variants/Groups for the Linux ARM ITs that run in a separate step with the CI
+  # VM's Auditbeat disabled, see linux_no_auditbeat_variants.
+  - linux_arm_no_auditbeat_variants: &linux_arm_no_auditbeat_variants
+    - fleet
+    - fleet-upgrade
+    - standalone-upgrade
+    - upgrade
+    - upgrade-flavor
+    - upgrade-rollback
 
   # key to hold the list of k8s version to test against
   - k8s_test:
@@ -738,10 +757,7 @@ steps:
           setup:
             variant: *linux_variants
 
-      # Same as above, with the CI VM's Auditbeat disabled. Its auditd module holds
-      # the kernel audit socket, which only one process can own, so the agent's
-      # auditd_manager can't get events (TestAuditdCorrectBinaries).
-      # https://github.com/elastic/platform-engineering-productivity/issues/2121
+      # Same as above, with the CI VM's Auditbeat disabled, see linux_no_auditbeat_variants.
       - label: "linux:amd64:tier1:sudo:{{matrix.variant}}"
         depends_on:
           - packaging-linux-amd64
@@ -767,8 +783,7 @@ steps:
           - *vault_github_token
         matrix:
           setup:
-            variant:
-              - fleet
+            variant: *linux_no_auditbeat_variants
 
       - label: "linux:amd64:tier1:sudo:{{matrix.variant}}"
         depends_on:
@@ -891,7 +906,7 @@ steps:
               - "${IMAGE_DEBIAN_13}"
             variant: *linux_variants
 
-      # Same as above, with the CI VM's Auditbeat disabled (see tier 1).
+      # Same as above, with the CI VM's Auditbeat disabled, see linux_no_auditbeat_variants.
       - label: "linux:amd64:tier2:sudo:{{matrix.variant}}:{{matrix.os}}"
         depends_on:
           - packaging-linux-amd64
@@ -919,8 +934,7 @@ steps:
           setup:
             os:
               - "${IMAGE_DEBIAN_13}"
-            variant:
-              - fleet
+            variant: *linux_no_auditbeat_variants
 
       - label: "linux:amd64:tier2:sudo:{{matrix.variant}}:{{matrix.os}}"
         depends_on:
@@ -1058,7 +1072,7 @@ steps:
               - "${IMAGE_DEBIAN_11}"
             variant: *linux_variants
 
-      # Same as above, with the CI VM's Auditbeat disabled (see tier 1).
+      # Same as above, with the CI VM's Auditbeat disabled, see linux_no_auditbeat_variants.
       - label: "linux:amd64:tier3:sudo:{{matrix.variant}}:{{matrix.os}}"
         depends_on:
           - packaging-linux-amd64
@@ -1089,8 +1103,7 @@ steps:
               - "${IMAGE_UBUNTU_2404_X86_64}"
               - "${IMAGE_UBUNTU_2604_X86_64}"
               - "${IMAGE_DEBIAN_11}"
-            variant:
-              - fleet
+            variant: *linux_no_auditbeat_variants
 
       - label: "linux:amd64:tier3:sudo:{{matrix.variant}}:{{matrix.os}}"
         depends_on:
@@ -1186,7 +1199,7 @@ steps:
               - "${IMAGE_UBUNTU_2604_ARM_64}"
             variant: *linux_arm_variants
 
-      # Same as above, with the CI VM's Auditbeat disabled (see tier 1).
+      # Same as above, with the CI VM's Auditbeat disabled, see linux_no_auditbeat_variants.
       - label: "linux:arm64:tier3:sudo:{{matrix.variant}}:{{matrix.os}}"
         depends_on:
           - packaging-arm64
@@ -1215,8 +1228,7 @@ steps:
             os:
               - "${IMAGE_UBUNTU_2404_ARM_64}"
               - "${IMAGE_UBUNTU_2604_ARM_64}"
-            variant:
-              - fleet
+            variant: *linux_arm_no_auditbeat_variants
 
       - label: "linux:arm64:tier3:non-sudo:{{matrix.variant}}:{{matrix.os}}"
         skip: true
