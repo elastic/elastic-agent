@@ -5,7 +5,7 @@
 The OTel Collector Contrib Elasticsearch exporter removed the following deprecated settings in v0.165.0:
 `mapping::mode`, `retry::max_requests`, `logs_dynamic_index`, `metrics_dynamic_index` and `traces_dynamic_index`.
 These settings were already ignored or translated to their replacements.
-Refer to [Remove deprecated configs](https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/52027).
+Refer to [#52027](https://github.com/open-telemetry/opentelemetry-collector-contrib/pull/52027).
 
 
 For more information, check [#17977](https://github.com/elastic/elastic-agent/pull/17977).
@@ -26,7 +26,7 @@ OTel Collector v0.165.0 removed the deprecated top-level keep-alive settings fro
 configuration used by HTTP-based receivers, exporters and extensions:
 `idle_conn_timeout`, `max_idle_conns`, `max_idle_conns_per_host` and `disable_keep_alives` for HTTP clients,
 and `idle_timeout` and `keep_alives_enabled` for HTTP servers.
-Refer to [Remove deprecated fields](https://github.com/open-telemetry/opentelemetry-collector/pull/15973).
+Refer to [#15973](https://github.com/open-telemetry/opentelemetry-collector/pull/15973).
 
 
 For more information, check [#17977](https://github.com/elastic/elastic-agent/pull/17977).
