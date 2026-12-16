@@ -86,13 +86,7 @@ common:
     - fleet-endpoint-security
     - fleet-endpoint-security-mtls
     - fleet-proxy
-<<<<<<< HEAD
-    - fleet-upgrade
-    - fleet-upgrade-to-pr-build
     - fqdn
-=======
-    - hostname
->>>>>>> d0a201b (ci: disable CI VM Auditbeat on kind and auditd test steps (#18610))
     - install-uninstall
     - standalone-upgrade-unprivileged
 
