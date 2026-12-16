@@ -87,6 +87,11 @@ steps:
           provider: "aws"
           image: "${IMAGE_UBUNTU_X86_64_FIPS}"
           instanceType: "m5.2xlarge"
+          # The CI VM's Auditbeat holds the kernel audit socket, which only one
+          # process can own, so the agent's auditd_manager can't get events
+          # (TestAuditdCorrectBinaries in the fleet group).
+          # https://github.com/elastic/platform-engineering-productivity/issues/2121
+          disableAuditbeat: true
         plugins:
           - *google_oidc_plugin
           - *vault_ec_key_prod
@@ -122,6 +127,7 @@ steps:
           provider: "aws"
           image: "${IMAGE_UBUNTU_ARM64_FIPS}"
           instanceType: "m6g.2xlarge"
+          disableAuditbeat: true # See the x86_64 step above.
         plugins:
           - *google_oidc_plugin
           - *vault_ec_key_prod
