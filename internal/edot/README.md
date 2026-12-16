@@ -72,7 +72,6 @@ This section provides a summary of components included in the Elastic Distributi
 | [prometheusscrapereceiver](https://github.com/elastic/opentelemetry-collector-components/blob/receiver/prometheusscrapereceiver/v0.83.0/receiver/prometheusscrapereceiver/README.md) | v0.83.0 |
 | [rabbitmqreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/rabbitmqreceiver/v0.166.0/receiver/rabbitmqreceiver/README.md) | v0.166.0 |
 | [receivercreator](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/receivercreator/v0.166.0/receiver/receivercreator/README.md) | v0.166.0 |
-| [receivertest](https://github.com/open-telemetry/opentelemetry-collector/blob/receiver/receivertest/v0.166.0/receiver/receivertest/README.md) | v0.166.0 |
 | [redisreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/redisreceiver/v0.166.0/receiver/redisreceiver/README.md) | v0.166.0 |
 | [snmpreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/snmpreceiver/v0.166.0/receiver/snmpreceiver/README.md) | v0.166.0 |
 | [sqlserverreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/sqlserverreceiver/v0.166.0/receiver/sqlserverreceiver/README.md) | v0.166.0 |
@@ -114,7 +113,6 @@ This section provides a summary of components included in the Elastic Distributi
 | [k8sattributesprocessor](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/processor/k8sattributesprocessor/v1.5.0/processor/k8sattributesprocessor/README.md) | v1.5.0 |
 | [logdedupprocessor](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/processor/logdedupprocessor/v0.166.0/processor/logdedupprocessor/README.md) | v0.166.0 |
 | [memorylimiterprocessor](https://github.com/open-telemetry/opentelemetry-collector/blob/processor/memorylimiterprocessor/v0.166.0/processor/memorylimiterprocessor/README.md) | v0.166.0 |
-| [processortest](https://github.com/open-telemetry/opentelemetry-collector/blob/processor/processortest/v0.166.0/processor/processortest/README.md) | v0.166.0 |
 | [ratelimitprocessor](https://github.com/elastic/opentelemetry-collector-components/blob/processor/ratelimitprocessor/v0.83.0/processor/ratelimitprocessor/README.md) | v0.83.0 |
 | [resourcedetectionprocessor](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/processor/resourcedetectionprocessor/v0.166.0/processor/resourcedetectionprocessor/README.md) | v0.166.0 |
 | [resourceprocessor](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/processor/resourceprocessor/v0.166.0/processor/resourceprocessor/README.md) | v0.166.0 |
