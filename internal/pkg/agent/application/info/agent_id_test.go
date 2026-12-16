@@ -91,19 +91,26 @@ func saveToStateStore(t *testing.T, tmpPath string, in map[string]interface{}) {
 	require.NoError(t, err)
 }
 
+// countingBackoff records how many times Wait is called, without sleeping.
+type countingBackoff struct {
+	waits int
+}
+
+func (b *countingBackoff) Wait() bool { b.waits++; return true }
+
+func (b *countingBackoff) NextWait() time.Duration { return 0 }
+
+func (b *countingBackoff) Reset() {}
+
 func TestLoadAgentInfoDoesNotWaitBeforeFirstAttempt(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 
 	pathstest.SetConfig(t, t.TempDir())
 
-	start := time.Now()
-	ai, _, err := loadAgentInfoWithBackoff(ctx, false, "", false)
-	elapsed := time.Since(start)
+	b := &countingBackoff{}
+	ai, _, err := loadAgentInfoWithBackoff(ctx, false, "", false, b)
 	require.NoError(t, err)
 	require.NotNil(t, ai)
-
-	// The initial backoff is 100ms and the first Wait doubles it, so the
-	// old behavior never returned in under 200ms.
-	require.Less(t, elapsed, 100*time.Millisecond, "the first load attempt must not sleep")
+	require.Zero(t, b.waits, "the first load attempt must not wait")
 }
