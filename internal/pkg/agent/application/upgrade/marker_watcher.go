@@ -6,9 +6,11 @@ package upgrade
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sync/atomic"
+	"syscall"
 
 	"github.com/fsnotify/fsnotify"
 
@@ -67,7 +69,8 @@ func (mfw *MarkerFileWatcher) Run(ctx context.Context) error {
 	// notice the file even if it's deleted and recreated.
 	upgradeMarkerDirPath := filepath.Dir(mfw.markerFilePath)
 	if err := watcher.Add(upgradeMarkerDirPath); err != nil {
-		return fmt.Errorf("failed to set watch on upgrade marker's directory [%s]: %w", upgradeMarkerDirPath, err)
+		_ = watcher.Close()
+		return markerDirWatchError(upgradeMarkerDirPath, err)
 	}
 
 	// Do an initial read from the upgrade marker file, in case the file
@@ -131,6 +134,17 @@ func (mfw *MarkerFileWatcher) Run(ctx context.Context) error {
 	}()
 
 	return nil
+}
+
+// markerDirWatchError wraps an error from setting the watch on the upgrade
+// marker's directory. On Linux, inotify_add_watch fails with ENOSPC when the
+// user's inotify watch limit is reached. ENOSPC stays out of the error chain,
+// or the upgrade would report it as insufficient disk space.
+func markerDirWatchError(dir string, err error) error {
+	if errors.Is(err, syscall.ENOSPC) {
+		return fmt.Errorf("failed to set watch on upgrade marker's directory [%s]: inotify watch limit reached, see fs.inotify.max_user_watches", dir)
+	}
+	return fmt.Errorf("failed to set watch on upgrade marker's directory [%s]: %w", dir, err)
 }
 
 func (mfw *MarkerFileWatcher) processMarker(ctx context.Context, currentVersion string, commit string) {

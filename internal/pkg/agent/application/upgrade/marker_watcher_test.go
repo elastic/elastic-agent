@@ -6,9 +6,12 @@ package upgrade
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -18,6 +21,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	upgradeErrors "github.com/elastic/elastic-agent/internal/pkg/agent/application/upgrade/artifact/download/errors"
 	"github.com/elastic/elastic-agent/pkg/core/logger/loggertest"
 	"github.com/elastic/elastic-agent/pkg/upgrade/details"
 )
@@ -316,4 +320,22 @@ details:
 		})
 
 	}
+}
+
+func TestMarkerDirWatchError(t *testing.T) {
+	t.Run("inotify watch limit is not a disk space error", func(t *testing.T) {
+		// fsnotify returns the bare errno from inotify_add_watch
+		err := fmt.Errorf("error starting update marker watcher: %w", markerDirWatchError("/opt/Elastic/Agent/data", syscall.ENOSPC))
+
+		require.False(t, upgradeErrors.IsDiskSpaceLowError(err), "error must not be reported as low disk space: %v", err)
+		require.ErrorContains(t, err, "inotify watch limit reached")
+		require.ErrorContains(t, err, "/opt/Elastic/Agent/data")
+	})
+
+	t.Run("other errors stay in the chain", func(t *testing.T) {
+		err := markerDirWatchError("/opt/Elastic/Agent/data", os.ErrNotExist)
+
+		require.True(t, errors.Is(err, os.ErrNotExist))
+		require.ErrorContains(t, err, "/opt/Elastic/Agent/data")
+	})
 }

@@ -1312,7 +1312,7 @@ func (c *Coordinator) Upgrade(ctx context.Context, version string, sources []str
 			return c.upgradeMgr.AckAction(ctx, c.fleetAcker, action)
 		}
 
-		c.logger.Errorw("upgrade failed", "error", logp.Error(err))
+		c.logger.Errorw("upgrade failed", "error.message", err)
 		// If DiskSpaceLowError is in the error chain, we want to set the error
 		// to it so that the error message is clear.
 		var diskSpaceLowErr upgradeErrors.DiskSpaceLowError
