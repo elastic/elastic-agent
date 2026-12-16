@@ -19,8 +19,7 @@ Go version should be at least the same than the one in [.go-version](https://git
 The default `gcloud` instance provisioner spins up VMs in GCP. To achieve this, it needs the
 [GCloud CLI](https://cloud.google.com/sdk/gcloud) to be installed on the system where the tests are initiated from.
 
-This is not needed when you select a local instance provisioner (`docker`, `multipass`, `kind`
-or `microshift`) with `INSTANCE_PROVISIONER`.
+You don't need the GCloud CLI if you set `INSTANCE_PROVISIONER` to a local provisioner (`docker`, `multipass`, `kind`, or `microshift`).
 
 #### Beats
 The Elastic Agent package that is used for integration tests packages Beats from the beats submodule in this repository. The submodule must be explicitly initialized with `git submodule update --init` on first checkout. The commit of beats packaged and tested in this repository is the commit of
@@ -42,11 +41,11 @@ found.
 
 ### Configuration
 
-The `stateful` and `serverless` stack provisioners need an ESS (production) API Key, to create
-on <https://cloud.elastic.co/account/keys>.
+The `stateful` and `serverless` stack provisioners need an ESS (production) API key. To create one, go to
+<https://cloud.elastic.co/account/keys>.
 Warning: if you never created a deployment on it, you won't have permission to get this key, so you will need to create one first.
 
-`STACK_PROVISIONER=local` and `STACK_PROVISIONER=external` do not use this key.
+You don't need this key if you set `STACK_PROVISIONER` to `local` or `external`.
 
 #### Setup Serverless deployment
 
@@ -71,22 +70,23 @@ the test Fixture**. If `AGENT_VERSION` isn't set, it'll default to the current
 version without SNAPSHOT.
 
 ### Setup
-What you have to set up once depends on where the tests run.
+The one-time setup depends on where you run the tests.
 
-**Cloud paths.** Run `mage integration:auth`. It authenticates you to GCP, for the VMs the
-`gcloud` instance provisioner creates, and to ESS, for the stack the default `stateful` and the
-`serverless` provisioners create.
+**Cloud-based tests.** Run `mage integration:auth`. It authenticates you to GCP, which the
+`gcloud` instance provisioner uses to create VMs, and to ESS, which the `stateful` (default)
+and `serverless` stack provisioners use to create the stack.
 
-**Fully local path.** `mage integration:auth` is not required. The `local` stack provisioner runs
-elastic-package on your machine and `external` reads a stack you are already running, so neither
-needs ESS credentials; the local instance provisioners need no GCP account. See
-[Running the tests](#running-the-tests) for the `STACK_PROVISIONER` and `INSTANCE_PROVISIONER`
-values, and the example under `local` that runs with no cloud account.
+**Fully local tests.** You don't need to run `mage integration:auth`. The `local` stack
+provisioner runs elastic-package on your machine, and the `external` provisioner uses a stack
+that's already running, so neither needs ESS credentials. The local instance provisioners also
+don't need a GCP account. For the available `STACK_PROVISIONER` and `INSTANCE_PROVISIONER`
+values, and an example that runs without a cloud account, refer to
+[Running the tests](#running-the-tests).
 
-Authenticating to [Elastic's docker registry][elastic_docker_registry] is separate from
-`integration:auth`, and applies to any workflow that pulls Elastic images — the `local` stack
-included, because elastic-package pulls the package-registry image. Go to
-https://docker-auth.elastic.co/ and authenticate with Okta to receive your credentials.
+You also need to authenticate to [Elastic's Docker registry][elastic_docker_registry]. This is
+separate from `mage integration:auth` and applies to any workflow that pulls Elastic images,
+including the `local` stack, because elastic-package pulls the package-registry image. To get
+your credentials, go to https://docker-auth.elastic.co/ and authenticate with Okta.
 
 [elastic_docker_registry]: docker.elastic.co
 

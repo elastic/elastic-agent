@@ -17,12 +17,12 @@ outputs:
     # @default -- `""`
     # @key -- outputs.{name}.url
     url: "http://elasticsearch:9200"
-    # -- the username to use to authenticate with the output [required for type `ESPlainAuthBasic`]
+    # -- the username used to authenticate with the output [required for type `ESPlainAuthBasic`]
     # @section -- 1.1 - Output Object
     # @default -- `""`
     # @key -- outputs.{name}.username
     username: "elastic"
-    # -- the password to use to authenticate with the output [required for type `ESPlainAuthBasic`]
+    # -- the password used to authenticate with the output [required for type `ESPlainAuthBasic`]
     # @section -- 1.1 - Output Object
     # @default -- `""`
     # @key -- outputs.{name}.password

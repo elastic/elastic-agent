@@ -95,9 +95,9 @@ The Kubernetes Integration is an additional package to be installed in your Elas
 
 ![Integration](./images/2.png)
 
-- Choose Elastic Agent Installation:
-  - a) For Managed Elastic Agent choose `Add Elastic Agent to your Hosts` . Once the button is clicked, the required `FLEET_URL` and `FLEET_ENROLLMENT_TOKEN` will be provided for later usage inside Elastic Managed Manifest.
-  - b) For Standalone Elastic Agent choose `Add Elastic Agent Later`
+- Choose how to run Elastic Agent:
+  - a) To run a managed Elastic Agent, select **Add Elastic Agent to your hosts**. Fleet then displays the `FLEET_URL` and `FLEET_ENROLLMENT_TOKEN` values. Copy them, because you'll need them in the managed manifest later.
+  - b) To run a standalone Elastic Agent, select **Add Elastic Agent later**.
 
 ![Agent](./images/3.png)
 
@@ -193,7 +193,7 @@ helm repo update
 helm install [RELEASE_NAME] prometheus-community/kube-state-metrics --namespace <namespace>
 ```
 
-In some cases, you need to wait for the auto-scheduler to scale up your cluster in order for kube-state-metrics to install successfully
+In some cases, you need to wait for the auto-scheduler to scale up your cluster in order for kube-state-metrics to install successfully.
 
 ```bash=
  >kubectl describe -n elastic-agent pod/kube-state-metrics-7f6f7d4d99-lq965

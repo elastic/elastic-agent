@@ -12,15 +12,13 @@
 
 See https://www.elastic.co/docs/reference/fleet.
 
-Those source files are not in this repository. Since Elastic Stack 9.0 they live in
-[docs-content](https://github.com/elastic/docs-content/tree/main/reference/fleet); the 8.x and
-earlier content stays in [ingest-docs](https://github.com/elastic/ingest-docs) on its version
-branches.
+The source files for the Fleet and Elastic Agent documentation aren't in this repository. For Elastic Stack 9.0
+and later, they're in [docs-content](https://github.com/elastic/docs-content/tree/main/reference/fleet). For 8.x
+and earlier, they're in the version branches of [ingest-docs](https://github.com/elastic/ingest-docs).
 
-What this repository does publish is the EDOT Collector reference under
-`docs/reference/edot-collector/` and the release notes under `docs/release-notes/`. Read
-[docs/contributing-docs.md](docs/contributing-docs.md) before changing either; it covers the
-docset layout, the style rules and the branch to target.
+This repository publishes the EDOT Collector reference (`docs/reference/edot-collector/`) and the release notes
+(`docs/release-notes/`). Before you change either, read [Contributing to the docs](docs/contributing-docs.md).
+It covers the docset layout, the style rules, and the branch to target.
 
 ## Contributing
 
@@ -38,15 +36,15 @@ After cloning, initialize the `beats` git submodule:
 git submodule update --init
 ```
 
-`go.mod` replaces `github.com/elastic/beats/v7` with the local `./beats` directory, so until
-the submodule is populated any command that resolves dependencies (`go build`, `go vet`,
-`go test`) fails before it reaches your changes:
+The `go.mod` file replaces `github.com/elastic/beats/v7` with the local `./beats` directory. Until you
+initialize the submodule, any command that resolves dependencies, such as `go build`, `go vet`, or `go test`,
+fails with an error like this:
 
 ```text
 internal/pkg/composable/providers/docker/docker.go:11:2: github.com/elastic/beats/v7 (replaced by ./beats): reading beats/go.mod: open beats/go.mod: no such file or directory
 ```
 
-`git submodule status` should then list `beats` without a leading `-`.
+To check that the submodule is initialized, run `git submodule status`. The `beats` entry shouldn't start with a `-`.
 
 ### Development Installations
 
@@ -228,7 +226,7 @@ docker build -t custom-agent-image .
 kind load docker-image custom-agent-image:latest
 ```
 4. Deploy agent with that image:
-- download all-in-one manifest for elastic-agent in standalone or managed mode, change version if needed
+- Download all-in-one manifest for elastic-agent in standalone or managed mode, change version if needed:
 ```
 ELASTIC_AGENT_VERSION="8.0"
 ELASTIC_AGENT_MODE="standalone"     # ELASTIC_AGENT_MODE="managed"
