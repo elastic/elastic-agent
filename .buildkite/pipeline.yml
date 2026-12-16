@@ -508,6 +508,10 @@ steps:
         agents:
           provider: "gcp"
           image: "${IMAGE_UBUNTU_2204_X86_64}"
+          # The CI VM's Auditbeat exhausts root's inotify watches, which kind nodes
+          # share, and the cluster never comes up.
+          # https://github.com/elastic/platform-engineering-productivity/issues/2121
+          disableAuditbeat: true
         matrix:
           setup:
             k8s_version:
