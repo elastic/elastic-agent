@@ -641,3 +641,5 @@ func microShiftImageForKubernetesVersion(kubernetesVersion string) (string, erro
 	}
 	return image, nil
 }
+
+// TODO(ci): temporary change to trigger the openshift CI steps; revert before merging.
