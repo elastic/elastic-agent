@@ -22,7 +22,7 @@ _This release also includes: [Breaking changes](/release-notes/breaking-changes.
 * Add the Elastic `prometheusscrapereceiver` for Prometheus passthrough. [#17522](https://github.com/elastic/elastic-agent/pull/17522) [#17450](https://github.com/elastic/elastic-agent/issues/17450)
 * Support Packetbeat on Windows ARM64. [#17663](https://github.com/elastic/elastic-agent/pull/17663) 
 * Add the `sigv4auth` extension to Elastic Agent configured as an OTel Collector. [#18021](https://github.com/elastic/elastic-agent/pull/18021)
-* Add Prometheus remote write v1 receiver to EDOT.  
+* Add the Prometheus remote write v1 receiver to Elastic Agent configured as an OTel Collector. [#18128](https://github.com/elastic/elastic-agent/pull/18128)
 * Report the host's total physical memory as `host.memory` in the Elastic Agent metadata sent to Fleet. [#15708](https://github.com/elastic/elastic-agent/pull/15708)
 * Reserve the required disk space before downloading an upgrade artifact, so upgrades fail early when there isn't enough space. [#15763](https://github.com/elastic/elastic-agent/pull/15763)
 * Enable Heartbeat inputs in FIPS mode. [#15818](https://github.com/elastic/elastic-agent/pull/15818)
@@ -44,7 +44,7 @@ _This release also includes: [Breaking changes](/release-notes/breaking-changes.
 * Reduce the memory and CPU used to build the OTel Collector configuration for policies with many inputs. [#17915](https://github.com/elastic/elastic-agent/pull/17915)
 * Update OTel Collector components to v0.165.x. [#17977](https://github.com/elastic/elastic-agent/pull/17977) 
 * Reduce the CPU and memory used to check whether the OTel runtime supports a component. [#18061](https://github.com/elastic/elastic-agent/pull/18061) 
-* Update OTel Collector components to v0.166.0.  
+* Update OTel Collector components to v0.166.0. [#18291](https://github.com/elastic/elastic-agent/pull/18291)
 
 
 ### Fixes [elastic-agent-9.6.0-fixes]

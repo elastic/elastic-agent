@@ -968,7 +968,7 @@ Contents of probable licence file $GOMODCACHE/github.com/ebitengine/purego@v0.11
 
 --------------------------------------------------------------------------------
 Dependency : github.com/elastic/beats/v7
-Version: v7.0.0-alpha2.0.20261214210448-f8c9cac4e6a6
+Version: v7.0.0-alpha2.0.20261216171050-8ac2433390a5
 Licence type (autodetected): Elastic
 --------------------------------------------------------------------------------
 
@@ -76643,11 +76643,11 @@ Contents of probable licence file $GOMODCACHE/github.com/elastic/elastic-transpo
 
 --------------------------------------------------------------------------------
 Dependency : github.com/elastic/entcollect
-Version: v0.0.0-20261113091743-3520586d133a
+Version: v0.0.0-20261207071527-f37c41f430b4
 Licence type (autodetected): Elastic
 --------------------------------------------------------------------------------
 
-Contents of probable licence file $GOMODCACHE/github.com/elastic/entcollect@v0.0.0-20261113091743-3520586d133a/LICENSE.txt:
+Contents of probable licence file $GOMODCACHE/github.com/elastic/entcollect@v0.0.0-20261207071527-f37c41f430b4/LICENSE.txt:
 
 Elastic License 2.0
 
