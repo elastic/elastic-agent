@@ -7,6 +7,7 @@ package otelcol
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -132,8 +133,9 @@ func TestAgentMetadataProcessor(t *testing.T) {
 			sink := &consumertest.LogsSink{}
 			p := newAgentMetadataProcessor(t, sink)
 
-			input := tc.logs(3)
-			// Sections that already exist are kept as they are. Tags are only added with the elastic_agent section.
+			input := tc.logs(6)
+			// Sections that already exist, as a map or as dotted keys, are kept as they are. Tags are only added with
+			// the elastic_agent section.
 			if tc.mapBody {
 				records := input.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords()
 				records.At(0).Body().Map().PutEmptyMap("agent").PutStr("id", "other-agent-id")
@@ -141,6 +143,16 @@ func TestAgentMetadataProcessor(t *testing.T) {
 				second.PutEmptyMap("elastic_agent").PutStr("id", "other-agent-id")
 				second.PutEmptySlice("tags").AppendEmpty().SetStr("existing")
 				records.At(2).Body().Map().PutEmptySlice("tags").AppendEmpty().SetStr("existing")
+				records.At(3).Body().Map().PutStr("agent.id", "other-agent-id")
+				fifth := records.At(4).Body().Map()
+				fifth.PutStr("elastic_agent.id", "other-agent-id")
+				fifth.PutEmptySlice("tags").AppendEmpty().SetStr("existing")
+				// Keys that only look similar don't count as the sections.
+				sixth := records.At(5).Body().Map()
+				sixth.PutStr("user_agent.original", "curl/8.0")
+				sixth.PutStr("agentless", "true")
+				sixth.PutStr("elastic_agent_id", "other-agent-id")
+				sixth.PutStr(`x","agent.id`, "other-agent-id")
 			}
 
 			// Only the bodies of bodymap logs may change.
@@ -150,14 +162,14 @@ func TestAgentMetadataProcessor(t *testing.T) {
 				records := expected.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords()
 				for i := range records.Len() {
 					body := records.At(i).Body().Map()
-					if _, ok := body.Get("agent"); !ok {
+					if !hasSection(body, "agent") {
 						agent := body.PutEmptyMap("agent")
 						agent.PutStr("id", testAgentMetadata.ID)
 						agent.PutStr("version", testAgentMetadata.Version)
 						agent.PutStr("name", testAgentMetadata.Hostname)
 						agent.PutStr("type", "otelcol")
 					}
-					if _, ok := body.Get("elastic_agent"); !ok {
+					if !hasSection(body, "elastic_agent") {
 						var tags pcommon.Slice
 						if existing, ok := body.Get("tags"); ok {
 							tags = existing.Slice()
@@ -192,6 +204,16 @@ func TestAgentMetadataProcessor(t *testing.T) {
 			assert.JSONEq(t, logsJSON(t, expected), logsJSON(t, actual), "only log bodies may be modified")
 		})
 	}
+}
+
+// hasSection returns whether body has the section as a top-level key or as dotted keys under it.
+func hasSection(body pcommon.Map, section string) bool {
+	for key := range body.All() {
+		if key == section || strings.HasPrefix(key, section+".") {
+			return true
+		}
+	}
+	return false
 }
 
 func logsJSON(t *testing.T, ld plog.Logs) string {

@@ -6,6 +6,7 @@ package manager
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -51,9 +52,12 @@ func newAgentMetadata(agentInfo info.Agent, hostname string, tags []string) Agen
 // elastic.mapping.mode scope attribute if set, otherwise the X-Elastic-Mapping-Mode client metadata, compared
 // case-insensitively.
 //
-// Each section is added as a whole, and only if the body doesn't have it yet, so identity set earlier, for example
-// by another Elastic Agent before forwarding the logs, is kept. Tags are added together with the elastic_agent
-// section, so logs already handled by an Elastic Agent don't get tags from another one.
+// Each section is added as a whole, and only if the body doesn't have any of it yet, so identity set earlier, for
+// example by another Elastic Agent before forwarding the logs, is kept. A section counts as present if the body has
+// it as a map or has any dotted key under it, such as "agent.id", because Elasticsearch expands dotted keys into the
+// same fields, and adding the section would mix two identities or turn a field into an array of both values. Tags
+// are added together with the elastic_agent section, so logs already handled by an Elastic Agent don't get tags
+// from another one.
 func AgentMetadataProcessorConfig(meta AgentMetadata) map[string]any {
 	agent := []string{
 		fmt.Sprintf(`"id": %s`, ottlString(meta.ID)),
@@ -69,8 +73,11 @@ func AgentMetadataProcessorConfig(meta AgentMetadata) map[string]any {
 		fmt.Sprintf(`"snapshot": %t`, meta.Snapshot),
 	}
 
+	// OTTL can't check map keys for a prefix, so the top-level keys are checked as the JSON array String(Keys(...))
+	// returns. They are read once, before any section is added.
 	statements := []any{
-		fmt.Sprintf(`set(log.body["agent"], {%s}) where log.body["agent"] == nil`, strings.Join(agent, ", ")),
+		fmt.Sprintf(`set(log.cache[%s], String(Keys(log.body)))`, ottlString(bodyKeysCacheKey)),
+		fmt.Sprintf(`set(log.body["agent"], {%s}) where %s`, strings.Join(agent, ", "), sectionMissing("agent")),
 	}
 	if len(meta.Tags) > 0 {
 		tags := make([]string, 0, len(meta.Tags))
@@ -78,11 +85,11 @@ func AgentMetadataProcessorConfig(meta AgentMetadata) map[string]any {
 			tags = append(tags, ottlString(tag))
 		}
 		// Must run before the elastic_agent section is added.
-		statements = append(statements, fmt.Sprintf(`append(log.body["tags"], values = [%s]) where log.body["elastic_agent"] == nil`,
-			strings.Join(tags, ", ")))
+		statements = append(statements, fmt.Sprintf(`append(log.body["tags"], values = [%s]) where %s`,
+			strings.Join(tags, ", "), sectionMissing("elastic_agent")))
 	}
 	statements = append(statements,
-		fmt.Sprintf(`set(log.body["elastic_agent"], {%s}) where log.body["elastic_agent"] == nil`, strings.Join(elasticAgent, ", ")))
+		fmt.Sprintf(`set(log.body["elastic_agent"], {%s}) where %s`, strings.Join(elasticAgent, ", "), sectionMissing("elastic_agent")))
 
 	// The mapping mode check comes before IsMap on purpose: most logs aren't in bodymap mode, and IsMap formats an
 	// error for every non-map body, which makes it several times more expensive than the mode check.
@@ -104,6 +111,21 @@ func AgentMetadataProcessorConfig(meta AgentMetadata) map[string]any {
 			},
 		},
 	}
+}
+
+// bodyKeysCacheKey is the log.cache key holding the top-level keys of the log body as a JSON array.
+const bodyKeysCacheKey = "_agent_metadata_body_keys"
+
+// sectionMissing returns an OTTL condition that is true if no top-level key of the log body is section or starts
+// with section followed by a dot. It matches the keys in the JSON array cached under bodyKeysCacheKey. Quotes inside
+// JSON strings are escaped, so an unescaped quote after "[" or "," always starts a key.
+func sectionMissing(section string) string {
+	keys := fmt.Sprintf("log.cache[%s]", ottlString(bodyKeysCacheKey))
+	candidate := `"` + regexp.QuoteMeta(section) + `[."]`
+	// Without a literal prefix the exact pattern is tried at every position, which is slow, so it's only used to
+	// confirm a match of the candidate pattern, which most bodies don't have.
+	exact := `(\[|,)` + candidate
+	return fmt.Sprintf(`not (IsMatch(%s, %s) and IsMatch(%s, %s))`, keys, ottlString(candidate), keys, ottlString(exact))
 }
 
 // ottlString returns s as an OTTL string literal.
