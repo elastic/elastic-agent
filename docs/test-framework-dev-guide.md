@@ -16,11 +16,13 @@ provides a high level overview of the testing framework.
 Go version should be at least the same than the one in [.go-version](https://github.com/elastic/elastic-agent/blob/main/.go-version) file at the root of this repository.
 
 #### GCloud CLI
-The integration testing framework spins up resources in GCP.  To achieve this, it needs the
+The default `gcloud` instance provisioner spins up VMs in GCP. To achieve this, it needs the
 [GCloud CLI](https://cloud.google.com/sdk/gcloud) to be installed on the system where the tests are initiated from.
 
+You don't need the GCloud CLI if you set `INSTANCE_PROVISIONER` to a local provisioner (`docker`, `multipass`, `kind`, or `microshift`).
+
 #### Beats
-The Elastic Agent package that is used for integration tests packages Beats from the beats submodule in this repository. The submodule must be explicitly intialized with `git submodule update --init` on first checkout. The commit of beats packaged and tested in this repository is the commit of
+The Elastic Agent package that is used for integration tests packages Beats from the beats submodule in this repository. The submodule must be explicitly initialized with `git submodule update --init` on first checkout. The commit of beats packaged and tested in this repository is the commit of
 beats pinned in the submodule.
 
 #### Helm & Helm charts
@@ -39,8 +41,11 @@ found.
 
 ### Configuration
 
-ESS (production) API Key to create on <https://cloud.elastic.co/account/keys>
+The `stateful` and `serverless` stack provisioners need an ESS (production) API key. To create one, go to
+<https://cloud.elastic.co/account/keys>.
 Warning: if you never created a deployment on it, you won't have permission to get this key, so you will need to create one first.
+
+You don't need this key if you set `STACK_PROVISIONER` to `local` or `external`.
 
 #### Setup Serverless deployment
 
@@ -65,11 +70,23 @@ the test Fixture**. If `AGENT_VERSION` isn't set, it'll default to the current
 version without SNAPSHOT.
 
 ### Setup
-One-time setup is required to run any integration and E2E tests. Run
-`mage integration:auth` to perform this setup.
+The one-time setup depends on where you run the tests.
 
-You'll also need to separately authenticate to [Elastic's docker registry][elastic_docker_registry].
-Go to https://docker-auth.elastic.co/ and authenticate with Okta to receive your credentials.
+**Cloud-based tests.** Run `mage integration:auth`. It authenticates you to GCP, which the
+`gcloud` instance provisioner uses to create VMs, and to ESS, which the `stateful` (default)
+and `serverless` stack provisioners use to create the stack.
+
+**Fully local tests.** You don't need to run `mage integration:auth`. The `local` stack
+provisioner runs elastic-package on your machine, and the `external` provisioner uses a stack
+that's already running, so neither needs ESS credentials. The local instance provisioners also
+don't need a GCP account. For the available `STACK_PROVISIONER` and `INSTANCE_PROVISIONER`
+values, and an example that runs without a cloud account, refer to
+[Running the tests](#running-the-tests).
+
+You also need to authenticate to [Elastic's Docker registry][elastic_docker_registry]. This is
+separate from `mage integration:auth` and applies to any workflow that pulls Elastic images,
+including the `local` stack, because elastic-package pulls the package-registry image. To get
+your credentials, go to https://docker-auth.elastic.co/ and authenticate with Okta.
 
 [elastic_docker_registry]: docker.elastic.co
 
@@ -377,12 +394,12 @@ This variable takes a comma-separated list of versions and is passed to the remo
 - `TEST_UPGRADE_VERSIONS="9.3.1,9.2.6" mage integration:single TestStandaloneUpgrade` to test upgrading from `9.3.1` and `9.2.6`.
 
 ##### Run Serverless tests
-The test framework includes a smoke test suite to check elastic-agent in a serverless environment. The suite can be run via the `integration:TestServerless` mage target.
+The test framework includes a smoke test suite to check elastic-agent in a serverless environment. The suite can be run via the `integration:testServerless` mage target.
 
 ##### Run Extended Runtime Leak Test
 The test framework includes a "long running" test to check for resource leaks and stability.
 The runtime of the test can be set via the `LONG_TEST_RUNTIME` environment variable.
-The test itself can be run via the `integration:TestForResourceLeaks` mage target.
+The test itself can be run via the `integration:testForResourceLeaks` mage target.
 
 ##### Limitations
 Due to the way the parameters are passed to `devtools.GoTest` the value of the environment variable
@@ -550,7 +567,7 @@ See [diagnostics.md](./diagnostics.md) for what is in a bundle.
 
 #### Gather diagnostics manually
 In the case that you want to run the integration testing suite and have it gather the diagnostics at the end of
-every tests you can use the environment variable `AGENT_COLLECT_DIAG=true`. When that environment variable is defined
+every test you can use the environment variable `AGENT_COLLECT_DIAG=true`. When that environment variable is defined
 it will cause the testing fixture to always collect diagnostics before the uninstall in the cleanup step of a test.
 
 #### Keeping Elastic Agent installed
