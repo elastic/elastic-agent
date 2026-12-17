@@ -265,6 +265,10 @@ common:
       machineType: "n2-standard-8"
       image: "${IMAGE_UBUNTU_2404_X86_64}"
       diskSizeGb: 80
+      # Like kind, the MicroShift container runs systemd and the kubelet on root's
+      # inotify watches, which the CI VM's Auditbeat exhausts, and MicroShift never
+      # comes up. https://github.com/elastic/platform-engineering-productivity/issues/2121
+      disableAuditbeat: true
     command: &openshift_test_command |
       .buildkite/scripts/steps/integration_tests_oblt-cli.sh openshift false
     command_retry: &openshift_test_command_with_sleep |
