@@ -19,6 +19,26 @@ impact to your application.
 
 
 [discrete]
+[[breaking-https://github.com/elastic/elastic-agent/pull/18271]]
+.Elastic Agent doesn't run on Windows Server 2012 and 2012 R2. https://github.com/elastic/elastic-agent/pull/18271[#18271] 
+[%collapsible]
+====
+Elastic Agent 8.19.27 is built with Go 1.27, which requires Windows 10 or Windows Server 2016 or later.
+On Windows Server 2012 and 2012 R2, the Elastic Agent binary doesn't start and fails with the error `%1 is not a valid Win32 application`.
+This includes Elastic Agents that run Fleet Server.
+
+*Impact* +
+
+You can't install or run Elastic Agent 8.19.27 on Windows Server 2012 or 2012 R2 hosts,
+and upgrades to 8.19.27 on these hosts fail.
+
+*Action* +
+
+On Windows Server 2012 and 2012 R2 hosts, keep Elastic Agent on 8.19.26 or earlier,
+or upgrade the hosts to Windows Server 2016 or later before you upgrade Elastic Agent.
+
+====
+[discrete]
 [[breaking-https://github.com/elastic/elastic-agent/pull/17977]]
 .The Elasticsearch exporter in Elastic Agent configured as an OTel Collector no longer accepts its deprecated settings. https://github.com/elastic/elastic-agent/pull/17977[#17977] 
 [%collapsible]
