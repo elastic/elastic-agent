@@ -90,7 +90,6 @@ common:
     - container
     - default
     - fleet-airgapped
-    - fleet-edr
     - fleet-endpoint-security
     - fleet-endpoint-security-mtls
     - fleet-proxy
@@ -111,6 +110,7 @@ common:
   - linux_no_auditbeat_variants: &linux_no_auditbeat_variants
     - fleet
     - fleet-airgapped-privileged
+    - fleet-edr
     - fleet-privileged
     - fleet-upgrade
     - fleet-upgrade-to-pr-build
