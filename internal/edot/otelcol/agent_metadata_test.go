@@ -7,7 +7,6 @@ package otelcol
 import (
 	"context"
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -147,12 +146,11 @@ func TestAgentMetadataProcessor(t *testing.T) {
 				fifth := records.At(4).Body().Map()
 				fifth.PutStr("elastic_agent.id", "other-agent-id")
 				fifth.PutEmptySlice("tags").AppendEmpty().SetStr("existing")
-				// Keys that only look similar don't count as the sections.
+				// Other keys don't count as the sections.
 				sixth := records.At(5).Body().Map()
 				sixth.PutStr("user_agent.original", "curl/8.0")
-				sixth.PutStr("agentless", "true")
+				sixth.PutStr("agent.ephemeral_id", "other-ephemeral-id")
 				sixth.PutStr("elastic_agent_id", "other-agent-id")
-				sixth.PutStr(`x","agent.id`, "other-agent-id")
 			}
 
 			// Only the bodies of bodymap logs may change.
@@ -162,14 +160,14 @@ func TestAgentMetadataProcessor(t *testing.T) {
 				records := expected.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords()
 				for i := range records.Len() {
 					body := records.At(i).Body().Map()
-					if !hasSection(body, "agent") {
+					if !hasSection(body, "agent", "id", "version", "name", "type") {
 						agent := body.PutEmptyMap("agent")
 						agent.PutStr("id", testAgentMetadata.ID)
 						agent.PutStr("version", testAgentMetadata.Version)
 						agent.PutStr("name", testAgentMetadata.Hostname)
 						agent.PutStr("type", "otelcol")
 					}
-					if !hasSection(body, "elastic_agent") {
+					if !hasSection(body, "elastic_agent", "id", "version", "snapshot") {
 						var tags pcommon.Slice
 						if existing, ok := body.Get("tags"); ok {
 							tags = existing.Slice()
@@ -206,10 +204,13 @@ func TestAgentMetadataProcessor(t *testing.T) {
 	}
 }
 
-// hasSection returns whether body has the section as a top-level key or as dotted keys under it.
-func hasSection(body pcommon.Map, section string) bool {
-	for key := range body.All() {
-		if key == section || strings.HasPrefix(key, section+".") {
+// hasSection returns whether body has the section or any of fields under it as a dotted key.
+func hasSection(body pcommon.Map, section string, fields ...string) bool {
+	if _, ok := body.Get(section); ok {
+		return true
+	}
+	for _, field := range fields {
+		if _, ok := body.Get(section + "." + field); ok {
 			return true
 		}
 	}

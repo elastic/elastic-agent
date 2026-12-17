@@ -150,18 +150,18 @@ func TestInjectAgentMetadataProcessorNoLogsPipelines(t *testing.T) {
 
 func TestAgentMetadataProcessorConfig(t *testing.T) {
 	const (
-		cacheKeys    = `set(log.cache["_agent_metadata_body_keys"], String(Keys(log.body)))`
-		agentMissing = ` where not (IsMatch(log.cache["_agent_metadata_body_keys"], "\"agent[.\"]") and ` +
-			`IsMatch(log.cache["_agent_metadata_body_keys"], "(\\[|,)\"agent[.\"]"))`
-		elasticAgentMissing = ` where not (IsMatch(log.cache["_agent_metadata_body_keys"], "\"elastic_agent[.\"]") and ` +
-			`IsMatch(log.cache["_agent_metadata_body_keys"], "(\\[|,)\"elastic_agent[.\"]"))`
+		agentMissing = ` where log.body["agent"] == nil and log.body["agent.id"] == nil and ` +
+			`log.body["agent.version"] == nil and log.body["agent.name"] == nil and log.body["agent.type"] == nil`
+		agentMissingNoName = ` where log.body["agent"] == nil and log.body["agent.id"] == nil and ` +
+			`log.body["agent.version"] == nil and log.body["agent.type"] == nil`
+		elasticAgentMissing = ` where log.body["elastic_agent"] == nil and log.body["elastic_agent.id"] == nil and ` +
+			`log.body["elastic_agent.version"] == nil and log.body["elastic_agent.snapshot"] == nil`
 	)
 
 	t.Run("all fields", func(t *testing.T) {
 		meta := testAgentMetadata
 		meta.ID = `id-with-"quotes"`
 		assert.Equal(t, []string{
-			cacheKeys,
 			`set(log.body["agent"], {"id": "id-with-\"quotes\"", "version": "9.6.0", "name": "Test-Host", "type": "otelcol"})` + agentMissing,
 			`append(log.body["tags"], values = ["tag1", "tag2"])` + elasticAgentMissing,
 			`set(log.body["elastic_agent"], {"id": "id-with-\"quotes\"", "version": "9.6.0", "snapshot": true})` + elasticAgentMissing,
@@ -173,8 +173,7 @@ func TestAgentMetadataProcessorConfig(t *testing.T) {
 		meta.Hostname = ""
 		meta.Tags = nil
 		assert.Equal(t, []string{
-			cacheKeys,
-			`set(log.body["agent"], {"id": "test-agent-id", "version": "9.6.0", "type": "otelcol"})` + agentMissing,
+			`set(log.body["agent"], {"id": "test-agent-id", "version": "9.6.0", "type": "otelcol"})` + agentMissingNoName,
 			`set(log.body["elastic_agent"], {"id": "test-agent-id", "version": "9.6.0", "snapshot": true})` + elasticAgentMissing,
 		}, statements(t, AgentMetadataProcessorConfig(meta)))
 	})

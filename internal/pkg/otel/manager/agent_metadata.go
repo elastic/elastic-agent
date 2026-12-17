@@ -6,7 +6,6 @@ package manager
 
 import (
 	"fmt"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -54,30 +53,28 @@ func newAgentMetadata(agentInfo info.Agent, hostname string, tags []string) Agen
 //
 // Each section is added as a whole, and only if the body doesn't have any of it yet, so identity set earlier, for
 // example by another Elastic Agent before forwarding the logs, is kept. A section counts as present if the body has
-// it as a map or has any dotted key under it, such as "agent.id", because Elasticsearch expands dotted keys into the
-// same fields, and adding the section would mix two identities or turn a field into an array of both values. Tags
+// it or any of the fields added to it as a dotted key, such as "agent.id", because Elasticsearch expands dotted keys
+// into the same fields, and adding the section would mix two identities or turn a field into an array of both
+// values. Tags
 // are added together with the elastic_agent section, so logs already handled by an Elastic Agent don't get tags
 // from another one.
 func AgentMetadataProcessorConfig(meta AgentMetadata) map[string]any {
-	agent := []string{
-		fmt.Sprintf(`"id": %s`, ottlString(meta.ID)),
-		fmt.Sprintf(`"version": %s`, ottlString(meta.Version)),
+	agent := []ottlField{
+		{"id", ottlString(meta.ID)},
+		{"version", ottlString(meta.Version)},
 	}
 	if meta.Hostname != "" {
-		agent = append(agent, fmt.Sprintf(`"name": %s`, ottlString(meta.Hostname)))
+		agent = append(agent, ottlField{"name", ottlString(meta.Hostname)})
 	}
-	agent = append(agent, `"type": "otelcol"`)
-	elasticAgent := []string{
-		fmt.Sprintf(`"id": %s`, ottlString(meta.ID)),
-		fmt.Sprintf(`"version": %s`, ottlString(meta.Version)),
-		fmt.Sprintf(`"snapshot": %t`, meta.Snapshot),
+	agent = append(agent, ottlField{"type", `"otelcol"`})
+	elasticAgent := []ottlField{
+		{"id", ottlString(meta.ID)},
+		{"version", ottlString(meta.Version)},
+		{"snapshot", fmt.Sprintf("%t", meta.Snapshot)},
 	}
 
-	// OTTL can't check map keys for a prefix, so the top-level keys are checked as the JSON array String(Keys(...))
-	// returns. They are read once, before any section is added.
 	statements := []any{
-		fmt.Sprintf(`set(log.cache[%s], String(Keys(log.body)))`, ottlString(bodyKeysCacheKey)),
-		fmt.Sprintf(`set(log.body["agent"], {%s}) where %s`, strings.Join(agent, ", "), sectionMissing("agent")),
+		fmt.Sprintf(`set(log.body["agent"], %s) where %s`, ottlMap(agent), sectionMissing("agent", agent)),
 	}
 	if len(meta.Tags) > 0 {
 		tags := make([]string, 0, len(meta.Tags))
@@ -86,10 +83,10 @@ func AgentMetadataProcessorConfig(meta AgentMetadata) map[string]any {
 		}
 		// Must run before the elastic_agent section is added.
 		statements = append(statements, fmt.Sprintf(`append(log.body["tags"], values = [%s]) where %s`,
-			strings.Join(tags, ", "), sectionMissing("elastic_agent")))
+			strings.Join(tags, ", "), sectionMissing("elastic_agent", elasticAgent)))
 	}
-	statements = append(statements,
-		fmt.Sprintf(`set(log.body["elastic_agent"], {%s}) where %s`, strings.Join(elasticAgent, ", "), sectionMissing("elastic_agent")))
+	statements = append(statements, fmt.Sprintf(`set(log.body["elastic_agent"], %s) where %s`,
+		ottlMap(elasticAgent), sectionMissing("elastic_agent", elasticAgent)))
 
 	// The mapping mode check comes before IsMap on purpose: most logs aren't in bodymap mode, and IsMap formats an
 	// error for every non-map body, which makes it several times more expensive than the mode check.
@@ -113,19 +110,29 @@ func AgentMetadataProcessorConfig(meta AgentMetadata) map[string]any {
 	}
 }
 
-// bodyKeysCacheKey is the log.cache key holding the top-level keys of the log body as a JSON array.
-const bodyKeysCacheKey = "_agent_metadata_body_keys"
+// ottlField is a field of an OTTL map literal, with the value as an OTTL literal.
+type ottlField struct {
+	key   string
+	value string
+}
 
-// sectionMissing returns an OTTL condition that is true if no top-level key of the log body is section or starts
-// with section followed by a dot. It matches the keys in the JSON array cached under bodyKeysCacheKey. Quotes inside
-// JSON strings are escaped, so an unescaped quote after "[" or "," always starts a key.
-func sectionMissing(section string) string {
-	keys := fmt.Sprintf("log.cache[%s]", ottlString(bodyKeysCacheKey))
-	candidate := `"` + regexp.QuoteMeta(section) + `[."]`
-	// Without a literal prefix the exact pattern is tried at every position, which is slow, so it's only used to
-	// confirm a match of the candidate pattern, which most bodies don't have.
-	exact := `(\[|,)` + candidate
-	return fmt.Sprintf(`not (IsMatch(%s, %s) and IsMatch(%s, %s))`, keys, ottlString(candidate), keys, ottlString(exact))
+// ottlMap returns fields as an OTTL map literal.
+func ottlMap(fields []ottlField) string {
+	entries := make([]string, 0, len(fields))
+	for _, f := range fields {
+		entries = append(entries, fmt.Sprintf("%s: %s", ottlString(f.key), f.value))
+	}
+	return "{" + strings.Join(entries, ", ") + "}"
+}
+
+// sectionMissing returns an OTTL condition that is true if the log body has neither section nor any of fields under
+// it as a dotted key.
+func sectionMissing(section string, fields []ottlField) string {
+	conditions := []string{fmt.Sprintf("log.body[%s] == nil", ottlString(section))}
+	for _, f := range fields {
+		conditions = append(conditions, fmt.Sprintf("log.body[%s] == nil", ottlString(section+"."+f.key)))
+	}
+	return strings.Join(conditions, " and ")
 }
 
 // ottlString returns s as an OTTL string literal.
