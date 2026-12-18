@@ -13,9 +13,11 @@ import (
 	"github.com/elastic/go-sysinfo/types"
 
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
+	"github.com/elastic/elastic-agent/internal/pkg/config"
 	"github.com/elastic/elastic-agent/internal/pkg/hostinfo"
 	"github.com/elastic/elastic-agent/internal/pkg/release"
 	"github.com/elastic/elastic-agent/pkg/ecsmeta"
+	"github.com/elastic/elastic-agent/pkg/features"
 )
 
 func TestNewECSMetadataAgent(t *testing.T) {
@@ -34,9 +36,51 @@ func TestNewECSMetadataAgent(t *testing.T) {
 	assert.Equal(t, release.Complete(), metadata.Elastic.Agent.Complete)
 	assert.Equal(t, release.Info().String(), metadata.Elastic.Agent.BuildOriginal)
 	assert.Equal(t, release.Upgradeable() || (paths.RunningInstalled() && RunningUnderSupervisor()), metadata.Elastic.Agent.Upgradeable)
+	assert.Equal(t, features.RemoteUninstall() && !agentInfo.unprivileged && paths.RunningInstalled() && RunningUnderSupervisor(), metadata.Elastic.Agent.Uninstallable)
+	// An unprivileged agent can never be remotely uninstalled (its service runs as
+	// a non-root user), so it must not advertise the capability regardless of the
+	// install/supervisor state.
+	if agentInfo.unprivileged {
+		assert.False(t, metadata.Elastic.Agent.Uninstallable, "unprivileged agents must not advertise uninstallable")
+	}
 	assert.Equal(t, agentInfo.logLevelPolicy, metadata.Elastic.Agent.LogLevel)
 	assert.Equal(t, agentInfo.unprivileged, metadata.Elastic.Agent.Unprivileged)
 	assert.Equal(t, release.FIPSDistribution(), metadata.Elastic.Agent.FIPS)
+}
+
+func TestNewECSMetadataUninstallableFeatureFlagDisabled(t *testing.T) {
+	// Disabling the remote_uninstall feature flag from Fleet must force
+	// uninstallable=false regardless of the install/privilege/supervisor
+	// preconditions, so Fleet keeps the legacy unenroll behavior for this agent.
+	orig := features.RemoteUninstall()
+	t.Cleanup(func() {
+		require.NoError(t, features.Apply(config.MustNewConfigFrom(map[string]any{
+			"agent.features.remote_uninstall.enabled": orig,
+		})))
+	})
+	require.NoError(t, features.Apply(config.MustNewConfigFrom(map[string]any{
+		"agent.features.remote_uninstall.enabled": false,
+	})))
+
+	agentInfo := new(AgentInfo)
+	agentInfo.agentID = "fake-agent-id"
+
+	metadata := NewECSMetadata(agentInfo, hostinfo.Info{})
+	assert.False(t, metadata.Elastic.Agent.Uninstallable,
+		"uninstallable must be false when the remote_uninstall feature flag is disabled")
+}
+
+func TestNewECSMetadataUninstallableFleetServer(t *testing.T) {
+	// An agent running its own Fleet Server must not advertise the remote-uninstall
+	// capability: the unenroll step would stop the local Fleet Server and strand
+	// the agent, so Fleet must keep the legacy unenroll behavior for it.
+	agentInfo := new(AgentInfo)
+	agentInfo.agentID = "fake-agent-id"
+	agentInfo.runningFleetServer = true
+
+	metadata := NewECSMetadata(agentInfo, hostinfo.Info{})
+	assert.False(t, metadata.Elastic.Agent.Uninstallable,
+		"an agent running its own Fleet Server must not advertise uninstallable")
 }
 
 func TestNewECSMetadata(t *testing.T) {

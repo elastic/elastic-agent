@@ -8,7 +8,9 @@ terraform {
     }
     random = {
       source  = "hashicorp/random"
-      version = "~> 3.5"
+      # Pinned to the exact previously-resolved version per HCSEC-2026-64 (HashiCorp
+      # CI compromise) — a freeze, not an upgrade; was floating on "~> 3.5" before.
+      version = "3.5.1"
     }
   }
 }

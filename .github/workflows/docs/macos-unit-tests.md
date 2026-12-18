@@ -1,6 +1,6 @@
 # Run macOS unit tests
 
-Runs the root and EDOT unit-test Mage targets on the macOS runner for pull requests, supported branch pushes, and manual dispatches.
+Runs the root and EDOT unit-test Mage targets on macOS for pull requests, pushes to `main` and numbered release branches, and manual dispatches.
 
 ## At a glance
 
@@ -8,7 +8,7 @@ Runs the root and EDOT unit-test Mage targets on the macOS runner for pull reque
 | --- | --- |
 | Platform | GitHub Actions |
 | Source | [`macos-unit-tests.yml`](../macos-unit-tests.yml) |
-| Trigger | Pull request, push to selected branches, or manual dispatch |
+| Trigger | Pull request, push to `main` or a numbered release branch, or manual dispatch |
 
 ## Purpose
 
@@ -16,13 +16,13 @@ This workflow runs both unit-test targets on macOS with race detection enabled. 
 
 ## When it runs
 
-It runs for any pull request, a push to `main`, `8.19`, or `9.*`, or `workflow_dispatch`. A concurrency group is keyed by workflow and ref; in-progress runs are canceled for refs other than `main`.
+It runs on pull requests, pushes to `main`, `8.19`, and numbered `9.x` release branches, and manual dispatch. The concurrency group is keyed by workflow and ref. New runs cancel in-progress runs on the same non-`main` ref.
 
 ## Execution flow
 
 | Job or step | Runs when | Depends on | What it does |
 | --- | --- | --- | --- |
-| `unit-tests` | Every matching event | None | Runs on `xcode-27` with a matrix of `test:unit` and `test:unitEdot`; checks out submodules and full Git history, installs make/Mage, then runs the selected target. |
+| `unit-tests` | Every matching event | None | Runs `test:unit` and `test:unitEdot` on `macos-15-intel` and `xcode-27`. Checks out submodules and full Git history and installs make and Mage. Pull requests use restore-only caching. Pushes to `main` and numbered release branches can also save a new entry after the tests pass. |
 
 ## Inputs, outputs, and access
 
@@ -30,11 +30,18 @@ It runs for any pull request, a push to `main`, `8.19`, or `9.*`, or `workflow_d
 | --- | --- |
 | Inputs | Mage target from the matrix. |
 | Permissions | `contents: read`. |
-| Outputs | Test results; no artifact upload is declared. |
+| Outputs | Test results. |
 
 ## Operational notes
 
 The checkout comment identifies full Git history as necessary for `TestGetReleaseBranches`.
+
+The workflow persists `GOCACHE` separately for each architecture, Go version, and test target. macOS lint can restore the root-module cache. After release-branch runs, list compressed archive sizes by ref and check overall repository usage.
+
+```bash
+gh cache list --repo elastic/elastic-agent --key go-build-macOS- --limit 100 --json key,ref,sizeInBytes
+gh api repos/elastic/elastic-agent/actions/cache/usage
+```
 
 ## Sources
 

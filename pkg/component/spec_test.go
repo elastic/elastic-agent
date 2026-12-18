@@ -74,6 +74,22 @@ func TestSpec_Validation(t *testing.T) {
 			Err: "input 'testing' defines an unknown platform 'unknown/amd64' accessing 'inputs.0'",
 		},
 		{
+			Name: "Control Protocol Units Without Single Receiver",
+			Spec: `
+        version: 2
+        inputs:
+          - name: testing
+            description: Testing Input
+            platforms:
+              - linux/amd64
+            outputs:
+              - elasticsearch
+            command: {}
+            control_protocol_units: true
+        `,
+			Err: "input 'testing' must set single_receiver to set control_protocol_units accessing 'inputs.0'",
+		},
+		{
 			Name: "Duplicate Output",
 			Spec: `
         version: 2

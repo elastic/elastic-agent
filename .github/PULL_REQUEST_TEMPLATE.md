@@ -5,8 +5,19 @@ Add a changelog fragment for user-visible changes (https://github.com/elastic/el
 
 ## Related issues
 
-<!-- e.g. Closes #123, Relates #123 -->
+<!--
+e.g. Closes #123, Relates #123
+Contributors outside Elastic: link an issue labeled `help wanted` or `good first issue`, or one where a
+maintainer agreed to the approach. Pull requests without one may be closed without review. See CONTRIBUTING.md.
+-->
 -
+
+## Generative AI disclosure
+
+<!-- See AI.md. You are the author of this change and must be able to explain every line of it. -->
+
+- [ ] No generative AI tool was used to create this contribution.
+- [ ] A generative AI tool was used. Tool(s), model(s), and how they were used:
 
 ## Risk
 

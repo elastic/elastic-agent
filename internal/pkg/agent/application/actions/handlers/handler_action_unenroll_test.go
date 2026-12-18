@@ -6,6 +6,8 @@ package handlers
 
 import (
 	"context"
+	"errors"
+	"io"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -21,6 +23,7 @@ import (
 	"github.com/elastic/elastic-agent/pkg/core/logger"
 	"github.com/elastic/elastic-agent/pkg/fleetapi"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -231,4 +234,203 @@ func TestActionUnenrollHandler(t *testing.T) {
 			require.Equal(t, tc.wantPerformedActions, coord.performedActions.Load())
 		})
 	}
+}
+
+// TestActionUnenrollHandlerGateway verifies that a Fleet-delivered UNENROLL keeps
+// the fleet gateway open (so the agent can still receive the follow-up UNINSTALL
+// and CANCEL), while an agent-detected unenroll closes it.
+func TestActionUnenrollHandlerGateway(t *testing.T) {
+	ctx, cn := context.WithCancel(context.Background())
+	defer cn()
+
+	log, _ := logger.New("", false)
+	coord := &MockActionCoordinator{}
+	acker := &MockAcker{}
+
+	ch := make(chan coordinator.ConfigChange, 1)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case cc := <-ch:
+				_ = cc.Ack()
+			}
+		}
+	}()
+
+	s, err := storage.NewDiskStore(filepath.Join(t.TempDir(), "state.json"))
+	require.NoError(t, err)
+	st, err := store.NewStateStore(log, s)
+	require.NoError(t, err)
+
+	var closed atomic.Bool
+	handler := NewUnenroll(log, coord, ch, []context.CancelFunc{func() { closed.Store(true) }}, st)
+	handler.tamperProtectionFn = func() bool { return false }
+
+	t.Run("fleet unenroll keeps the gateway open by default", func(t *testing.T) {
+		closed.Store(false)
+		a := &fleetapi.ActionUnenroll{ActionID: "u1", ActionType: "UNENROLL"}
+		require.NoError(t, handler.handle(ctx, a, acker, 100*time.Millisecond))
+		require.False(t, closed.Load(), "without an eligibility predicate a Fleet-delivered UNENROLL must keep the gateway open")
+	})
+
+	t.Run("eligible agent keeps the gateway open", func(t *testing.T) {
+		closed.Store(false)
+		handler.SetEligibleForRemoteUninstallFn(func() bool { return true })
+		defer handler.SetEligibleForRemoteUninstallFn(nil)
+		a := &fleetapi.ActionUnenroll{ActionID: "u2", ActionType: "UNENROLL"}
+		require.NoError(t, handler.handle(ctx, a, acker, 100*time.Millisecond))
+		require.False(t, closed.Load(), "an agent awaiting a remote uninstall must keep the gateway open for the follow-up UNINSTALL")
+	})
+
+	t.Run("agent-detected unenroll closes the gateway", func(t *testing.T) {
+		closed.Store(false)
+		handler.SetEligibleForRemoteUninstallFn(func() bool { return true })
+		defer handler.SetEligibleForRemoteUninstallFn(nil)
+		a := &fleetapi.ActionUnenroll{ActionID: "u3", ActionType: "UNENROLL", IsDetected: true}
+		require.NoError(t, handler.handle(ctx, a, acker, 100*time.Millisecond))
+		require.True(t, closed.Load(), "an agent-detected unenroll must close the gateway even when otherwise eligible")
+	})
+
+	t.Run("ineligible agent closes the gateway", func(t *testing.T) {
+		closed.Store(false)
+		// Not eligible for remote uninstall (e.g. unprivileged, a container, or a
+		// Fleet Server host): Fleet did a legacy unenroll and no UNINSTALL is coming.
+		handler.SetEligibleForRemoteUninstallFn(func() bool { return false })
+		defer handler.SetEligibleForRemoteUninstallFn(nil)
+		a := &fleetapi.ActionUnenroll{ActionID: "u4", ActionType: "UNENROLL"}
+		require.NoError(t, handler.handle(ctx, a, acker, 100*time.Millisecond))
+		require.True(t, closed.Load(), "an agent not eligible for remote uninstall must close the gateway on UNENROLL")
+	})
+}
+
+// TestActionUnenrollHandlerCapturesUninstallContext verifies that a
+// Fleet-delivered UNENROLL captures and persists the signature validation key
+// and advertised eligibility before the empty unenroll policy resets them, so a
+// follow-up remote UNINSTALL can still be validated, while an agent-detected
+// unenroll captures nothing.
+func TestActionUnenrollHandlerCapturesUninstallContext(t *testing.T) {
+	ctx, cn := context.WithCancel(context.Background())
+	defer cn()
+
+	log, _ := logger.New("", false)
+	coord := &MockActionCoordinator{}
+	acker := &MockAcker{}
+
+	ch := make(chan coordinator.ConfigChange, 1)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case cc := <-ch:
+				_ = cc.Ack()
+			}
+		}
+	}()
+
+	key := []byte("signing-key")
+
+	newHandler := func(t *testing.T) (*Unenroll, *store.StateStore) {
+		s, err := storage.NewDiskStore(filepath.Join(t.TempDir(), "state.json"))
+		require.NoError(t, err)
+		st, err := store.NewStateStore(log, s)
+		require.NoError(t, err)
+		h := NewUnenroll(log, coord, ch, nil, st)
+		h.tamperProtectionFn = func() bool { return false }
+		h.SetCaptureUninstallContextFn(func() ([]byte, bool) { return key, false })
+		return h, st
+	}
+
+	t.Run("fleet unenroll captures and persists the context", func(t *testing.T) {
+		h, st := newHandler(t)
+		a := &fleetapi.ActionUnenroll{ActionID: "u1", ActionType: "UNENROLL"}
+		require.NoError(t, h.handle(ctx, a, acker, 100*time.Millisecond))
+
+		gotKey, gotEligible, ok := st.UninstallContext()
+		require.True(t, ok, "a Fleet UNENROLL must capture the uninstall context")
+		require.Equal(t, key, gotKey)
+		require.False(t, gotEligible, "the captured eligibility must be preserved")
+	})
+
+	t.Run("agent-detected unenroll captures nothing", func(t *testing.T) {
+		h, st := newHandler(t)
+		a := &fleetapi.ActionUnenroll{ActionID: "u2", ActionType: "UNENROLL", IsDetected: true}
+		require.NoError(t, h.handle(ctx, a, acker, 100*time.Millisecond))
+
+		_, _, ok := st.UninstallContext()
+		require.False(t, ok, "an agent-detected unenroll is not part of the remote-uninstall flow")
+	})
+}
+
+// failableDiskStore wraps a real disk store and fails Save calls while failSave
+// is set, so a test can simulate a persistence failure and then a working retry
+// against the same durable state.
+type failableDiskStore struct {
+	inner    *storage.DiskStore
+	failSave bool
+}
+
+func (s *failableDiskStore) Save(in io.Reader) error {
+	if s.failSave {
+		return errors.New("disk full")
+	}
+	return s.inner.Save(in)
+}
+
+func (s *failableDiskStore) Load() (io.ReadCloser, error) {
+	return s.inner.Load()
+}
+
+// TestActionUnenrollHandlerReturnsOnPersistError verifies that a failure to persist
+// the awaiting-uninstall state aborts the unenroll before the empty policy is
+// published: publishing the empty policy acknowledges the UNENROLL to Fleet, so it
+// must not happen unless the state was durably saved. Because the handler uses
+// SaveAction (disk-first, in-memory-on-success), a failed save must leave the
+// stored state unchanged and the action retriable.
+func TestActionUnenrollHandlerReturnsOnPersistError(t *testing.T) {
+	ctx, cn := context.WithCancel(context.Background())
+	defer cn()
+
+	log, _ := logger.New("", false)
+	coord := &MockActionCoordinator{}
+	acker := &MockAcker{}
+	ch := make(chan coordinator.ConfigChange, 1)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case cc := <-ch:
+				_ = cc.Ack()
+			}
+		}
+	}()
+
+	disk, err := storage.NewDiskStore(filepath.Join(t.TempDir(), "state.json"))
+	require.NoError(t, err)
+	fs := &failableDiskStore{inner: disk, failSave: true}
+	st, err := store.NewStateStore(log, fs)
+	require.NoError(t, err)
+
+	handler := NewUnenroll(log, coord, ch, nil, st)
+	handler.tamperProtectionFn = func() bool { return false }
+	handler.SetCaptureUninstallContextFn(func() ([]byte, bool) { return []byte("k"), true })
+
+	a := &fleetapi.ActionUnenroll{ActionID: "u1", ActionType: "UNENROLL"}
+
+	// First attempt: persistence fails, so the handler must return an error and
+	// leave the stored action unset (the agent is not marked unenrolled).
+	err = handler.handle(ctx, a, acker, 100*time.Millisecond)
+	require.Error(t, err, "handle must return an error when persisting the unenroll state fails")
+	require.Nil(t, st.Action(), "a failed save must not mark the agent unenrolled in memory")
+	assert.Empty(t, ch, "the empty policy must not be published when persistence fails")
+
+	// Retry with persistence working: the unenroll now completes and the marker
+	// is durably stored.
+	fs.failSave = false
+	require.NoError(t, handler.handle(ctx, a, acker, 100*time.Millisecond))
+	require.NotNil(t, st.Action(), "a successful retry must record the unenroll marker")
+	assert.Equal(t, fleetapi.ActionTypeUnenroll, st.Action().Type())
 }

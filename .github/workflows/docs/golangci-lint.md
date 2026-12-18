@@ -12,11 +12,11 @@ Runs golangci-lint across three operating systems and two build-tag sets for Go 
 
 ## Purpose
 
-The workflow lints changed Go-related code and establishes a base cache on branch pushes to speed up pull-request runs. The two tag sets cover the default build and selected custom build constraints.
+The workflow lints changed Go-related code. The two tag sets cover the default build and selected custom build constraints.
 
 ## When it runs
 
-Pushes to `main`, `8.19`, or `9.*` and pull requests run only when Go files, module files, lint configuration/version, or this workflow changes. The matrix combines Ubuntu, macOS, and Windows with `default` and `define` build-tag sets.
+Pushes to `main`, `8.19`, and numbered `9.x` release branches and pull requests run when Go files, module files, lint configuration/version, or this workflow changes. Ubuntu, macOS, and Windows run the `default` and `define` build-tag sets on all matching events.
 
 ## Execution flow
 
@@ -35,6 +35,10 @@ Pushes to `main`, `8.19`, or `9.*` and pull requests run only when Go files, mod
 ## Operational notes
 
 The workflow notes that a third `local` build-tag variant is intentionally not included in the matrix.
+
+Push jobs on `main` and numbered release branches can save the golangci-lint cache after lint succeeds. Only pull-request jobs restore the golangci-lint cache, using entries from their base branch or the default branch.
+
+On macOS, lint also attempts to restore `GOCACHE` from a previous root-module unit-test run for the same architecture and Go version. Unit tests publish the Go build cache independently of the linter cache. Linux and Windows unit tests run in Buildkite, so these GitHub Actions lint jobs have no corresponding Go build cache producer.
 
 ## Sources
 

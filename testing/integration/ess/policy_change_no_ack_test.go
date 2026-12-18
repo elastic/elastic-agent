@@ -86,11 +86,6 @@ func TestPolicyChangePersistsWithoutAck(t *testing.T) {
 
 	check.ConnectedToFleet(ctx, t, agentFixture, 5*time.Minute)
 
-	initialAgent, err := info.KibanaClient.GetAgent(ctx, kibana.GetAgentRequest{ID: agentID})
-	require.NoError(t, err)
-	initialRevision := initialAgent.PolicyRevision
-	t.Logf("agent reported initial policy revision %d", initialRevision)
-
 	// Update the policy to bump its revision. Description is the only field
 	// that changes; the disable_policy_change_acks feature flag must remain
 	// enabled so that the second POLICY_CHANGE action is processed with acks
@@ -102,10 +97,10 @@ func TestPolicyChangePersistsWithoutAck(t *testing.T) {
 		MonitoringEnabled: createPolicyReq.MonitoringEnabled,
 		AgentFeatures:     policyFeatures,
 	}
-	_, err = info.KibanaClient.UpdatePolicy(ctx, policy.ID, updatePolicyReq)
+	updatedPolicy, err := info.KibanaClient.UpdatePolicy(ctx, policy.ID, updatePolicyReq)
 	require.NoError(t, err)
 
-	expectedRevision := initialRevision + 1
+	expectedRevision := updatedPolicy.Revision
 	t.Logf("waiting for agent to report policy revision %d", expectedRevision)
 
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
@@ -113,7 +108,7 @@ func TestPolicyChangePersistsWithoutAck(t *testing.T) {
 		if !assert.NoError(c, err) {
 			return
 		}
-		assert.GreaterOrEqual(c, agent.PolicyRevision, expectedRevision,
+		assert.Equal(c, expectedRevision, agent.PolicyRevision,
 			"agent.policy_revision did not advance after policy update with acks disabled; "+
 				"the POLICY_CHANGE action was either not persisted in the state store or "+
 				"its policy id/revision fields were not reported in the next checkin")

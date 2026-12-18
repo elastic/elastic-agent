@@ -43,3 +43,56 @@ steps:
         CURRENT_RELEASE: "${NEW_VERSION}"
         DISABLE_DEV_ISSUE: "true"
         REVIEWERS: "elastic/elastic-agent-release"
+
+  - wait:
+
+  # elastic/elastic-agent publishes two DRA products (elastic-agent-core and
+  # elastic-agent-package) and the centralized version bump triggers this
+  # pipeline once for both, so each product gets its own check.
+  - label: "Fetch DRA Artifacts: elastic-agent-core"
+    key: fetch-dra-artifacts-core
+    agents:
+      image: docker.elastic.co/release-eng/wolfi-build-essential-release-eng:latest
+      cpu: 250m
+      memory: 512Mi
+      ephemeralStorage: 1Gi
+    timeout_in_minutes: 480
+    # The plugin only polls DRA manifests; skip cloning the repo (and its beats submodule).
+    env:
+      BUILDKITE_SKIP_CHECKOUT: "true"
+    retry:
+      automatic:
+        - exit_status: "*"
+          limit: 2
+      manual:
+        permit_on_passed: true
+    plugins:
+      - elastic/version-bump-dra#v1.0.0:
+          product: "elastic-agent-core"
+          version: "${NEW_VERSION}"
+          workflow: "${WORKFLOW}"
+          polling_interval: 30
+
+  - label: "Fetch DRA Artifacts: elastic-agent-package"
+    key: fetch-dra-artifacts-package
+    agents:
+      image: docker.elastic.co/release-eng/wolfi-build-essential-release-eng:latest
+      cpu: 250m
+      memory: 512Mi
+      ephemeralStorage: 1Gi
+    timeout_in_minutes: 480
+    # The plugin only polls DRA manifests; skip cloning the repo (and its beats submodule).
+    env:
+      BUILDKITE_SKIP_CHECKOUT: "true"
+    retry:
+      automatic:
+        - exit_status: "*"
+          limit: 2
+      manual:
+        permit_on_passed: true
+    plugins:
+      - elastic/version-bump-dra#v1.0.0:
+          product: "elastic-agent-package"
+          version: "${NEW_VERSION}"
+          workflow: "${WORKFLOW}"
+          polling_interval: 30
