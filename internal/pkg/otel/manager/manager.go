@@ -621,6 +621,21 @@ func (m *OTelManager) buildMergedConfig(
 		if err := mergeWithExtensions(overlay, cfgUpdate.CollectorConfig); err != nil {
 			return nil, fmt.Errorf("failed to merge collector otel config: %w", err)
 		}
+<<<<<<< HEAD
+=======
+
+		// Beat receivers set the agent metadata themselves, so only pipelines from the collector config need it.
+		meta := newAgentMetadata(agentInfo, cfgUpdate.Hostname, cfgUpdate.AgentTags)
+		if err := injectAgentMetadataProcessor(overlay, cfgUpdate.CollectorConfig, meta); err != nil {
+			return nil, fmt.Errorf("failed to inject agent metadata processor: %w", err)
+		}
+
+		if componentOtelCfg != nil {
+			if err := useElasticsearchAuthForStorage(overlay, componentOtelCfg, cfgUpdate.CollectorConfig, logger); err != nil {
+				return nil, fmt.Errorf("failed to configure the Elasticsearch storage authenticator: %w", err)
+			}
+		}
+>>>>>>> 2271262 (Add Elastic Agent identity fields to bodymap logs from OTel-native pipelines (#17463))
 	}
 
 	if err := injectDiagnosticsExtension(overlay); err != nil {
@@ -1039,6 +1054,9 @@ type ConfigUpdate struct {
 	AgentLogLevel    logp.Level
 	Components       []component.Component
 	Hostname         string
+	// AgentTags are the agent tags added to logs from the collector config. The coordinator sets them, as they
+	// change at runtime, and only when the include_tags_in_events feature is enabled.
+	AgentTags []string
 }
 
 // Update sends collector configuration and component updates to the manager's run loop.

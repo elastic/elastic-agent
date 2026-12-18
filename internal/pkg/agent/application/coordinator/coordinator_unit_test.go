@@ -21,6 +21,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -1060,6 +1061,8 @@ func TestCoordinatorPolicyChangeUpdatesComponentAgentInfo(t *testing.T) {
 
 	configChan := make(chan ConfigChange, 1)
 	var components []pkgcomponent.Component
+	// otelTags are the tags the OTel manager gets, which must match the ones in the components' agent info.
+	var otelTags []string
 	runtimeManager := &fakeRuntimeManager{
 		updateCallback: func(comp []pkgcomponent.Component) error {
 			components = comp
@@ -1073,8 +1076,13 @@ func TestCoordinatorPolicyChangeUpdatesComponentAgentInfo(t *testing.T) {
 		managerChans: managerChans{
 			configManagerUpdate: configChan,
 		},
-		runtimeMgr:         runtimeManager,
-		otelMgr:            &fakeOTelManager{},
+		runtimeMgr: runtimeManager,
+		otelMgr: &fakeOTelManager{
+			updateCollectorCallback: func(update otelmanager.ConfigUpdate) error {
+				otelTags = update.AgentTags
+				return nil
+			},
+		},
 		vars:               emptyVars(t),
 		componentPIDTicker: time.NewTicker(time.Second * 30),
 		secretMarkerFunc:   testSecretMarkerFunc,
@@ -1115,6 +1123,9 @@ inputs:
 		}
 		if components[0].AgentInfo == nil {
 			return nil, errors.New("component has no agent info")
+		}
+		if !slices.Equal(components[0].AgentInfo.GetTags(), otelTags) {
+			return nil, fmt.Errorf("OTel manager got tags %v, components got %v", otelTags, components[0].AgentInfo.GetTags())
 		}
 		return components[0].AgentInfo, nil
 	}
