@@ -344,14 +344,18 @@ func (l *lockedWriter) Write(b []byte) (int, error) {
 }
 
 // lineWriter buffers what is written to it and passes only complete lines on to out, in a single write, so that
-// lines from different lineWriters sharing one out never get mixed. It must not be used from several goroutines.
+// lines from different lineWriters sharing one out never get mixed. It is safe for concurrent use, because the goroutine
+// of a wrapped writer can still be writing when the owner flushes.
 type lineWriter struct {
 	out io.Writer
+	mu  sync.Mutex
 	buf []byte
 }
 
 // Write implements `io.Writer`
 func (l *lineWriter) Write(b []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	l.buf = append(l.buf, b...)
 	i := bytes.LastIndexByte(l.buf, '\n')
 	if i < 0 {
@@ -366,6 +370,8 @@ func (l *lineWriter) Write(b []byte) (int, error) {
 
 // Flush writes the incomplete last line, if any, followed by a new line.
 func (l *lineWriter) Flush() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	if len(l.buf) == 0 {
 		return
 	}

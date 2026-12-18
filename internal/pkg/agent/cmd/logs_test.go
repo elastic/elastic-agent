@@ -1145,6 +1145,26 @@ func TestLineWriter(t *testing.T) {
 	assert.Equal(t, "one\ntwo\nthree\n", sink.String())
 }
 
+// TestLineWriterConcurrentWriteAndFlush covers the wrapped writer goroutine still writing while the owner flushes.
+// It is meaningful under -race.
+func TestLineWriterConcurrentWriteAndFlush(t *testing.T) {
+	out := &lockedWriter{w: io.Discard}
+	lw := &lineWriter{out: out}
+
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for range 1000 {
+			_, _ = lw.Write([]byte("partial"))
+			_, _ = lw.Write([]byte(" line\n"))
+		}
+	})
+	for range 1000 {
+		lw.Flush()
+	}
+	wg.Wait()
+	lw.Flush()
+}
+
 type writerFunc func([]byte) (int, error)
 
 func (f writerFunc) Write(b []byte) (int, error) { return f(b) }
