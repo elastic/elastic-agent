@@ -12,10 +12,6 @@
 
 See https://www.elastic.co/docs/reference/fleet.
 
-<<<<<<< HEAD
-The source files for the official Elastic Agent documentation are currently stored
-in the [ingest-docs](https://github.com/elastic/ingest-docs/tree/9.6/docs/en/ingest-management) repository.
-=======
 The source files for the Fleet and Elastic Agent documentation aren't in this repository. For Elastic Stack 9.0
 and later, they're in [docs-content](https://github.com/elastic/docs-content/tree/main/reference/fleet). For 8.x
 and earlier, they're in the version branches of [ingest-docs](https://github.com/elastic/ingest-docs).
@@ -23,7 +19,6 @@ and earlier, they're in the version branches of [ingest-docs](https://github.com
 This repository publishes the EDOT Collector reference (`docs/reference/edot-collector/`) and the release notes
 (`docs/release-notes/`). Before you change either, read [Contributing to the docs](docs/contributing-docs.md).
 It covers the docset layout, the style rules, and the branch to target.
->>>>>>> 0cd56b8 (docs: consolidate the wording and grammar fixes from nine PRs (#17803))
 
 ## Contributing
 
@@ -188,13 +183,8 @@ If you are in the 7.13 branch, this will create the `docker.elastic.co/beats/ela
 elastic-package stack up --version=7.13.0-SNAPSHOT -v
 ```
 
-<<<<<<< HEAD
-Please note that the docker container is built in standard, 'service', 'cloud' and 'complete' variants. The variants technical specificities can be found [here](https://github.com/elastic/elastic-agent/blob/9.6/dev-tools/packaging/templates/docker/Dockerfile.elastic-agent.tmpl).
-- The 'service' variant contains python libs and connectors that allows it to collect data using [search_connectors](https://www.elastic.co/guide/en/enterprise-search/current/connectors.html).
-=======
 Please note that the docker container is built in standard, 'service', 'cloud' and 'complete' variants. The variants technical specificities can be found [here](https://github.com/elastic/elastic-agent/blob/main/dev-tools/packaging/templates/docker/Dockerfile.elastic-agent.tmpl).
 - The 'service' variant contains python libs and connectors that allow it to collect data using [search_connectors](https://www.elastic.co/guide/en/enterprise-search/current/connectors.html).
->>>>>>> 0cd56b8 (docs: consolidate the wording and grammar fixes from nine PRs (#17803))
 - The 'cloud' variant is the one used for ESS deployment.
 - The 'complete' variant contains extra files, like the chromium browser, that are too large
 for the standard variant which allows this docker image to run Synthetics.
