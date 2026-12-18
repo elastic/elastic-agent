@@ -55,6 +55,7 @@ steps:
         env:
           PLATFORMS: "linux/amd64"
           PACKAGES: "tar.gz"
+          FLAVORS: "basic,edr"
         command: ".buildkite/scripts/steps/integration-package.sh"
         artifact_paths:
           - build/distributions/**
@@ -73,6 +74,7 @@ steps:
         env:
           PLATFORMS: "windows/amd64"
           PACKAGES: "zip"
+          FLAVORS: "basic,edr"
         command: ".buildkite/scripts/steps/integration-package.sh"
         artifact_paths:
           - build/distributions/**

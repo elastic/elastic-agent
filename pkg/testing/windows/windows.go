@@ -87,6 +87,13 @@ func (WindowsRunner) Prepare(ctx context.Context, sshClient ssh.SSHClient, logge
 		return fmt.Errorf("failed to reconnect after go install: %w", err)
 	}
 
+	// Windows refuses to run the Elastic Defend executables unless test signing is on, see enableTestSigning.
+	// It is the last thing that is done, test signing is not turned on until everything else is installed.
+	// The host restarts, and the connection that this returns is a new one.
+	if err := enableTestSigning(ctx, sshClient, logger); err != nil {
+		return fmt.Errorf("failed to enable test signing: %w", err)
+	}
+
 	return nil
 }
 
