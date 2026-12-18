@@ -214,7 +214,7 @@ type Client interface {
 	// Restart triggers restarting the current running daemon.
 	Restart(ctx context.Context) error
 	// Upgrade triggers upgrade of the current running daemon.
-	Upgrade(ctx context.Context, version string, rollback bool, sources []string, skipVerify bool, skipDefaultPgp bool, pgpBytes ...string) (string, error)
+	Upgrade(ctx context.Context, version string, rollback bool, sources []string, skipVerify bool, skipDefaultPgp bool, proxyURL string, pgpBytes ...string) (string, error)
 	// DiagnosticAgent gathers diagnostics information for the running Elastic Agent.
 	DiagnosticAgent(ctx context.Context, additionalDiags []AdditionalMetrics) ([]DiagnosticFileResult, error)
 	// DiagnosticUnits gathers diagnostics information from specific units (or all if non are provided).
@@ -385,7 +385,7 @@ func (c *client) Restart(ctx context.Context) error {
 }
 
 // Upgrade triggers upgrade of the current running daemon.
-func (c *client) Upgrade(ctx context.Context, version string, rollback bool, sources []string, skipVerify bool, skipDefaultPgp bool, pgpBytes ...string) (string, error) {
+func (c *client) Upgrade(ctx context.Context, version string, rollback bool, sources []string, skipVerify bool, skipDefaultPgp bool, proxyURL string, pgpBytes ...string) (string, error) {
 	res, err := c.client.Upgrade(ctx, &cproto.UpgradeRequest{
 		Version:        version,
 		Sources:        sources,
@@ -393,6 +393,7 @@ func (c *client) Upgrade(ctx context.Context, version string, rollback bool, sou
 		PgpBytes:       pgpBytes,
 		SkipDefaultPgp: skipDefaultPgp,
 		Rollback:       rollback,
+		ProxyURL:       proxyURL,
 	})
 	if err != nil {
 		return "", err
