@@ -127,6 +127,7 @@ import (
 	elasticsearchstorage "github.com/elastic/beats/v7/x-pack/otel/extension/elasticsearchstorage"
 	kafkapartitionerextension "github.com/elastic/beats/v7/x-pack/otel/extension/kafkapartitionerextension"
 	"github.com/elastic/elastic-agent/internal/edot/extensions/awsidentityfederationextension"
+	"github.com/elastic/elastic-agent/internal/edot/extensions/azureidentityfederationextension"
 	"github.com/elastic/elastic-agent/internal/edot/extensions/meterlifecycle"
 	verifierreceiver "github.com/elastic/elastic-agent/internal/edot/receivers/verifierreceiver"
 	elasticdiagnostics "github.com/elastic/elastic-agent/internal/pkg/otel/extension/elasticdiagnostics"
@@ -316,6 +317,7 @@ func Default(extensionFactories ...extension.Factory) func() (otelcol.Factories,
 			opampextension.NewFactory(),
 			awscredentialsproviderextension.NewFactory(),
 			awsidentityfederationextension.NewFactory(),
+			azureidentityfederationextension.NewFactory(),
 		}
 		extensions = append(extensions, extensionFactories...)
 		factories.Extensions, err = otelcol.MakeFactoryMap[extension.Factory](extensions...)
