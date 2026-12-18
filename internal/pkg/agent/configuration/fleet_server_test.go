@@ -82,6 +82,30 @@ func TestElasticsearchFromConnStr(t *testing.T) {
 		},
 		err: nil,
 	}, {
+		name:     "http connection without port defaults to 80",
+		conn:     "http://localhost",
+		token:    "my-token",
+		path:     "",
+		insecure: false,
+		es: Elasticsearch{
+			Protocol:     "http",
+			Hosts:        []string{"localhost:80"},
+			ServiceToken: "my-token",
+		},
+		err: nil,
+	}, {
+		name:     "https connection without port defaults to 443",
+		conn:     "https://localhost",
+		token:    "my-token",
+		path:     "",
+		insecure: false,
+		es: Elasticsearch{
+			Protocol:     "https",
+			Hosts:        []string{"localhost:443"},
+			ServiceToken: "my-token",
+		},
+		err: nil,
+	}, {
 		name:     "file schema",
 		conn:     "file:///path/to/socket",
 		token:    "my-token",
