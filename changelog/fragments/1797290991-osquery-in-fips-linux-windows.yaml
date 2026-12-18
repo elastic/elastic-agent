@@ -1,0 +1,11 @@
+kind: enhancement
+summary: Include the osquery component in the Linux and Windows FIPS agent packages
+description: >-
+  The FIPS-capable Elastic Agent for Linux and Windows now contains the osquery component and its
+  bundled osqueryd. The bundled osqueryd is not FIPS-validated. In FIPS builds osquerybeat turns off
+  the osqueryd features that make TLS or other remote calls, such as the curl, yara and cloud
+  instance tables, and the rpm_packages and rpm_package_files tables, which verify packages with
+  osqueryd's own OpenSSL. Queries that use these tables fail. FIPS builds also reject custom osqueryd
+  binaries and osquery extensions. There is no osquery component in the macOS FIPS agent or in the
+  cloud image.
+component: elastic-agent
