@@ -2,11 +2,10 @@
 
 env:
   ASDF_MAGE_VERSION: 1.14.0
-  MS_GOTOOLCHAIN_TELEMETRY_ENABLED: "0"
 
-  IMAGE_UBUNTU_2404_X86_64: "platform-ingest-elastic-agent-ubuntu-2404-1794704524"
-  IMAGE_UBUNTU_X86_64_FIPS: "platform-ingest-elastic-agent-ubuntu-2204-fips-1794704524"
-  IMAGE_UBUNTU_ARM64_FIPS: "platform-ingest-elastic-agent-ubuntu-2204-fips-aarch64-1794704524"
+  IMAGE_UBUNTU_2404_X86_64: "platform-ingest-elastic-agent-ubuntu-2404-1796086887"
+  IMAGE_UBUNTU_X86_64_FIPS: "platform-ingest-elastic-agent-ubuntu-2204-fips-1796086887"
+  IMAGE_UBUNTU_ARM64_FIPS: "platform-ingest-elastic-agent-ubuntu-2204-fips-aarch64-1796086887"
   ASDF_TERRAFORM_VERSION: 1.9.2
 
 # This section is used to define the plugins that will be used in the pipeline.
@@ -88,6 +87,11 @@ steps:
           provider: "aws"
           image: "${IMAGE_UBUNTU_X86_64_FIPS}"
           instanceType: "m5.2xlarge"
+          # The CI VM's Auditbeat holds the kernel audit socket, which only one
+          # process can own, so the agent's auditd_manager can't get events
+          # (TestAuditdCorrectBinaries in the fleet group).
+          # https://github.com/elastic/platform-engineering-productivity/issues/2121
+          disableAuditbeat: true
         plugins:
           - *google_oidc_plugin
           - *vault_ec_key_prod
@@ -123,6 +127,7 @@ steps:
           provider: "aws"
           image: "${IMAGE_UBUNTU_ARM64_FIPS}"
           instanceType: "m6g.2xlarge"
+          disableAuditbeat: true # See the x86_64 step above.
         plugins:
           - *google_oidc_plugin
           - *vault_ec_key_prod
