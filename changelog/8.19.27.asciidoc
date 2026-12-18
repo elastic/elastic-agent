@@ -26,6 +26,7 @@ impact to your application.
 Elastic Agent 8.19.27 is built with Go 1.27, which requires Windows 10 or Windows Server 2016 or later.
 On Windows Server 2012 and 2012 R2, the Elastic Agent binary doesn't start and fails with the error `%1 is not a valid Win32 application`.
 This includes Elastic Agents that run Fleet Server.
+Refer to https://github.com/golang/go/commit/341b5e2c0261cc059b157f1c7a2a2c4d1f417f0d[golang/go@341b5e2].
 
 *Impact* +
 
