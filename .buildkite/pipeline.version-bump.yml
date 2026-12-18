@@ -43,7 +43,7 @@ steps:
     env:
       CURRENT_RELEASE: "${NEW_VERSION}"
     plugins:
-      - elastic/vault-github-token#v0.2.1: ~
+      - elastic/vault-github-token#v0.2.3: ~
     command:
       - make mage
       - mage release:runMajorMinor
@@ -61,7 +61,7 @@ steps:
       CURRENT_RELEASE: "${NEW_VERSION}"
       BASE_BRANCH: "${BRANCH}"
     plugins:
-      - elastic/vault-github-token#v0.2.1: ~
+      - elastic/vault-github-token#v0.2.3: ~
     command:
       - make mage
       - mage release:runPatch
