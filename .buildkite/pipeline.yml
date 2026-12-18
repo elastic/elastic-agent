@@ -66,6 +66,27 @@ steps:
         plugins:
           - *google_oidc_plugin
 
+      - label: "Unit tests - Ubuntu 22.04 without CGO"
+        key: "unit-tests-2204-nocgo"
+        command: ".buildkite/scripts/steps/unit-tests.sh"
+        env:
+          NO_CGO: "true"
+        artifact_paths:
+          - "build/TEST-*.html"
+          - "build/TEST-*.xml"
+          - "build/diagnostics/*"
+        agents:
+          provider: "gcp"
+          image: "${IMAGE_UBUNTU_2204_X86_64}"
+          machineType: "n2-standard-8"
+        retry:
+          automatic:
+            limit: 1
+          manual:
+            allowed: true
+        plugins:
+          - *google_oidc_plugin
+
       - label: "Unit tests - Ubuntu 22.04 with requirefips build tag"
         key: "unit-tests-2204-fips-tag"
         command: ".buildkite/scripts/steps/unit-tests.sh"
@@ -131,6 +152,29 @@ steps:
       - label: "Unit tests - Windows 2022"
         key: "unit-tests-win2022"
         command: .buildkite/scripts/steps/unit-tests.ps1
+        artifact_paths:
+          - "build/TEST-*.html"
+          - "build/TEST-*.xml"
+          - "build/diagnostics/*"
+        agents:
+          provider: "gcp"
+          image: "${IMAGE_WIN_2022}"
+          machineType: "n2-standard-8"
+          disk_size: 200
+          disk_type: "pd-ssd"
+        retry:
+          automatic:
+            limit: 1
+          manual:
+            allowed: true
+        plugins:
+          - *google_oidc_plugin
+
+      - label: "Unit tests - Windows 2022 without CGO"
+        key: "unit-tests-win2022-nocgo"
+        command: .buildkite/scripts/steps/unit-tests.ps1
+        env:
+          NO_CGO: "true"
         artifact_paths:
           - "build/TEST-*.html"
           - "build/TEST-*.xml"
@@ -446,6 +490,8 @@ steps:
     depends_on:
       - step: "unit-tests-2204"
         allow_failure: true
+      - step: "unit-tests-2204-nocgo"
+        allow_failure: true
       - step: "unit-tests-2204-fips-tag"
         allow_failure: true
       - step: "unit-tests-2204-fips140-only"
@@ -453,6 +499,8 @@ steps:
       - step: "unit-tests-2204-arm64"
         allow_failure: true
       - step: "unit-tests-win2022"
+        allow_failure: true
+      - step: "unit-tests-win2022-nocgo"
         allow_failure: true
       - step: "unit-tests-win2016"
         allow_failure: true

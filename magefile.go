@@ -455,6 +455,8 @@ func getIntegrationTestBinariesPath() ([]string, error) {
 	return testBinaryPkgs, nil
 }
 
+// buildTestBinaries builds the given test fixture binaries. They never need cgo, so they are always
+// built with CGO_ENABLED=0, whatever the environment says.
 func buildTestBinaries(testBinaryPkgs []string) error {
 	wd, err := os.Getwd()
 	if err != nil {
@@ -502,7 +504,7 @@ func buildTestBinaries(testBinaryPkgs []string) error {
 			finalArgs = append(finalArgs, "-o", outputName, pkg)
 		}
 
-		if err = RunGo(finalArgs...); err != nil {
+		if err = sh.RunWithV(map[string]string{"CGO_ENABLED": "0"}, mg.GoCmd(), finalArgs...); err != nil {
 			return err
 		}
 		if err = os.Chmod(outputName, 0o755); err != nil {
@@ -638,6 +640,28 @@ func (Test) Unit(ctx context.Context) error {
 	mg.Deps(Prepare.Env, Build.UnitTestBinaries)
 	cfg := devtools.SettingsFromContext(ctx)
 	params := devtools.DefaultGoTestUnitArgs(cfg)
+	return devtools.GoTest(ctx, params)
+}
+
+// UnitNoCGO runs the unit tests of the root Go module with CGO_ENABLED=0, the
+// way the elastic-agent binary itself is built. It guards against code that
+// quietly depends on cgo (for example a file without a pure-Go fallback). The
+// race detector is always off because it requires cgo. Results are written to
+// build/TEST-go-unit_nocgo.*. internal/edot's own tests are not covered: the
+// EDOT Collector needs cgo.
+func (Test) UnitNoCGO(ctx context.Context) error {
+	mg.Deps(Prepare.Env, Build.UnitTestBinaries)
+	cfg := devtools.SettingsFromContext(ctx)
+	params := devtools.DefaultGoTestUnitArgs(cfg)
+	params.LogName = "Unit NoCGO"
+	fileName := "build/TEST-go-unit_nocgo"
+	params.OutputFile = fileName + ".out"
+	params.JUnitReportFile = fileName + ".xml"
+	if params.CoverageProfileFile != "" {
+		params.CoverageProfileFile = fileName + ".cov"
+	}
+	params.Race = false
+	params.Env["CGO_ENABLED"] = "0"
 	return devtools.GoTest(ctx, params)
 }
 

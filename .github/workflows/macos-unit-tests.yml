@@ -23,7 +23,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-15-intel, xcode-27]
-        mage_target: ["test:unit", "test:unitEdot"]
+        # test:unitNoCGO is the root module with CGO_ENABLED=0 (how the agent binary is built)
+        mage_target: ["test:unit", "test:unitNoCGO", "test:unitEdot"]
     name: macos-unit-tests (${{ matrix.os }}, ${{ matrix.mage_target }})
     runs-on: ${{ matrix.os }}
     # A cold Go cache on the macOS runners can push these jobs past 60 minutes.
