@@ -37,11 +37,13 @@ func TestActionPolicyChangeAckEvent(t *testing.T) {
 func TestActionErrorAckEvents(t *testing.T) {
 	ts := time.Now().UTC()
 
-	// Action types that can be rejected by the uninstall gate must report the
-	// rejection in their ack, otherwise Fleet treats them as successfully applied.
+	// Action types that can be rejected by the uninstall gate or by their handler
+	// must report the rejection in their ack, otherwise Fleet treats them as
+	// successfully applied.
 	cases := map[string]Action{
 		"SETTINGS":        &ActionSettings{ActionID: "s1", ActionType: ActionTypeSettings, Err: errors.New("rejected")},
 		"POLICY_REASSIGN": &ActionPolicyReassign{ActionID: "pr1", ActionType: ActionTypePolicyReassign, Err: errors.New("rejected")},
+		"REVERT_UNENROLL": &ActionRevertUnenroll{ActionID: "ru1", ActionType: ActionTypeRevertUnenroll, Err: errors.New("rejected")},
 	}
 	for name, a := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -51,6 +53,31 @@ func TestActionErrorAckEvents(t *testing.T) {
 			assert.Equal(t, "rejected", *event.Error)
 		})
 	}
+}
+
+func TestActionRevertUnenrollRetryPersistence(t *testing.T) {
+	var _ RetryableAction = (*ActionRevertUnenroll)(nil)
+
+	// A REVERT_UNENROLL queued for a retry is persisted with the action queue and
+	// must keep its start time, retry attempt and target unenroll across a restart.
+	start := time.Now().UTC().Truncate(time.Second)
+	a := &ActionRevertUnenroll{ActionID: "r1", ActionType: ActionTypeRevertUnenroll, TargetUnenrollID: "ue1"}
+	a.SetStartTime(start)
+	a.SetRetryAttempt(2)
+
+	data, err := json.Marshal([]Action{a})
+	require.NoError(t, err)
+	var decoded Actions
+	require.NoError(t, json.Unmarshal(data, &decoded))
+	require.Len(t, decoded, 1)
+
+	got, ok := decoded[0].(*ActionRevertUnenroll)
+	require.True(t, ok, "expected *ActionRevertUnenroll, got %T", decoded[0])
+	gotStart, err := got.StartTime()
+	require.NoError(t, err)
+	assert.Equal(t, start, gotStart)
+	assert.Equal(t, 2, got.RetryAttempt())
+	assert.Equal(t, "ue1", got.TargetUnenrollID)
 }
 
 func TestActionSerialization(t *testing.T) {
