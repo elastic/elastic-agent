@@ -1,6 +1,6 @@
 module github.com/elastic/elastic-agent
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/Jeffail/gabs/v2 v2.7.0
