@@ -254,3 +254,31 @@ entries:
       file:
         name: 1795998274-update-otel-components-to-v0.166.0.yaml
         checksum: 03d9af9c3f30fb0eaa52125152e0f03fc91bb73e
+    - kind: bug-fix
+      summary: Fix shell completion and the handling of quoted arguments with spaces, such as tags, in the `elastic-agent` command on Linux.
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/18559
+      issue:
+        - https://github.com/elastic/elastic-agent/issues/18558
+      impact: ""
+      action: ""
+      timestamp: 1797249240
+      file:
+        name: 1797249240-quote-shell-wrapper-arguments.yaml
+        checksum: 0c23417f7f0c31c8c64bc16a84b677e6b37ceee9
+    - kind: enhancement
+      summary: Build FIPS artifacts with the native Go FIPS 140-3 module instead of Microsoft Go and OpenSSL, so they no longer use the OpenSSL FIPS provider or OpenSSL configuration.
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/18593
+      issue:
+        - https://github.com/elastic/elastic-agent/issues/18595
+      impact: ""
+      action: ""
+      timestamp: 1797340341
+      file:
+        name: 1797340341-fips-native-go-module.yaml
+        checksum: ccf916d28b284252411b2d78c0ba1f51a226d14b

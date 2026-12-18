@@ -241,6 +241,7 @@ Treat `gcp.cloud_run.job.task_index` as an integer.
 
 
 * Update OTel Collector components to v0.166.0. https://github.com/elastic/elastic-agent/pull/18291[#18291] 
+* Build FIPS artifacts with the native Go FIPS 140-3 module instead of Microsoft Go and OpenSSL, so they no longer use the OpenSSL FIPS provider or OpenSSL configuration. https://github.com/elastic/elastic-agent/pull/18593[#18593] https://github.com/elastic/elastic-agent/issues/18595[#18595]
 
 
 [discrete]
@@ -262,5 +263,6 @@ Treat `gcp.cloud_run.job.task_index` as an integer.
 
 
 * Fix a data race in the `verifier` receiver when it emits logs. https://github.com/elastic/elastic-agent/pull/17322[#17322]
+* Fix shell completion and the handling of quoted arguments with spaces, such as tags, in the `elastic-agent` command on Linux. https://github.com/elastic/elastic-agent/pull/18559[#18559] https://github.com/elastic/elastic-agent/issues/18558[#18558]
 
 // end 8.19.27 relnotes
