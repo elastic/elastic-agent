@@ -1,0 +1,13 @@
+kind: bug-fix
+
+summary: Stop restarting components when an agent.id condition is added to a policy
+
+description: |
+  The agent context provider slept about 200 ms before its first attempt to load the agent
+  information. Observe only waits 100 ms for newly started providers, so inputs with a condition
+  on ${agent.id} were removed and added back, restarting running components. The first load
+  attempt no longer waits.
+
+component: elastic-agent
+
+issue: https://github.com/elastic/elastic-agent/issues/18338
