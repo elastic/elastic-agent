@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths/pathstest"
+
 	"github.com/gofrs/uuid/v5"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/status"
 	"github.com/stretchr/testify/assert"
@@ -30,9 +32,9 @@ import (
 
 	"github.com/elastic/elastic-agent-client/v7/pkg/client"
 
-	"github.com/elastic/elastic-agent-libs/logp"
-	"github.com/elastic/elastic-agent-libs/logp/logptest"
-	"github.com/elastic/elastic-agent-libs/mapstr"
+	"github.com/elastic/beats/v7/pkg/logp"
+	"github.com/elastic/beats/v7/pkg/logp/logptest"
+	"github.com/elastic/beats/v7/pkg/mapstr"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/info"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/configuration"
@@ -930,13 +932,8 @@ func TestOTelManager_Logging(t *testing.T) {
 	const waitTimeForStop = 30 * time.Second
 
 	tmp := t.TempDir()
-	topPath, logsPath := paths.Top(), paths.Logs()
-	paths.SetTop(tmp)
-	paths.SetLogs(filepath.Join(tmp, "logs"))
-	t.Cleanup(func() {
-		paths.SetTop(topPath)
-		paths.SetLogs(logsPath)
-	})
+	pathstest.SetTop(t, tmp)
+	pathstest.SetLogs(t, filepath.Join(tmp, "logs"))
 
 	l, _ := loggertest.New("otel-manager")
 
@@ -971,7 +968,7 @@ func TestOTelManager_Logging(t *testing.T) {
 	m.Update(cfg, nil, logp.InfoLevel, nil)
 
 	// Normal collector logs must appear in the dedicated log file, not in the agent's own log.
-	logFileGlob := filepath.Join(paths.Home(), "logs", CollectorLogFileName+"-*.ndjson")
+	logFileGlob := filepath.Join(paths.BuildLogs(), CollectorLogFileName+"-*.ndjson")
 	assert.EventuallyWithT(t, func(collect *assert.CollectT) {
 		matches, globErr := filepath.Glob(logFileGlob)
 		require.NoError(collect, globErr)
@@ -986,7 +983,7 @@ func TestOTelManager_Logging(t *testing.T) {
 	}, time.Second*10, time.Second)
 
 	// Event-tagged lines must be routed to the collector's own events log file.
-	eventLogFileGlob := filepath.Join(paths.Home(), "logs", "events", CollectorLogFileName+"-event-log-*.ndjson")
+	eventLogFileGlob := filepath.Join(paths.BuildLogs(), "events", CollectorLogFileName+"-event-log-*.ndjson")
 	assert.EventuallyWithT(t, func(collect *assert.CollectT) {
 		matches, globErr := filepath.Glob(eventLogFileGlob)
 		require.NoError(collect, globErr)
@@ -1400,7 +1397,7 @@ func TestOTelManager_PortConflict(t *testing.T) {
 	go func() {
 		for {
 			select {
-			case <-m.Errors():
+			case <-m.Errors(): //nolint:errcheck // errors are ignored in this test
 			case <-m.WatchComponents(): // ensure we receive component updates
 			case <-ctx.Done():
 				return
@@ -1606,10 +1603,8 @@ func TestOTelManager_buildMergedConfig(t *testing.T) {
 func TestBuildMergedConfigPreservesComponentExtensions(t *testing.T) {
 	// Set a temp top path so injectDiagnosticsExtension can compute a valid
 	// socket path without side-effects on the real paths.
-	topPath := paths.Top()
 	tempTopPath := t.TempDir()
-	paths.SetTop(tempTopPath)
-	t.Cleanup(func() { paths.SetTop(topPath) })
+	pathstest.SetTop(t, tempTopPath)
 
 	m := &OTelManager{
 		healthCheckExtComponentID: "healthcheckv2/test",
@@ -1716,10 +1711,8 @@ func TestBuildMergedConfigPreservesComponentExtensions(t *testing.T) {
 // components (and therefore no component-generated extensions), the collector
 // config extensions are still preserved in the merged output.
 func TestBuildMergedConfigCollectorOnlyExtensions(t *testing.T) {
-	topPath := paths.Top()
 	tempTopPath := t.TempDir()
-	paths.SetTop(tempTopPath)
-	t.Cleanup(func() { paths.SetTop(topPath) })
+	pathstest.SetTop(t, tempTopPath)
 
 	m := &OTelManager{
 		healthCheckExtComponentID: "healthcheckv2/test",
@@ -2263,7 +2256,7 @@ func TestOTelManager_RestartOnLogLevelChange(t *testing.T) {
 			select {
 			case <-mgr.WatchCollector():
 			case <-mgr.WatchComponents():
-			case <-mgr.Errors():
+			case <-mgr.Errors(): //nolint:errcheck // errors are ignored in this test
 			case <-ctx.Done():
 				return
 			}
@@ -2914,11 +2907,11 @@ func TestMonitoringReceiverFileExporter(t *testing.T) {
 		require.NoError(t, err, "injectMonitoringReceiver should succeed")
 		result := mapstr.M(cfg.ToStringMap()).Flatten()
 
-		// The file exporter path must be in paths.Home()/logs/ — the same directory
+		// The file exporter path must be in paths.BuildLogs() — the same directory
 		// that MakeInternalFileOutput writes to and that the diagnostics collector walks.
-		expectedPath := filepath.Join(paths.Home(), "logs", internalTelemetryDiagnosticsFileName)
+		expectedPath := filepath.Join(paths.BuildLogs(), internalTelemetryDiagnosticsFileName)
 		assert.Equal(t, expectedPath, result["exporters."+fileExporterName+".path"],
-			"file exporter path should be in paths.Home()/logs/")
+			"file exporter path should be in paths.BuildLogs()")
 
 		// Records are written as OTLP JSON metrics — format: json uses the same metrics
 		// marshaler as the otlp_encoding extension, without needing a separate extension component.

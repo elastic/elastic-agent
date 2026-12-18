@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	atesting "github.com/elastic/elastic-agent/pkg/testing"
@@ -30,8 +31,33 @@ agent.upgrade.watcher:
 // Note: Not all versions or modes of the Elastic Agent respect this option
 // that is why the `WaitForNoWatcher` should also be used to ensure that the
 // watcher stops or is killed before continuing.
+//
+// This does not work for Fleet-managed agents: enrollment rewrites
+// elastic-agent.yml. Use ConfigureFleetWatcher after install instead.
 func ConfigureFastWatcher(ctx context.Context, f *atesting.Fixture) error {
 	return f.Configure(ctx, []byte(FastWatcherCfg))
+}
+
+// ConfigureFleetWatcher appends watcherCfg to the elastic-agent.yml of an
+// installed, Fleet-enrolled agent. It must be called after install, because
+// enrollment rewrites elastic-agent.yml.
+//
+// THIS IS A HACK: Fleet-managed agents are not meant to carry local settings in
+// elastic-agent.yml. It is needed because the upgrade watcher reads its
+// configuration only from that file; settings from the Fleet policy never
+// reach it.
+func ConfigureFleetWatcher(ctx context.Context, f *atesting.Fixture, watcherCfg string) error {
+	cfg, err := os.ReadFile(filepath.Join(f.WorkDir(), "elastic-agent.yml"))
+	if err != nil {
+		return fmt.Errorf("reading installed elastic-agent.yml: %w", err)
+	}
+	return f.Configure(ctx, append(cfg, "\n"+watcherCfg...))
+}
+
+// ConfigureFastFleetWatcher applies FastWatcherCfg to an installed,
+// Fleet-enrolled agent. See ConfigureFleetWatcher.
+func ConfigureFastFleetWatcher(ctx context.Context, f *atesting.Fixture) error {
+	return ConfigureFleetWatcher(ctx, f, FastWatcherCfg)
 }
 
 // WaitForWatchingState polls UpgradeDetails until the upgrade reaches

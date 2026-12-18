@@ -25,7 +25,7 @@ const (
 	// ShellWrapper is the wrapper that is installed.  The %s must
 	// be substituted with the appropriate top path.
 	ShellWrapperFmt = `#!/bin/sh
-exec %s/elastic-agent $@
+exec %s/elastic-agent "$@"
 `
 
 	// controlSocketRunSymlink is the path to the symlink that should be

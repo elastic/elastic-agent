@@ -6,7 +6,11 @@ package paths
 
 import (
 	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -147,5 +151,96 @@ func TestResolveControlSocket(t *testing.T) {
 			require.Equal(t, expecteSocketPath, controlSocketPath)
 		})
 
+	}
+}
+
+func TestShellWrapperFmt(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows does not install a shell wrapper")
+	}
+	installDir := t.TempDir()
+	// A NUL byte ends each argument because an argument can contain any other character.
+	fakeAgent := `#!/bin/sh
+for arg in "$@"; do printf '%s\0' "$arg"; done
+`
+	err := os.WriteFile(filepath.Join(installDir, BinaryName), []byte(fakeAgent), 0o755)
+	require.NoError(t, err)
+
+	wrapperPath := filepath.Join(t.TempDir(), "wrapper")
+	wrapper := strings.ReplaceAll(ShellWrapperFmt, "%s", installDir)
+	err = os.WriteFile(wrapperPath, []byte(wrapper), 0o755)
+	require.NoError(t, err)
+
+	tests := []struct {
+		name string
+		args []string
+	}{
+		{
+			name: "no arguments are passed as no arguments",
+			args: nil,
+		},
+		{
+			name: "simple arguments are passed unchanged",
+			args: []string{"status", "--output", "json"},
+		},
+		{
+			name: "a tag with a space stays one argument",
+			args: []string{"enroll", "--tag", "web prod"},
+		},
+		{
+			name: "several tags with spaces stay separate arguments",
+			args: []string{"enroll", "--tag", "web prod", "--tag", "eu west"},
+		},
+		{
+			name: "a value with several consecutive spaces is not collapsed",
+			args: []string{"--tag", "a   b"},
+		},
+		{
+			name: "a value with a tab and a newline is not split",
+			args: []string{"--tag", "a\tb\nc"},
+		},
+		{
+			name: "a header value with a space stays one argument",
+			args: []string{"enroll", "--header", "Authorization=Bearer abc def"},
+		},
+		{
+			name: "quotes inside a value are passed unchanged",
+			args: []string{"--tag", `"web prod"`, "--tag", `'eu west'`},
+		},
+		{
+			name: "glob characters are not expanded",
+			args: []string{"--tag", "*", "--tag", "elastic-agen?", "--tag", "[e]lastic-agent"},
+		},
+		{
+			name: "dollar signs are not expanded",
+			args: []string{"--tag", "$HOME", "--tag", "$@"},
+		},
+		{
+			name: "an empty argument at the end is kept for shell completion",
+			args: []string{"__complete", "status", ""},
+		},
+		{
+			name: "empty arguments in the middle are kept",
+			args: []string{"enroll", "", "", "status"},
+		},
+		{
+			name: "a value with only spaces is kept",
+			args: []string{"enroll", " ", "status"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cmd := exec.CommandContext(t.Context(), wrapperPath, tt.args...) //nolint:gosec // the arguments are fixed test values
+			// The working directory holds a file that the glob patterns match.
+			cmd.Dir = installDir
+			out, err := cmd.Output()
+			require.NoError(t, err)
+
+			var got []string
+			if len(out) > 0 {
+				got = strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+			}
+			assert.Equal(t, tt.args, got)
+		})
 	}
 }

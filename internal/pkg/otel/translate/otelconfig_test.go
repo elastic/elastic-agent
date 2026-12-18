@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths/pathstest"
+
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/status"
 	"github.com/stretchr/testify/require"
 
@@ -20,10 +22,10 @@ import (
 	"go.opentelemetry.io/collector/component/componentstatus"
 	"go.opentelemetry.io/collector/confmap"
 
+	"github.com/elastic/beats/v7/pkg/config"
+	"github.com/elastic/beats/v7/pkg/logp"
+	"github.com/elastic/beats/v7/pkg/mapstr"
 	"github.com/elastic/elastic-agent-client/v7/pkg/client"
-	"github.com/elastic/elastic-agent-libs/config"
-	"github.com/elastic/elastic-agent-libs/logp"
-	"github.com/elastic/elastic-agent-libs/mapstr"
 	internalConfig "github.com/elastic/elastic-agent/internal/pkg/config"
 
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/info"
@@ -541,6 +543,7 @@ func TestGetOtelConfig(t *testing.T) {
 			"path": map[string]any{
 				"home": paths.Components(),
 				"data": filepath.Join(paths.Run(), id),
+				"logs": paths.BuildComponentsLogs(),
 			},
 			"queue": map[string]any{
 				"mem": map[string]any{
@@ -716,6 +719,7 @@ func TestGetOtelConfig(t *testing.T) {
 			"path": map[string]any{
 				"home": paths.Components(),
 				"data": filepath.Join(paths.Run(), compID),
+				"logs": paths.BuildComponentsLogs(),
 			},
 			"queue": map[string]any{
 				"mem": map[string]any{
@@ -770,6 +774,7 @@ func TestGetOtelConfig(t *testing.T) {
 		"path": map[string]any{
 			"home": paths.Components(),
 			"data": filepath.Join(paths.Run(), "beat-metrics-monitoring"),
+			"logs": paths.BuildComponentsLogs(),
 		},
 		"queue": map[string]any{
 			"mem": map[string]any{
@@ -1077,6 +1082,7 @@ func TestGetOtelConfig(t *testing.T) {
 						"path": map[string]any{
 							"home": paths.Components(),
 							"data": filepath.Join(paths.Run(), "beat-metrics-monitoring"),
+							"logs": paths.BuildComponentsLogs(),
 						},
 						"queue": map[string]any{
 							"mem": map[string]any{
@@ -1167,6 +1173,7 @@ func TestGetOtelConfig(t *testing.T) {
 						"brokers":              []string{"127.0.0.1:9022"},
 						"topic_from_attribute": "topic",
 						"client_id":            "beats",
+						"dial_timeout":         30 * time.Second,
 						"metadata": map[string]any{
 							"refresh_interval": 10 * time.Minute,
 						},
@@ -1190,7 +1197,10 @@ func TestGetOtelConfig(t *testing.T) {
 								"sizer":         "items",
 								"min_size":      1600,
 							},
-							"queue_size": 3200,
+							"enabled":           true,
+							"queue_size":        3200,
+							"block_on_overflow": true,
+							"wait_for_result":   true,
 						},
 						"logs": map[string]any{
 							"encoding": "raw",
@@ -1280,8 +1290,9 @@ func TestGetOtelConfig(t *testing.T) {
 			expectedConfig: confmap.NewFromStringMap(map[string]any{
 				"exporters": map[string]any{
 					"kafka/_agent-component/default": map[string]any{
-						"brokers":   []string{"127.0.0.1:9022"},
-						"client_id": "beats",
+						"brokers":      []string{"127.0.0.1:9022"},
+						"client_id":    "beats",
+						"dial_timeout": 30 * time.Second,
 						"logs": map[string]any{
 							"topic":    "static-topic",
 							"encoding": "raw",
@@ -1309,7 +1320,10 @@ func TestGetOtelConfig(t *testing.T) {
 								"sizer":         "items",
 								"min_size":      1600,
 							},
-							"queue_size": 3200,
+							"enabled":           true,
+							"queue_size":        3200,
+							"block_on_overflow": true,
+							"wait_for_result":   true,
 						},
 						"timeout": 10 * time.Second,
 						"record_partitioner": map[string]any{
@@ -1388,8 +1402,9 @@ func TestGetOtelConfig(t *testing.T) {
 			expectedConfig: confmap.NewFromStringMap(map[string]any{
 				"exporters": map[string]any{
 					"kafka/_agent-component/default": map[string]any{
-						"brokers":   []string{"127.0.0.1:9022"},
-						"client_id": "beats",
+						"brokers":      []string{"127.0.0.1:9022"},
+						"client_id":    "beats",
+						"dial_timeout": 30 * time.Second,
 						"logs": map[string]any{
 							"topic":    "static-topic",
 							"encoding": "raw",
@@ -1417,7 +1432,10 @@ func TestGetOtelConfig(t *testing.T) {
 								"sizer":         "items",
 								"min_size":      1600,
 							},
-							"queue_size": 3200,
+							"enabled":           true,
+							"queue_size":        3200,
+							"block_on_overflow": true,
+							"wait_for_result":   true,
 						},
 						"timeout": 10 * time.Second,
 						"record_partitioner": map[string]any{
@@ -1534,8 +1552,9 @@ func TestGetOtelConfig(t *testing.T) {
 			expectedConfig: confmap.NewFromStringMap(map[string]any{
 				"exporters": map[string]any{
 					"kafka/_agent-component/default": map[string]any{
-						"brokers":   []string{"127.0.0.1:9022"},
-						"client_id": "beats",
+						"brokers":      []string{"127.0.0.1:9022"},
+						"client_id":    "beats",
+						"dial_timeout": 30 * time.Second,
 						"logs": map[string]any{
 							"topic":    "static-topic",
 							"encoding": "raw",
@@ -1563,7 +1582,10 @@ func TestGetOtelConfig(t *testing.T) {
 								"sizer":         "items",
 								"min_size":      1600,
 							},
-							"queue_size": 3200,
+							"enabled":           true,
+							"queue_size":        3200,
+							"block_on_overflow": true,
+							"wait_for_result":   true,
 						},
 						"timeout": 10 * time.Second,
 						"record_partitioner": map[string]any{
@@ -1571,8 +1593,9 @@ func TestGetOtelConfig(t *testing.T) {
 						},
 					},
 					"kafka/_agent-component/monitoring": map[string]any{
-						"brokers":   []string{"127.0.0.1:9023"},
-						"client_id": "beats",
+						"brokers":      []string{"127.0.0.1:9023"},
+						"client_id":    "beats",
+						"dial_timeout": 30 * time.Second,
 						"logs": map[string]any{
 							"topic":    "monitoring-topic",
 							"encoding": "raw",
@@ -1600,7 +1623,10 @@ func TestGetOtelConfig(t *testing.T) {
 								"sizer":         "items",
 								"min_size":      1600,
 							},
-							"queue_size": 3200,
+							"enabled":           true,
+							"queue_size":        3200,
+							"block_on_overflow": true,
+							"wait_for_result":   true,
 						},
 						"timeout": 10 * time.Second,
 						"record_partitioner": map[string]any{
@@ -1643,6 +1669,7 @@ func TestGetOtelConfig(t *testing.T) {
 						"path": map[string]any{
 							"home": paths.Components(),
 							"data": filepath.Join(paths.Run(), "beat-metrics-monitoring2"),
+							"logs": paths.BuildComponentsLogs(),
 						},
 						"queue": map[string]any{
 							"mem": map[string]any{
@@ -1842,6 +1869,7 @@ func TestGetOtelConfig(t *testing.T) {
 						"path": map[string]any{
 							"home": paths.Components(),
 							"data": filepath.Join(paths.Run(), "beat-metrics-monitoring"),
+							"logs": paths.BuildComponentsLogs(),
 						},
 						"queue": map[string]any{
 							"mem": map[string]any{
@@ -1958,6 +1986,7 @@ func TestGetOtelConfig(t *testing.T) {
 						"path": map[string]any{
 							"home": paths.Components(),
 							"data": filepath.Join(paths.Run(), "system-metrics"),
+							"logs": paths.BuildComponentsLogs(),
 						},
 						"queue": map[string]any{
 							"mem": map[string]any{
@@ -2936,7 +2965,13 @@ func TestGetReceiversConfigForComponent(t *testing.T) {
 			assert.True(t, ok, "receiver config should be a map")
 
 			// Verify configuration section presence
-			assert.Contains(t, receiverConfig, "path", "path config should be present")
+			// Beat receivers write their files next to the logs of the running build, so the files they write
+			// directly, e.g. request traces, are collected with them.
+			assert.Equal(t, map[string]any{
+				"home": paths.Components(),
+				"data": BeatDataPath(tt.component.ID),
+				"logs": paths.BuildComponentsLogs(),
+			}, receiverConfig["path"])
 			assert.Contains(t, receiverConfig, "logging", "logging config should be present")
 			assert.Contains(t, receiverConfig, tt.expectedBeatName, fmt.Sprintf("%s config should be present", tt.expectedBeatName))
 
@@ -3980,8 +4015,9 @@ func TestUnitToExporterConfig(t *testing.T) {
 			exporterType: kafkaExporterType,
 			outputName:   "default",
 			expectedExporterCfg: map[string]any{
-				"brokers":   []string{"127.0.0.1:9092"},
-				"client_id": "beats",
+				"brokers":      []string{"127.0.0.1:9092"},
+				"client_id":    "beats",
+				"dial_timeout": 30 * time.Second,
 				"logs": map[string]any{
 					"topic":    "my-topic",
 					"encoding": "raw",
@@ -4009,7 +4045,10 @@ func TestUnitToExporterConfig(t *testing.T) {
 						"min_size":      1600,
 						"sizer":         "items",
 					},
-					"queue_size": 3200,
+					"enabled":           true,
+					"queue_size":        3200,
+					"block_on_overflow": true,
+					"wait_for_result":   true,
 				},
 				"timeout": 10 * time.Second,
 				"record_partitioner": map[string]any{
@@ -4044,8 +4083,9 @@ func TestUnitToExporterConfig(t *testing.T) {
 			exporterType: kafkaExporterType,
 			outputName:   "default",
 			expectedExporterCfg: map[string]any{
-				"brokers":   []string{"127.0.0.1:9092"},
-				"client_id": "beats",
+				"brokers":      []string{"127.0.0.1:9092"},
+				"client_id":    "beats",
+				"dial_timeout": 30 * time.Second,
 				"logs": map[string]any{
 					"topic":    "my-topic",
 					"encoding": "raw",
@@ -4073,7 +4113,10 @@ func TestUnitToExporterConfig(t *testing.T) {
 						"min_size":      1600,
 						"sizer":         "items",
 					},
-					"queue_size": 3200,
+					"enabled":           true,
+					"queue_size":        3200,
+					"block_on_overflow": true,
+					"wait_for_result":   true,
 				},
 				"timeout": 10 * time.Second,
 				"record_partitioner": map[string]any{
@@ -4107,8 +4150,9 @@ func TestUnitToExporterConfig(t *testing.T) {
 			exporterType: kafkaExporterType,
 			outputName:   "default",
 			expectedExporterCfg: map[string]any{
-				"brokers":   []string{"127.0.0.1:9092"},
-				"client_id": "beats",
+				"brokers":      []string{"127.0.0.1:9092"},
+				"client_id":    "beats",
+				"dial_timeout": 30 * time.Second,
 				"logs": map[string]any{
 					"topic":    "my-topic",
 					"encoding": "raw",
@@ -4136,7 +4180,10 @@ func TestUnitToExporterConfig(t *testing.T) {
 						"min_size":      1600,
 						"sizer":         "items",
 					},
-					"queue_size": 3200,
+					"enabled":           true,
+					"queue_size":        3200,
+					"block_on_overflow": true,
+					"wait_for_result":   true,
 				},
 				"timeout": 10 * time.Second,
 				"record_partitioner": map[string]any{
@@ -4613,4 +4660,52 @@ func TestGetReceiversConfigHostnameOverride(t *testing.T) {
 				"receiver %s: hostname should not be present when env var is unset", id)
 		}
 	})
+}
+
+// TestGetReceiversConfigPathsContract pins the paths of beat receivers in a container, where the home is
+// unversioned: a home and a data path, no logs path. Files receivers write directly therefore resolve to the
+// default logs path. Versioned homes are covered by TestGetReceiversConfigForComponent.
+func TestGetReceiversConfigPathsContract(t *testing.T) {
+	pathstest.SetVersionHome(t, false)
+
+	comp := &component.Component{
+		ID:        "filestream-paths-contract-test",
+		InputType: "filestream",
+		InputSpec: &component.InputRuntimeSpec{
+			BinaryName: "elastic-otel-collector",
+			Spec: component.InputSpec{
+				Name: "filestream",
+				Command: &component.CommandSpec{
+					Args: []string{"filebeat"},
+				},
+			},
+		},
+		Units: []component.Unit{
+			{
+				ID:   "filestream-paths-contract-unit",
+				Type: client.UnitTypeInput,
+				Config: component.MustExpectedConfig(map[string]any{
+					"streams": []any{
+						map[string]any{
+							"id":    "stream-1",
+							"paths": []any{"/var/log/*.log"},
+						},
+					},
+				}),
+			},
+		},
+	}
+
+	result, err := getReceiversConfigForComponent(comp, &info.AgentInfo{}, false, nil)
+	require.NoError(t, err)
+	require.NotEmpty(t, result)
+
+	for id, raw := range result {
+		cfg, ok := raw.(map[string]any)
+		require.True(t, ok, "receiver %s: config is not a map", id)
+		assert.Equal(t, map[string]any{
+			"home": paths.Components(),
+			"data": BeatDataPath(comp.ID),
+		}, cfg["path"], "receiver %s: unexpected paths", id)
+	}
 }

@@ -610,7 +610,8 @@ that passes locally can flake weeks later, so keep these in mind:
 
 - **Poll what you assert.** Wait for the value the assertion needs, not a weaker proxy: a file existing is not it having
   content, and a successful Kibana policy update is not the agent having applied it (wait for the applied revision
-  with `tools.IsMinPolicyRevision`, using the revision returned by the update and comparing with `>=`).
+  with `tools.IsPolicyRevision`, using the revision returned by the update). Don't loosen an exact wait to `>=`: a
+  revision that never matches means something else changed the policy, which is a concurrency problem to fix.
 - **Read agent-local state locally.** The agent's document in Fleet only advances on check-in, which a test can't
   force. If the value is in `elastic-agent status` (`Fixture.ExecStatus`), poll that.
 - **Budgets need headroom over the intervals that bound them.** Fleet Server's check-in long poll is 5 minutes by
@@ -630,7 +631,9 @@ that passes locally can flake weeks later, so keep these in mind:
   degraded at a nondeterministic moment. Use `integration.StartMockES` for a placeholder output, or
   `Fixture.IsHealthyOrDegradedFromOutput`.
 - **Isolate from other tests.** Use `info.Namespace` for data, give cluster-global Elasticsearch objects test-specific
-  names, avoid fixed ports, and don't modify shared Fleet objects such as `fleet-default-output` on the shared stack.
+  names, avoid fixed ports, and don't modify shared Fleet objects such as `fleet-default-output` on the shared stack:
+  updating one creates a new revision of every policy that uses it. Create your own instead, for example with
+  `fleettools.CreateESOutputLikeDefault`.
   Register cleanup with `t.Cleanup` so it also runs on failure, so a failed test doesn't leave an installed agent behind.
 - **Use the fixture.** Install and manage the agent with `Fixture` (`Install`, `Configure`, `Exec`) instead of
   starting the binary by hand, so diagnostics are collected on failure.
