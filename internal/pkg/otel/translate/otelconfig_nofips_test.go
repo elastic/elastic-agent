@@ -84,7 +84,7 @@ func TestBeatsAuthExtensionKerberos(t *testing.T) {
 
 func TestGetOtelConfigKafkaOAuth2(t *testing.T) {
 	agentInfo := &proto.AgentInfo{Id: "agent-1"}
-	beatProcessorID := "beat/_agent-component/beat-metrics-monitoring"
+	beatProcessorID := testBeatProcessorID(t, GetDefaultProcessors("metricbeat"))
 	beatMetricsConfig := map[string]any{
 		"id":         "test",
 		"use_output": "default",
