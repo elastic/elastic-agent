@@ -2659,6 +2659,7 @@ func (c *Coordinator) applyOTelUpdate(components []component.Component) {
 		AgentLogLevel:    c.state.LogLevel,
 		Components:       components,
 		Hostname:         c.hostname,
+		AgentTags:        c.eventTags(),
 	})
 }
 
@@ -2905,12 +2906,18 @@ func (c *Coordinator) generateComponentModel() (err error) {
 	return nil
 }
 
+// eventTags returns the agent tags to add to events, which are only added when the include_tags_in_events feature
+// is enabled. The tags change at runtime, so they must only be read on the Coordinator goroutine.
+func (c *Coordinator) eventTags() []string {
+	if !features.IncludeTagsInEvents() {
+		return nil
+	}
+	return c.agentInfo.GetTags()
+}
+
 // componentAgentInfo returns the agent info for every component.
 func (c *Coordinator) componentAgentInfo() *proto.AgentInfo {
-	var tags []string
-	if features.IncludeTagsInEvents() {
-		tags = c.agentInfo.GetTags()
-	}
+	tags := c.eventTags()
 	return &proto.AgentInfo{
 		Id:           c.agentInfo.AgentID(),
 		Version:      c.agentInfo.Version(),
