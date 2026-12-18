@@ -1,0 +1,4 @@
+kind: enhancement
+summary: Accept a comma separated list of hosts in --fleet-server-es and FLEET_SERVER_ELASTICSEARCH_HOST
+component: elastic-agent
+issue: https://github.com/elastic/elastic-agent/issues/4958
