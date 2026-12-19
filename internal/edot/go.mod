@@ -5,7 +5,7 @@ go 1.27.5
 replace github.com/elastic/elastic-agent => ../../
 
 require (
-	github.com/elastic/beats/v7 v7.0.0-alpha2.0.20261217230347-e0f336f9970b
+	github.com/elastic/beats/v7 v7.0.0-alpha2.0.20261218185602-a515f650fc8f
 	github.com/elastic/elastic-agent v0.0.0-00010101000000-000000000000
 	github.com/elastic/opentelemetry-collector-components/connector/elasticapmconnector v0.83.0
 	github.com/elastic/opentelemetry-collector-components/extension/apikeyauthextension v0.83.0
