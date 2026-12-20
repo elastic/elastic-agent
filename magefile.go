@@ -4252,7 +4252,13 @@ func (Otel) OsquerybeatCrossBuildExt(ctx context.Context) error {
 	// PLATFORMS it would rebuild the osquery extension for every default
 	// platform, not the host-only set our own magefile computed.
 	cfg := devtools.SettingsFromContext(ctx)
+	//
+	// BEAT_NAME must be set for the same reason. The package pipelines export
+	// BEAT_NAME=elastic-agent, which the child would inherit. Under FIPS, beats
+	// skips the cross-build, without a message, for any beat that is not in its
+	// FIPS list, so no extension would be built.
 	env := map[string]string{
+		"BEAT_NAME": "osquerybeat",
 		"PLATFORMS": strings.Join(cfg.GetPlatforms().Names(), " "),
 	}
 	if _, err := sh.Exec(env, os.Stdout, os.Stderr, "mage", "-d", osquerybeatDir, "crossBuildExt"); err != nil {
