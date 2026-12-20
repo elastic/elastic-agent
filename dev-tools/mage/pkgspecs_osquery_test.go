@@ -58,3 +58,35 @@ func TestFIPSSpecs_osquery_files(t *testing.T) {
 		require.NotZero(t, found, "no FIPS spec found for %s %s %q", tc.spec, tc.os, tc.variant)
 	}
 }
+
+// The osquery files that the FIPS agent packages take from the core archive
+// are optional, so that package builds with a core from a manifest, which
+// predates them, pass. The non-FIPS packages must keep them required.
+func TestSpecs_osquery_files_optional_in_FIPS_only(t *testing.T) {
+	pkgs, err := LoadSpecs("../packaging/packages.yml")
+	require.NoError(t, err, "loading package specs")
+
+	osqueryFile := func(name string, f PackageFile) bool {
+		fromCore := strings.Contains(f.Source, "build/core/extracted")
+		isOsquery := strings.Contains(name, "osquery") || strings.HasSuffix(name, "certs.pem") || strings.HasSuffix(name, "/lenses")
+		return fromCore && isOsquery
+	}
+
+	var fipsFiles, nonFIPSFiles int
+	for _, s := range pkgs["elastic_agent_packaging"] {
+		for name, f := range s.Spec.Files {
+			if !osqueryFile(name, f) {
+				continue
+			}
+			if s.Spec.FIPS {
+				fipsFiles++
+				require.True(t, f.SkipOnMissing, "FIPS %s %q: %s must be optional", s.OS, s.Spec.DockerVariant, name)
+				continue
+			}
+			nonFIPSFiles++
+			require.False(t, f.SkipOnMissing, "non-FIPS %s %q: %s must be required", s.OS, s.Spec.DockerVariant, name)
+		}
+	}
+	require.NotZero(t, fipsFiles, "no osquery files found in the FIPS agent specs")
+	require.NotZero(t, nonFIPSFiles, "no osquery files found in the non-FIPS agent specs")
+}

@@ -565,6 +565,50 @@ shared:
       source: '{{ repo.RootDir }}/beats/x-pack/osquerybeat/ext/osquery-extension/build/golang-crossbuild/osquery-extension-{{.GOOS}}-{{.Platform.Arch}}{{.BinaryExt}}'
       mode: 0755
 
+  # Optional variants of the osquery files that come from the core archive, used
+  # by the FIPS agent packages only.
+  #
+  # The elastic-agent-package CI steps that take the core from a manifest use the
+  # core published from main. That core was built before the FIPS agent contained
+  # osquery, so it has no osquery files and the package build fails on the first
+  # missing file. Marking the files optional lets those builds pass until a
+  # published core has them.
+  #
+  # The cost: a FIPS package built from a core without osquery silently has no
+  # osquery. Packages built from a core compiled in the same checkout always have
+  # it, and checkFIPS in dev-tools/packaging/testing/package_test.go fails if a
+  # package built that way lacks the extension. Once the published cores contain
+  # the files, replace these with the required entries above.
+  - &osquerybeat_osquery_certs_optional
+    'data/{{.BeatName}}-{{ core_commit_short }}/components/certs/certs.pem':
+      source: '{{ repo.RootDir }}/build/core/extracted/{{.GOOS}}-{{.Platform.Arch}}/components/certs/certs.pem'
+      mode: 0640
+      skip_on_missing: true
+
+  - &osquerybeat_osquery_lenses_optional
+    'data/{{.BeatName}}-{{ core_commit_short }}/components/lenses':
+      source: '{{ repo.RootDir }}/build/core/extracted/{{.GOOS}}-{{.Platform.Arch}}/components/lenses'
+      preserve_mode: true
+      skip_on_missing: true
+
+  - &osquerybeat_osqueryd_optional
+    'data/{{.BeatName}}-{{ core_commit_short }}/components/osqueryd{{.BinaryExt}}':
+      source: '{{ repo.RootDir }}/build/core/extracted/{{.GOOS}}-{{.Platform.Arch}}/components/osqueryd{{.BinaryExt}}'
+      mode: 0755
+      skip_on_missing: true
+
+  - &osquerybeat_extension_optional
+    'data/{{.BeatName}}-{{ core_commit_short }}/components/osquery-extension.ext':
+      source: '{{ repo.RootDir }}/build/core/extracted/{{.GOOS}}-{{.Platform.Arch}}/components/osquery-extension.ext'
+      mode: 0755
+      skip_on_missing: true
+
+  - &osquerybeat_extension_windows_optional
+    'data/{{.BeatName}}-{{ core_commit_short }}/components/osquery-extension{{.BinaryExt}}':
+      source: '{{ repo.RootDir }}/build/core/extracted/{{.GOOS}}-{{.Platform.Arch}}/components/osquery-extension{{.BinaryExt}}'
+      mode: 0755
+      skip_on_missing: true
+
   # Binary package spec (tar.gz for linux) for community beats.
   - &agent_binary_spec_no_component_files
     <<: *common
@@ -584,7 +628,7 @@ shared:
   - &agent_binary_fips_spec
     <<: [*elastic_agent_fips_components, *common_fips]
     files:
-      <<: [*osquerybeat_extension, *osquerybeat_osqueryd, *osquerybeat_osquery_lenses, *osquerybeat_osquery_certs, *metricbeat_lightweight_module, *agent_otel_collector_binary_spec, *agent_unpacked_components_files, *agent_binary_files]
+      <<: [*osquerybeat_extension_optional, *osquerybeat_osqueryd_optional, *osquerybeat_osquery_lenses_optional, *osquerybeat_osquery_certs_optional, *metricbeat_lightweight_module, *agent_otel_collector_binary_spec, *agent_unpacked_components_files, *agent_binary_files]
       NOTICE.txt:
         source: '{{ repo.RootDir }}/NOTICE-fips.txt'
         mode: 0644
@@ -621,7 +665,7 @@ shared:
   - &agent_windows_binary_fips_spec
     <<: [*elastic_agent_fips_components, *common_fips]
     files:
-      <<: [*agent_windows_otel_scripts_samples, *osquerybeat_extension_windows, *osquerybeat_osqueryd, *osquerybeat_osquery_certs, *metricbeat_lightweight_module, *agent_otel_collector_binary_spec, *agent_unpacked_windows_components_files, *agent_binary_files]
+      <<: [*agent_windows_otel_scripts_samples, *osquerybeat_extension_windows_optional, *osquerybeat_osqueryd_optional, *osquerybeat_osquery_certs_optional, *metricbeat_lightweight_module, *agent_otel_collector_binary_spec, *agent_unpacked_windows_components_files, *agent_binary_files]
     NOTICE.txt:
       source: '{{ repo.RootDir }}/NOTICE-fips.txt'
       mode: 0644
