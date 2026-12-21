@@ -300,7 +300,7 @@ When Elastic Agent translates an Elasticsearch output for the OTel runtime, requ
 The `flush::interval` config is ignored when using `sending_queue` ({applies_to}`stack: ga 9.3`) or when the `batcher::enabled` config ({applies_to}`stack: removed 9.3`) is explicitly set.
 :::
 
-The [`include_source_on_error`](https://www.elastic.co/docs/api/elasticsearch/operation/operation-bulk#operation-bulk-include_source_on_error) query parameter allows users to receive the source document in the error response if there were parsing errors in the bulk request. In the exporter, the equivalent configuration is also named `include_source_on_error`.
+The [`include_source_on_error`](https://www.elastic.co/docs/api/elasticsearch/operation/operation-bulk#query-include_source_on_error) query parameter allows users to receive the source document in the error response if there were parsing errors in the bulk request. In the exporter, the equivalent configuration is also named `include_source_on_error`.
 
 - `include_source_on_error`:
   - `true`: Turns on bulk index responses to include source document on error.
