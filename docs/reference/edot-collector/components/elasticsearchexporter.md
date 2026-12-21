@@ -149,7 +149,7 @@ The exporter uses the `otel` mapping mode by default. In this mode, the {{es}} E
 :::{note}
 The exporter supports other mapping modes (`ecs`, `bodymap`, `none`, `raw`), but using these modes is not officially supported by {{agent}}. To select the mapping mode of a request, use the `X-Elastic-Mapping-Mode` client metadata key or the `elastic.mapping.mode` scope attribute. Use `mapping::allowed_modes` to restrict the modes that can be selected.
 
-{applies_to}`stack: removed 9.5` The `mapping::mode` setting is removed in versions 9.5.8, 9.6.1, and later. If your configuration sets it, remove the setting. Otherwise, the Collector fails to start.
+{applies_to}`stack: removed 9.5` The `mapping::mode` setting is removed in versions 9.5.7, 9.6.0, and later. If your configuration sets it, remove the setting. Otherwise, the Collector fails to start.
 :::
 
 ## Document routing
@@ -283,12 +283,12 @@ The {{es}} exporter uses the [{{es}} Bulk API](https://www.elastic.co/docs/api/d
 | `flush::bytes` | `5000000` | Write buffer flush size limit before compression. A bulk request are sent immediately when its buffer exceeds this limit. This value should be much lower than Elasticsearch's `http.max_content_length` config to avoid HTTP 413 Entity Too Large error. Keep this value under 5 MB. |
 | `flush::interval` | `10s` | Write buffer flush time limit. |
 | `retry::enabled` | `true` | Turns on or off request retry on error. Failed requests are retried with exponential backoff. |
-| `retry::max_requests` | - | {applies_to}`stack: removed 9.5` Removed in versions 9.5.8, 9.6.1, and later. Number of HTTP request retries including the initial attempt. If set, `retry::max_retries` is set to `max_requests - 1`. Use `retry::max_retries` instead. |
+| `retry::max_requests` | - | {applies_to}`stack: removed 9.5` Removed in versions 9.5.7, 9.6.0, and later. Number of HTTP request retries including the initial attempt. If set, `retry::max_retries` is set to `max_requests - 1`. Use `retry::max_retries` instead. |
 | `retry::max_retries` | `2` | Number of HTTP request retries. To turn off retries, set `retry::enabled` to `false` instead of setting `max_retries` to `0`. |
 | `retry::initial_interval` | `100ms` | Initial waiting time if an HTTP request failed. |
 | `retry::max_interval` | `1m` | Max waiting time if an HTTP request failed. |
-| `retry::retry_on_status` | `[400, 401, 403, 404, 409, 429, 500, 502, 503, 504]` | Status codes that trigger request-level retries. In versions earlier than 9.5.8 and 9.6.1, the default is `[429]`. |
-| `retry::retry_on_document_status` | `[429, 500, 502, 503, 504]` | Status codes that trigger retries for failed documents in a successful bulk HTTP response. In versions earlier than 9.5.8 and 9.6.1, it defaults to the value of `retry::retry_on_status`. |
+| `retry::retry_on_status` | `[400, 401, 403, 404, 409, 429, 500, 502, 503, 504]` | Status codes that trigger request-level retries. In versions earlier than 9.5.8 and 9.6.0, the default is `[429]`. |
+| `retry::retry_on_document_status` | `[429, 500, 502, 503, 504]` | Status codes that trigger retries for failed documents in a successful bulk HTTP response. In versions earlier than 9.5.8 and 9.6.0, it defaults to the value of `retry::retry_on_status`. |
 
 {applies_to}`stack: ga 9.5.8` The exporter defaults to at-least-once delivery: besides the status codes in the previous table, it retries requests that fail with a transport error or an HTTP client timeout. Timeouts are always retried. Retries can produce duplicate documents.
 
