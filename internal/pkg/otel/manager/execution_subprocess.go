@@ -28,7 +28,7 @@ import (
 	"go.opentelemetry.io/collector/confmap"
 	"go.uber.org/zap/zapcore"
 
-	"github.com/elastic/elastic-agent-libs/logp"
+	"github.com/elastic/beats/v7/pkg/logp"
 
 	"github.com/elastic/elastic-agent/internal/pkg/otel/monitoring"
 	runtimeLogger "github.com/elastic/elastic-agent/pkg/component/runtime"
@@ -309,8 +309,11 @@ func (r *subprocessExecution) getCollectorPorts() (healthCheckPort int, metricsP
 }
 
 func removeManagedHealthCheckExtensionStatus(status *otelstatus.AggregateStatus, healthCheckExtensionID string) {
+	if status == nil || status.ComponentStatusMap == nil {
+		return
+	}
 	extensions, exists := status.ComponentStatusMap["extensions"]
-	if !exists {
+	if !exists || extensions == nil || extensions.ComponentStatusMap == nil {
 		return
 	}
 

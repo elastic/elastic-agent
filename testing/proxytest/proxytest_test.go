@@ -19,7 +19,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/elastic/elastic-agent-libs/testing/certutil"
+	"github.com/elastic/beats/v7/pkg/testing/certutil"
 )
 
 func TestProxy(t *testing.T) {
@@ -234,6 +234,10 @@ func TestHTTPSProxy(t *testing.T) {
 	targetHost := "not-a-server.co"
 	proxy, client, target := prepareMTLSProxyAndTargetServer(t, targetHost)
 	t.Cleanup(func() {
+		// Proxy.Close waits for all requests to finish, and the proxy serves a
+		// CONNECT tunnel until the client closes it. Close the client's idle
+		// connections first so a tunnel kept alive for reuse doesn't block it.
+		client.CloseIdleConnections()
 		proxy.Close()
 		target.Close()
 	})

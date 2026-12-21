@@ -19,7 +19,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/elastic/elastic-agent-libs/redact"
+	"github.com/elastic/beats/v7/pkg/redact"
 	"github.com/elastic/elastic-agent/pkg/control/v2/client"
 	"github.com/elastic/elastic-agent/pkg/core/logger"
 	"github.com/elastic/go-ucfg"
@@ -39,6 +39,10 @@ const (
 	agentName             = "elastic-agent"
 	redactionMarkerPrefix = "__mark_redact_"
 	redactionRouteKey     = "routekey"
+	// redactionSecretPathsKey is the policy field that lists the paths of the
+	// secrets in the policy. It contains paths, not secret values, so it is kept
+	// even though its name contains "secret".
+	redactionSecretPathsKey = "secret_paths"
 )
 
 var redactionHeaderValueKeys = []string{
@@ -356,7 +360,7 @@ func RedactOpts(w io.Writer) []redact.RedactOption {
 	return []redact.RedactOption{
 		redact.WithErrorOutput(w),
 		redact.WithMarkerPrefix(redactionMarkerPrefix),
-		redact.WithIgnoreKeys(redactionRouteKey),
+		redact.WithIgnoreKeys(redactionRouteKey, redactionSecretPathsKey),
 		redact.WithHeaderValueKeys(redactionHeaderValueKeys...),
 	}
 }

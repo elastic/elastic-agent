@@ -189,7 +189,10 @@ func DownloadComponents(ctx context.Context, expectedBinaries []packaging.Binary
 type ResolvedPackage struct {
 	Name          string
 	ActualVersion string
-	URLs          []string
+	// URLs are the files to download for the package: the artifact itself and its sha512 checksum.
+	// The .asc signature is deliberately not included: nothing in packaging verifies it, and DRA
+	// does not reliably publish it (the manifest lists asc_url even when the file returns 404).
+	URLs []string
 }
 
 func ResolveManifestPackage(project Project, spec packaging.BinarySpec, dependencyVersion string, platform string) (*ResolvedPackage, error) {
@@ -209,7 +212,7 @@ func ResolveManifestPackage(project Project, spec packaging.BinarySpec, dependen
 		return &ResolvedPackage{
 			Name:          packageName,
 			ActualVersion: dependencyVersion,
-			URLs:          []string{exactMatch.URL, exactMatch.ShaURL, exactMatch.AscURL},
+			URLs:          []string{exactMatch.URL, exactMatch.ShaURL},
 		}, nil
 	}
 
@@ -264,7 +267,7 @@ func resolveManifestPackageUsingRelaxedVersion(project Project, spec packaging.B
 			return &ResolvedPackage{
 				Name:          pkgName,
 				ActualVersion: submatches[1],
-				URLs:          []string{pkg.URL, pkg.ShaURL, pkg.AscURL},
+				URLs:          []string{pkg.URL, pkg.ShaURL},
 			}, nil
 		}
 	}

@@ -45,6 +45,10 @@ linters:
     forbidigo:
       forbid:
         - pattern: fmt.Print.*
+        - pattern: ^fleettools\.DefaultFleetOutputID$
+          msg: "tests share the default Fleet output, do not use it: updating it changes the revision of every test's policy, use fleettools.CreateESOutputLikeDefault"
+        - pattern: ^paths\.(SetTop|SetConfig|SetLogs|SetDownloads|SetInstall|SetInstallNamespace|SetControlSocket|SetDiagnosticsExtensionSocket|SetVersionHome)$
+          msg: "tests must restore the global paths, use the pathstest helpers (add one if the setter has none)"
       exclude-godoc-examples: true
     gomoddirectives:
       replace-allow-list:
@@ -101,6 +105,14 @@ linters:
       - linters:
           - forbidigo
         path: (.*magefile.go|.*dev-tools/mage/.*)
+      - linters:
+          - forbidigo
+        path-except: "testing/integration/"
+        text: "tests share the default Fleet output"
+      - linters:
+          - forbidigo
+        path-except: "_test\\.go$"
+        text: "tests must restore the global paths"
     paths:
       - third_party$
       - builtin$

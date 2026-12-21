@@ -11,7 +11,7 @@ common:
         project-id: "elastic-observability-ci"
         project-number: "911195782929"
   - sparse_checkout_plugin: &sparse_checkout_plugin
-      sparse-checkout#v1.6.0:
+      sparse-checkout#v1.11.0:
         paths:
         - .buildkite
         - .go-version
@@ -22,14 +22,14 @@ env:
 
   # The following images are defined here and their values will be updated by updatecli
   # Please do not change them manually.
-  IMAGE_UBUNTU_2204_X86_64: "platform-ingest-elastic-agent-ubuntu-2204-1791307568"
-  IMAGE_UBUNTU_2204_ARM_64: "platform-ingest-elastic-agent-ubuntu-2204-aarch64-1791307568"
-  IMAGE_WIN_2016: "platform-ingest-elastic-agent-windows-2016-1791307568"
-  IMAGE_WIN_2022: "platform-ingest-elastic-agent-windows-2022-1791307568"
+  IMAGE_UBUNTU_2204_X86_64: "platform-ingest-elastic-agent-ubuntu-2204-1797296505"
+  IMAGE_UBUNTU_2204_ARM_64: "platform-ingest-elastic-agent-ubuntu-2204-aarch64-1797296505"
+  IMAGE_WIN_2016: "platform-ingest-elastic-agent-windows-2016-1797296505"
+  IMAGE_WIN_2022: "platform-ingest-elastic-agent-windows-2022-1797296505"
   IMAGE_WIN_10: "platform-ingest-elastic-agent-windows-10-pro"
   IMAGE_WIN_11: "platform-ingest-elastic-agent-windows-11-pro"
-  IMAGE_WIN_10_VERSION: "1.0.1791307568"
-  IMAGE_WIN_11_VERSION: "1.0.1791307568"
+  IMAGE_WIN_10_VERSION: "1.0.1797296505"
+  IMAGE_WIN_11_VERSION: "1.0.1797296505"
 
 steps:
 
@@ -53,7 +53,6 @@ steps:
           - "build/TEST-*.html"
           - "build/TEST-*.xml"
           - "build/diagnostics/*"
-          - "coverage-*.out"
         agents:
           provider: "gcp"
           image: "${IMAGE_UBUNTU_2204_X86_64}"
@@ -75,7 +74,6 @@ steps:
           - "build/TEST-*.html"
           - "build/TEST-*.xml"
           - "build/diagnostics/*"
-          - "coverage-*.out"
         agents:
           provider: "gcp"
           image: "${IMAGE_UBUNTU_2204_X86_64}"
@@ -100,7 +98,6 @@ steps:
           - "build/TEST-*.html"
           - "build/TEST-*.xml"
           - "build/diagnostics/*"
-          - "coverage-*.out"
         agents:
           provider: "gcp"
           image: "${IMAGE_UBUNTU_2204_X86_64}"
@@ -120,7 +117,6 @@ steps:
           - "build/TEST-*.html"
           - "build/TEST-*.xml"
           - "build/diagnostics/*"
-          - "coverage-*.out"
         agents:
           provider: "aws"
           image: "${IMAGE_UBUNTU_2204_ARM_64}"
@@ -141,7 +137,6 @@ steps:
           - "build/TEST-*.html"
           - "build/TEST-*.xml"
           - "build/diagnostics/*"
-          - "coverage-*.out"
         agents:
           provider: "gcp"
           image: "${IMAGE_WIN_2022}"
@@ -163,7 +158,6 @@ steps:
           - "build/TEST-*.html"
           - "build/TEST-*.xml"
           - "build/diagnostics/*"
-          - "coverage-*.out"
         env:
           # NOTE: We need to skip token redaction to avoid OIDC token issues. Only for version <= Windows build 17063
           BUILDKITE_AGENT_OIDC_REQUEST_TOKEN_SKIP_TOKEN_REDACTION: "true"
@@ -198,7 +192,6 @@ steps:
           - "build/TEST-*.html"
           - "build/TEST-*.xml"
           - "build/diagnostics/*"
-          - "coverage-*.out"
         agents:
           provider: "gcp"
           image: "${IMAGE_UBUNTU_2204_X86_64}"
@@ -221,7 +214,6 @@ steps:
           - "build/TEST-*.html"
           - "build/TEST-*.xml"
           - "build/diagnostics/*"
-          - "coverage-*.out"
         agents:
           provider: "gcp"
           image: "${IMAGE_UBUNTU_2204_X86_64}"
@@ -243,7 +235,6 @@ steps:
           - "build/TEST-*.html"
           - "build/TEST-*.xml"
           - "build/diagnostics/*"
-          - "coverage-*.out"
         agents:
           provider: "aws"
           image: "${IMAGE_UBUNTU_2204_ARM_64}"
@@ -266,7 +257,6 @@ steps:
           - "build/TEST-*.html"
           - "build/TEST-*.xml"
           - "build/diagnostics/*"
-          - "coverage-*.out"
         agents:
           provider: "gcp"
           image: "${IMAGE_WIN_2022}"
@@ -291,7 +281,6 @@ steps:
           - "build/TEST-*.html"
           - "build/TEST-*.xml"
           - "build/diagnostics/*"
-          - "coverage-*.out"
         agents:
           provider: "azure"
           image: "${IMAGE_WIN_10}"
@@ -318,7 +307,6 @@ steps:
           - "build/TEST-*.html"
           - "build/TEST-*.xml"
           - "build/diagnostics/*"
-          - "coverage-*.out"
         agents:
           provider: "azure"
           image: "${IMAGE_WIN_11}"
@@ -374,6 +362,10 @@ steps:
         agents:
           provider: "gcp"
           image: "${IMAGE_UBUNTU_2204_X86_64}"
+          # The CI VM's Auditbeat exhausts root's inotify watches, which kind nodes
+          # share, and the cluster never comes up.
+          # https://github.com/elastic/platform-engineering-productivity/issues/2121
+          disableAuditbeat: true
         matrix:
           setup:
             k8s_version:
@@ -466,7 +458,7 @@ steps:
       - .buildkite/scripts/steps/trigger-elastic-agent-package.sh
       - .buildkite/scripts/steps/trigger-elastic-agent-package.sh | buildkite-agent pipeline upload
     plugins:
-    - sparse-checkout#v1.6.0:
+    - sparse-checkout#v1.11.0:
         paths:
         - .buildkite
         - .go-version
@@ -491,7 +483,7 @@ steps:
       - .buildkite/scripts/steps/trigger-elastic-agent-package-iar.sh
       - .buildkite/scripts/steps/trigger-elastic-agent-package-iar.sh | buildkite-agent pipeline upload
     plugins:
-    - sparse-checkout#v1.6.0:
+    - sparse-checkout#v1.11.0:
         paths:
         - .buildkite
         - .go-version
@@ -516,7 +508,7 @@ steps:
       - .buildkite/scripts/steps/trigger-elastic-agent-package-staging.sh
       - .buildkite/scripts/steps/trigger-elastic-agent-package-staging.sh | buildkite-agent pipeline upload
     plugins:
-    - sparse-checkout#v1.6.0:
+    - sparse-checkout#v1.11.0:
         paths:
         - .buildkite
         - .go-version

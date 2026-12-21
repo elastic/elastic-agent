@@ -18,7 +18,7 @@ import (
 	"github.com/magefile/mage/mg"
 	"github.com/magefile/mage/sh"
 
-	"github.com/elastic/elastic-agent-libs/file"
+	"github.com/elastic/beats/v7/pkg/file"
 )
 
 const defaultCrossBuildTarget = "golangCrossBuild"
@@ -195,10 +195,6 @@ func CrossBuildImage(cfg *Settings, platform string) (string, error) {
 	}
 
 	goVersion := cfg.GoVersion()
-
-	if cfg.Build.FIPSBuild {
-		tagSuffix += "-fips"
-	}
 
 	return BeatsCrossBuildImage + ":" + goVersion + "-" + tagSuffix, nil
 }
