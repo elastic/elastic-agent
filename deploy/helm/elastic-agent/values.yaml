@@ -17,17 +17,17 @@ outputs:
     # @default -- `""`
     # @key -- outputs.{name}.url
     url: "http://elasticsearch:9200"
-    # -- the username to use to authenticate with the output [required for type `ESPlainAuthBasic`]
+    # -- the username used to authenticate with the output [required for type `ESPlainAuthBasic`]
     # @section -- 1.1 - Output Object
     # @default -- `""`
     # @key -- outputs.{name}.username
     username: "elastic"
-    # -- the password to use to authenticate with the output [required for type `ESPlainAuthBasic`]
+    # -- the password used to authenticate with the output [required for type `ESPlainAuthBasic`]
     # @section -- 1.1 - Output Object
     # @default -- `""`
     # @key -- outputs.{name}.password
     password: "changeme"
-    # -- the API key use to authenticate with the output [required for type `ESPlainAuthAPI`]
+    # -- the API key used to authenticate with the output [required for type `ESPlainAuthAPI`]
     # @section -- 1.1 - Output Object
     # @key -- outputs.{name}.api_key
     api_key: ""
@@ -125,7 +125,7 @@ kubernetes:
         requests:
           cpu: 100m
           memory: 400Mi
-    # -- host of the kube-state-metrics service. This used only when `kube-state-metrics.enabled` is set to `false`.
+    # -- host of the kube-state-metrics service. This is used only when `kube-state-metrics.enabled` is set to `false`.
     # @section -- 2 - Kubernetes integration
     host: "kube-state-metrics:8080"
     # -- state streams variables such as `add_metadata`, `hosts`, `period`, `bearer_token_file`. Please note
@@ -451,13 +451,13 @@ extraIntegrations: {}
 agent:
   # -- elastic-agent version
   # @section -- 6 - Elastic-Agent Configuration
-  version: 9.6.0
+  version: 9.6.1
   # -- image configuration
   # @section -- 6 - Elastic-Agent Configuration
   image:
     repository: docker.elastic.co/elastic-agent/elastic-agent
     pullPolicy: IfNotPresent
-    tag: "9.6.0-SNAPSHOT"
+    tag: "9.6.1-SNAPSHOT"
   # -- image pull secrets
   # @section -- 6 - Elastic-Agent Configuration
   imagePullSecrets: []

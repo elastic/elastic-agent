@@ -17,11 +17,13 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths/pathstest"
+
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 	"gopkg.in/yaml.v3"
 
-	"github.com/elastic/elastic-agent-libs/mapstr"
+	"github.com/elastic/beats/v7/pkg/mapstr"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/status"
 	"github.com/stretchr/testify/assert"
@@ -32,7 +34,7 @@ import (
 	"go.opentelemetry.io/collector/featuregate"
 	"google.golang.org/protobuf/types/known/structpb"
 
-	"github.com/elastic/elastic-agent-libs/logp"
+	"github.com/elastic/beats/v7/pkg/logp"
 
 	"github.com/elastic/elastic-agent-client/v7/pkg/client"
 	"github.com/elastic/elastic-agent-client/v7/pkg/proto"
@@ -44,8 +46,8 @@ import (
 	"github.com/elastic/elastic-agent/internal/pkg/agent/transpiler"
 	"github.com/elastic/elastic-agent/internal/pkg/capabilities"
 	"github.com/elastic/elastic-agent/internal/pkg/config"
-	monitoringCfg "github.com/elastic/elastic-agent/internal/pkg/core/monitoring/config"
 	"github.com/elastic/elastic-agent/internal/pkg/fleetapi/acker"
+	otelmanager "github.com/elastic/elastic-agent/internal/pkg/otel/manager"
 	"github.com/elastic/elastic-agent/internal/pkg/release"
 	"github.com/elastic/elastic-agent/pkg/component"
 	"github.com/elastic/elastic-agent/pkg/component/runtime"
@@ -1466,9 +1468,7 @@ exporters:
 			tempDir := t.TempDir()
 
 			// Override the config path to point to our temp directory
-			oldConfigPath := paths.Config()
-			paths.SetConfig(tempDir)
-			t.Cleanup(func() { paths.SetConfig(oldConfigPath) })
+			pathstest.SetConfig(t, tempDir)
 
 			// Write persisted config file where paths.ConfigFile() expects it
 			persistedConfigPath := paths.ConfigFile()
@@ -1490,8 +1490,8 @@ exporters:
 			// Track what config the OTel manager receives
 			var receivedOTelCfg *confmap.Conf
 			fakeOTel := &fakeOTelManager{
-				updateCollectorCallback: func(cfg *confmap.Conf) error {
-					receivedOTelCfg = cfg
+				updateCollectorCallback: func(update otelmanager.ConfigUpdate) error {
+					receivedOTelCfg = update.CollectorConfig
 					return nil
 				},
 			}
@@ -1736,7 +1736,7 @@ func createCoordinator(t testing.TB, ctx context.Context, opts ...CoordinatorOpt
 	if acker == nil {
 		acker = &fakeActionAcker{}
 	}
-	coord := New(l, cfg, logp.DebugLevel, ai, specs, &fakeReExecManager{}, upgradeManager, rm, cfgMgr, varsMgr, caps, monitoringMgr, o.managed, otelMgr, acker, nil)
+	coord := New(l, cfg, logp.DebugLevel, ai, specs, &fakeReExecManager{}, upgradeManager, rm, cfgMgr, varsMgr, caps, monitoringMgr, o.managed, otelMgr, acker, nil, nil)
 	return coord, cfgMgr, varsMgr
 }
 
@@ -2033,7 +2033,7 @@ func TestCoordinator_PerformAction_RoutesByRuntimeManager(t *testing.T) {
 var _ OTelManager = (*fakeOTelManager)(nil)
 
 type fakeOTelManager struct {
-	updateCollectorCallback             func(*confmap.Conf) error
+	updateCollectorCallback             func(otelmanager.ConfigUpdate) error
 	updateComponentCallback             func([]component.Component) error
 	performDiagnosticsCallback          func(context.Context, ...runtime.ComponentUnitDiagnosticRequest) []runtime.ComponentUnitDiagnostic
 	performComponentDiagnosticsCallback func(context.Context, []cproto.AdditionalDiagnosticRequest, ...component.Component) ([]runtime.ComponentDiagnostic, error)
@@ -2052,17 +2052,17 @@ func (f *fakeOTelManager) Errors() <-chan error {
 	return f.errChan
 }
 
-func (f *fakeOTelManager) Update(cfg *confmap.Conf, monitoring *monitoringCfg.MonitoringConfig, ll logp.Level, components []component.Component) {
+func (f *fakeOTelManager) Update(update otelmanager.ConfigUpdate) {
 	var collectorResult, componentResult error
 	if f.updateCollectorCallback != nil {
-		collectorResult = f.updateCollectorCallback(cfg)
+		collectorResult = f.updateCollectorCallback(update)
 	}
 	if f.errChan != nil && collectorResult != nil {
 		// If a reporting channel is set, send the collectorResult to it
 		f.errChan <- collectorResult
 	}
 	if f.updateComponentCallback != nil {
-		componentResult = f.updateComponentCallback(components)
+		componentResult = f.updateComponentCallback(update.Components)
 	}
 	if f.errChan != nil && componentResult != nil {
 		// If a reporting channel is set, send the componentResult to it

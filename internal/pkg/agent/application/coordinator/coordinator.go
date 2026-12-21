@@ -21,7 +21,7 @@ import (
 	"github.com/elastic/elastic-agent/internal/pkg/composable"
 
 	k8sutil "github.com/elastic/elastic-agent/internal/pkg/agent/application/kubernetes"
-	monitoringCfg "github.com/elastic/elastic-agent/internal/pkg/core/monitoring/config"
+	otelmanager "github.com/elastic/elastic-agent/internal/pkg/otel/manager"
 	"github.com/elastic/elastic-agent/internal/pkg/otel/translate"
 	"github.com/elastic/elastic-agent/internal/pkg/release"
 	"github.com/elastic/elastic-agent/pkg/backoff"
@@ -33,9 +33,9 @@ import (
 	gproto "google.golang.org/protobuf/proto"
 	"gopkg.in/yaml.v2"
 
+	"github.com/elastic/beats/v7/pkg/logp"
 	"github.com/elastic/elastic-agent-client/v7/pkg/client"
 	"github.com/elastic/elastic-agent-client/v7/pkg/proto"
-	"github.com/elastic/elastic-agent-libs/logp"
 
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/enroll"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/info"
@@ -53,6 +53,7 @@ import (
 	internalfleetapi "github.com/elastic/elastic-agent/internal/pkg/fleetapi"
 	"github.com/elastic/elastic-agent/internal/pkg/fleetapi/acker"
 	fleetapiClient "github.com/elastic/elastic-agent/internal/pkg/fleetapi/client"
+	"github.com/elastic/elastic-agent/internal/pkg/hostinfo"
 	"github.com/elastic/elastic-agent/pkg/component"
 	"github.com/elastic/elastic-agent/pkg/component/runtime"
 	agentclient "github.com/elastic/elastic-agent/pkg/control/v2/client"
@@ -172,12 +173,27 @@ type RuntimeManager interface {
 	PerformComponentDiagnostics(ctx context.Context, additionalMetrics []cproto.AdditionalDiagnosticRequest, req ...component.Component) ([]runtime.ComponentDiagnostic, error)
 }
 
+// HostInfoWatcher keeps the agent's host information up to date while it runs.
+type HostInfoWatcher interface {
+	// Run keeps the host information up to date until ctx is done.
+	Run(ctx context.Context) error
+
+	// Get returns the latest host information.
+	Get(ctx context.Context) (hostinfo.Info, error)
+
+	// Changed returns a channel that is closed when the host information changes.
+	Changed() <-chan struct{}
+
+	// Synced returns a channel that is closed once the host information has been fetched.
+	Synced() <-chan struct{}
+}
+
 // OTelManager provides an interface to run components and plain otel configurations in an otel collector.
 type OTelManager interface {
 	Runner
 
 	// Update updates the current plain configuration for the otel collector and components.
-	Update(*confmap.Conf, *monitoringCfg.MonitoringConfig, logp.Level, []component.Component)
+	Update(otelmanager.ConfigUpdate)
 
 	// WatchCollector returns a channel to watch for collector status updates.
 	WatchCollector() <-chan *status.AggregateStatus
@@ -247,6 +263,9 @@ type VarsManager interface {
 
 // minManagerShutdownTimeout is the minimum timeout used when no components are running.
 const minManagerShutdownTimeout = 5 * time.Second
+
+// initialHostInfoTimeout is how long the Coordinator waits for the host information when it starts.
+const initialHostInfoTimeout = 5 * time.Second
 
 // managerShutdownTimeoutForComponents computes the manager shutdown timeout based on passed components.
 // It returns the maximum stop timeout across all command components plus a buffer,
@@ -337,6 +356,13 @@ type Coordinator struct {
 	logger    *logger.Logger
 	agentInfo info.Agent
 	isManaged bool
+
+	// hostInfo is the agent's shared host information. The Coordinator runs it.
+	hostInfo HostInfoWatcher
+	// hostInfoChanged is closed when the host information changes.
+	hostInfoChanged <-chan struct{}
+	// hostname is the latest hostname from hostInfo, or the OS hostname until host information is available.
+	hostname string
 
 	initialCfg *configuration.Configuration
 	currentCfg *configuration.Configuration
@@ -553,6 +579,7 @@ func New(
 	otelMgr OTelManager,
 	fleetAcker acker.Acker,
 	initialUpgradeDetails *details.Details,
+	hostInfo HostInfoWatcher,
 	modifiers ...component.ComponentsModifier,
 ) *Coordinator {
 	var fleetState cproto.State
@@ -576,6 +603,7 @@ func New(
 		initialCfg: cfg,
 		currentCfg: cfg,
 		agentInfo:  agentInfo,
+		hostInfo:   hostInfo,
 		isManaged:  isManaged,
 		specs:      specs,
 		reexecMgr:  reexecMgr,
@@ -1295,6 +1323,19 @@ func (c *Coordinator) Run(ctx context.Context) error {
 	return err
 }
 
+// ecsMetadata returns the agent's ECS metadata, with the host information from the shared watcher.
+// Called by external goroutines.
+func (c *Coordinator) ecsMetadata(ctx context.Context) (*ecsmeta.ECSMeta, error) {
+	if c.hostInfo == nil {
+		return nil, errors.New("host information isn't available")
+	}
+	host, err := c.hostInfo.Get(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return info.NewECSMetadata(c.agentInfo, host), nil
+}
+
 // DiagnosticHooks returns diagnostic hooks that can be connected to the control server to provide diagnostic
 // information about the state of the Elastic Agent.
 // Called by external goroutines.
@@ -1305,8 +1346,8 @@ func (c *Coordinator) DiagnosticHooks() diagnostics.Hooks {
 			Filename:    "agent-info.yaml",
 			Description: "current state of the agent information of the running Elastic Agent",
 			ContentType: "application/yaml",
-			Hook: func(_ context.Context) []byte {
-				meta, err := c.agentInfo.ECSMetadata(c.logger)
+			Hook: func(ctx context.Context) []byte {
+				meta, err := c.ecsMetadata(ctx)
 				if err != nil {
 					c.logger.Errorw("Error getting ECS metadata", "error.message", err)
 				}
@@ -1403,8 +1444,7 @@ func (c *Coordinator) DiagnosticHooks() diagnostics.Hooks {
 			Description: "current computed configuration of the running Elastic Agent after variable substitution",
 			ContentType: "application/yaml",
 			Hook: func(_ context.Context) []byte {
-				cfg := c.derivedConfig
-				o, err := yaml.Marshal(cfg)
+				o, err := marshalPolicyYAML(c.derivedConfig)
 				if err != nil {
 					return []byte(fmt.Sprintf("error: %q", err))
 				}
@@ -1642,6 +1682,20 @@ func (c *Coordinator) runner(ctx context.Context) error {
 		otelErrCh <- nil
 	}
 
+	hostInfoDone := make(chan struct{})
+	if c.hostInfo != nil {
+		c.hostInfoChanged = c.hostInfo.Changed()
+		go func() {
+			defer close(hostInfoDone)
+			if err := c.hostInfo.Run(ctx); err != nil && ctx.Err() == nil {
+				c.logger.Errorf("Failed watching host information: %v", err)
+			}
+		}()
+	} else {
+		close(hostInfoDone)
+	}
+	c.initHostname(ctx, initialHostInfoTimeout)
+
 	upgradeMarkerWatcherErrCh := make(chan error, 1)
 	if c.upgradeMgr != nil && c.upgradeMgr.MarkerWatcher() != nil {
 		err := c.upgradeMgr.MarkerWatcher().Run(ctx)
@@ -1658,6 +1712,7 @@ func (c *Coordinator) runner(ctx context.Context) error {
 	for ctx.Err() == nil {
 		c.runLoopIteration(ctx)
 	}
+	<-hostInfoDone
 
 	// If we got fatal errors from any of the managers, return them.
 	// Otherwise, just return the context's closing error.
@@ -1717,6 +1772,9 @@ func (c *Coordinator) runLoopIteration(ctx context.Context) {
 		c.setUpgradeDetails(upgradeDetails)
 
 	case c.heartbeatChan <- struct{}{}:
+
+	case <-c.hostInfoChanged:
+		c.processHostInfoChange(ctx)
 
 	case <-c.componentPIDTicker.C:
 		// if we hit the ticker and we've got a new PID,
@@ -2263,6 +2321,62 @@ func componentIDs(components []component.Component) []string {
 	return ids
 }
 
+// initHostname waits up to timeout for host information, falling back to the OS hostname if unavailable.
+func (c *Coordinator) initHostname(ctx context.Context, timeout time.Duration) {
+	if c.hostInfo == nil {
+		c.useOSHostname()
+		return
+	}
+
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return
+	case <-timer.C:
+		c.logger.Warnf("The host information wasn't available within %s", timeout)
+		c.useOSHostname()
+		return
+	case <-c.hostInfo.Synced():
+	}
+
+	// Subscribe before reading the cached hostname so a change in between isn't missed.
+	c.hostInfoChanged = c.hostInfo.Changed()
+	host, err := c.hostInfo.Get(ctx)
+	if err != nil {
+		c.logger.Warnf("Failed to get the host information: %v", err)
+		c.useOSHostname()
+		return
+	}
+	c.hostname = host.Hostname
+}
+
+func (c *Coordinator) useOSHostname() {
+	hostname, err := os.Hostname()
+	if err != nil {
+		c.logger.Warnf("Failed to get the OS hostname: %v", err)
+	}
+	c.hostname = hostname
+}
+
+// processHostInfoChange refreshes the component model when the hostname changes, so the OTel collector
+// configuration uses the new hostname immediately.
+func (c *Coordinator) processHostInfoChange(ctx context.Context) {
+	c.hostInfoChanged = c.hostInfo.Changed()
+	host, err := c.hostInfo.Get(ctx)
+	if err != nil {
+		c.logger.Warnf("Failed to get the host information: %v", err)
+		return
+	}
+	if host.Hostname == c.hostname {
+		return
+	}
+	c.hostname = host.Hostname
+	if err := c.refreshComponentModel(ctx); err != nil {
+		c.logger.Errorf("Error refreshing component model for hostname change: %v", err)
+	}
+}
+
 // applyOTelUpdate sends an update to the OTel manager.
 func (c *Coordinator) applyOTelUpdate(components []component.Component) {
 	ids := componentIDs(components)
@@ -2270,7 +2384,14 @@ func (c *Coordinator) applyOTelUpdate(components []component.Component) {
 	if len(ids) > 0 {
 		c.logger.With("component_ids", ids).Info("Using OpenTelemetry collector runtime.")
 	}
-	c.otelMgr.Update(c.otelCfg, c.currentCfg.Settings.MonitoringConfig, c.state.LogLevel, components)
+	c.otelMgr.Update(otelmanager.ConfigUpdate{
+		CollectorConfig:  c.otelCfg,
+		MonitoringConfig: c.currentCfg.Settings.MonitoringConfig,
+		AgentLogLevel:    c.state.LogLevel,
+		Components:       components,
+		Hostname:         c.hostname,
+		AgentTags:        c.eventTags(),
+	})
 }
 
 // forceApplyPendingTransitions applies all deferred updates regardless of
@@ -2516,12 +2637,18 @@ func (c *Coordinator) generateComponentModel() (err error) {
 	return nil
 }
 
+// eventTags returns the agent tags to add to events, which are only added when the include_tags_in_events feature
+// is enabled. The tags change at runtime, so they must only be read on the Coordinator goroutine.
+func (c *Coordinator) eventTags() []string {
+	if !features.IncludeTagsInEvents() {
+		return nil
+	}
+	return c.agentInfo.GetTags()
+}
+
 // componentAgentInfo returns the agent info for every component.
 func (c *Coordinator) componentAgentInfo() *proto.AgentInfo {
-	var tags []string
-	if features.IncludeTagsInEvents() {
-		tags = c.agentInfo.GetTags()
-	}
+	tags := c.eventTags()
 	return &proto.AgentInfo{
 		Id:           c.agentInfo.AgentID(),
 		Version:      c.agentInfo.Version(),

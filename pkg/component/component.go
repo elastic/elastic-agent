@@ -17,9 +17,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/elastic/beats/v7/pkg/logp"
 	"github.com/elastic/elastic-agent-client/v7/pkg/client"
 	"github.com/elastic/elastic-agent-client/v7/pkg/proto"
-	"github.com/elastic/elastic-agent-libs/logp"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/transpiler"
 	"github.com/elastic/elastic-agent/internal/pkg/core/monitoring/config"
@@ -578,6 +578,16 @@ func (c *Component) BeatName() string {
 		return c.InputSpec.BeatName()
 	}
 	return ""
+}
+
+// UsesControlProtocolUnits returns true when the component runs in the OTel runtime with its
+// units sent to the receiver over the control protocol. The OTel manager then runs its receiver,
+// and serves the control protocol for it.
+func (c *Component) UsesControlProtocolUnits() bool {
+	return c.RuntimeManager == OtelRuntimeManager &&
+		c.InputSpec != nil &&
+		c.InputSpec.Spec.SingleReceiver &&
+		c.InputSpec.Spec.ControlProtocolUnits
 }
 
 // OutputUnit returns the first output unit among c.Units, if any.
