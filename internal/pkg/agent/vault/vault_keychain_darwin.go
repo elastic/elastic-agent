@@ -24,10 +24,20 @@ import (
 // of Security.framework. It is called using purego so that the binary does not
 // require cgo.
 
-const (
+// Variables, not constants, so that tests can exercise the library loading failures.
+var (
 	securityFrameworkPath       = "/System/Library/Frameworks/Security.framework/Security"
 	coreFoundationFrameworkPath = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation"
 
+	// loadAPI loads the keychain API. It is replaced by tests with a fake.
+	loadAPI = loadKeychainAPI
+
+	// maxValueLen is the largest name, key or value the Security API can take, as it uses uint32
+	// lengths. It is lowered by tests, which cannot allocate values this large.
+	maxValueLen uint64 = math.MaxUint32
+)
+
+const (
 	errSecSuccess      int32 = 0
 	errSecItemNotFound int32 = -25300
 	errSecDuplicateItm int32 = -25299
@@ -188,7 +198,7 @@ func lenU32[T ~string | ~[]byte](v T) uint32 {
 
 // checkLengths ensures the values fit the uint32 lengths of the Security API.
 func checkLengths(name, key string, data []byte) error {
-	if uint64(len(name)) > math.MaxUint32 || uint64(len(key)) > math.MaxUint32 || uint64(len(data)) > math.MaxUint32 {
+	if uint64(len(name)) > maxValueLen || uint64(len(key)) > maxValueLen || uint64(len(data)) > maxValueLen {
 		return errors.New("keychain value too large")
 	}
 	return nil
@@ -204,7 +214,7 @@ type DarwinKeychainVault struct {
 // NewDarwinKeyChainVault initializes the keychain vault store
 // Call Close when done to release the resources
 func NewDarwinKeyChainVault(ctx context.Context, opts Options) (*DarwinKeychainVault, error) {
-	api, err := loadKeychainAPI()
+	api, err := loadAPI()
 	if err != nil {
 		return nil, fmt.Errorf("could not open keychain: %w", err)
 	}
