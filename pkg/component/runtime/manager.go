@@ -42,12 +42,12 @@ import (
 )
 
 const (
-	// initialCheckinTimeout is the maximum amount of wait time from initial check-in stream to
+	// InitialCheckinTimeout is the maximum amount of wait time from initial check-in stream to
 	// getting the first check-in observed state.
-	initialCheckinTimeout = 5 * time.Second
-	// maxCheckinMisses is the maximum number of check-in misses a component can miss before it is killed
+	InitialCheckinTimeout = 5 * time.Second
+	// MaxCheckinMisses is the maximum number of check-in misses a component can miss before it is killed
 	// and restarted.
-	maxCheckinMisses = 3
+	MaxCheckinMisses = 3
 	// diagnosticTimeoutCPU is the maximum amount of time to wait for a diagnostic response from a unit while collecting CPU profiles
 	diagnosticTimeoutCPU = time.Minute
 
@@ -640,33 +640,10 @@ func (m *Manager) Checkin(_ proto.ElasticAgent_CheckinServer) error {
 
 // CheckinV2 is the new v2 communication for components.
 func (m *Manager) CheckinV2(server proto.ElasticAgent_CheckinV2Server) error {
-	initCheckinChan := make(chan *proto.CheckinObserved)
-	go func() {
-		// this goroutine will not be leaked, because when the main function
-		// returns it will close the connection. that will cause this
-		// function to return.
-		observed, err := server.Recv()
-		if err != nil {
-			close(initCheckinChan)
-			return
-		}
-		initCheckinChan <- observed
-	}()
-
-	var ok bool
-	var initCheckin *proto.CheckinObserved
-
-	t := time.NewTimer(initialCheckinTimeout)
-	select {
-	case initCheckin, ok = <-initCheckinChan:
-		t.Stop()
-	case <-t.C:
+	initCheckin, err := ReceiveInitialCheckin(server, InitialCheckinTimeout)
+	if err != nil || initCheckin == nil {
 		// close connection
-		return status.Error(codes.DeadlineExceeded, "never sent initial observed message")
-	}
-	if !ok {
-		// close connection
-		return nil
+		return err
 	}
 
 	runtime := m.getRuntimeFromToken(initCheckin.Token)
@@ -697,6 +674,39 @@ func (m *Manager) CheckinV2(server proto.ElasticAgent_CheckinV2Server) error {
 	return runtime.comm.checkin(server, initCheckin)
 }
 
+// ReceiveInitialCheckin receives the first observed check-in of a check-in
+// stream, which identifies the component with its token. It returns nil if the
+// stream ends first, and a DeadlineExceeded error if the check-in doesn't
+// arrive within timeout.
+func ReceiveInitialCheckin(server proto.ElasticAgent_CheckinV2Server, timeout time.Duration) (*proto.CheckinObserved, error) {
+	// buffered, so the goroutine doesn't block if the check-in arrives after
+	// the timeout
+	initCheckinChan := make(chan *proto.CheckinObserved, 1)
+	go func() {
+		// this goroutine will not be leaked, because when the main function
+		// returns it will close the connection. that will cause this
+		// function to return.
+		observed, err := server.Recv()
+		if err != nil {
+			close(initCheckinChan)
+			return
+		}
+		initCheckinChan <- observed
+	}()
+
+	t := time.NewTimer(timeout)
+	defer t.Stop()
+	select {
+	case initCheckin, ok := <-initCheckinChan:
+		if !ok {
+			return nil, nil
+		}
+		return initCheckin, nil
+	case <-t.C:
+		return nil, status.Error(codes.DeadlineExceeded, "never sent initial observed message")
+	}
+}
+
 // Actions is the actions stream used to broker actions between Elastic Agent and components.
 func (m *Manager) Actions(server proto.ElasticAgent_ActionsServer) error {
 	initRespChan := make(chan *proto.ActionResponse)
@@ -715,7 +725,7 @@ func (m *Manager) Actions(server proto.ElasticAgent_ActionsServer) error {
 	var ok bool
 	var initResp *proto.ActionResponse
 
-	t := time.NewTimer(initialCheckinTimeout)
+	t := time.NewTimer(InitialCheckinTimeout)
 	select {
 	case initResp, ok = <-initRespChan:
 		t.Stop()

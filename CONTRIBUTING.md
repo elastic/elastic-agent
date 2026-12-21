@@ -20,17 +20,36 @@ If you think you found a bug, it probably is a bug. Fill it in [GitHub](https://
 If you've found a security issue, before submitting anything via a PR, please
 get in touch with our security team [here](https://github.com/elastic/.github/blob/main/SECURITY.md).
 
-# Pull Request Guidelines
+## Want to Contribute Code or Documentation?
+
+Please discuss your idea on a GitHub issue before you start writing code. If there is no issue for your idea, open one. Somebody may already be working on it, or there may be complexities you should know about before starting. There are often several ways to fix a problem, and it is important to agree on the right approach before spending time on a pull request that cannot be merged.
+
+We label issues where community contributions are particularly welcome with `help wanted`, and issues suitable for new contributors with `good first issue`. Other issues are usually already planned by the Elastic team: a newly opened issue is not an invitation to submit a fix. Pull requests from contributors outside Elastic must reference an issue labeled `help wanted` or `good first issue`, or one where a maintainer has agreed to the approach. Pull requests without that agreement may be closed without review.
+
+AI-assisted contributions are welcome and held to the same bar as any other. Read [AI.md](./AI.md) before opening a pull request that was written with the help of an AI tool.
+
+## Set Up Your Development Environment
+
+Before you run Go commands on a fresh clone, initialize the `beats` git submodule:
+
+```sh
+git submodule update --init
+```
+
+For more information about why this step is needed, refer to [Repository prerequisites](README.md#repository-prerequisites).
+For build, test, and packaging instructions, refer to the [Developing](README.md#developing) section of the README.
+
+## Pull Request Guidelines
 
 The following exists as a way to set expectations for yourself and for the review process. We *want* to merge fixes and features, so let's describe how we can achieve this:
 
-## Goals
+### Goals
 
 * To constantly make forward progress on PRs
 
 * To have constructive discussions on PRs
 
-## Overarching Guiding Principles
+### Overarching Guiding Principles
 
 Keep these in mind as both authors and reviewers of PRs:
 
@@ -38,7 +57,7 @@ Keep these in mind as both authors and reviewers of PRs:
 * Progress over perfection and personal preferences
 * Authors and reviewers should proactively address questions of pacing in order to reach an acceptable balance between meeting the author's expected timeline for merging the PR and the reviewer's ability to keep up with revisions to the PR.
 
-## As a reviewee (i.e. author) of a PR:
+### As a reviewee (i.e. author) of a PR:
 
 * I must put up atomic PRs. This helps the reviewer of the PR do a high quality review fast. "Atomic" here means two things:
   - The PR must contain related changes and leave out unrelated changes (e.g. refactorings, etc. that could be their own PR instead).
@@ -48,7 +67,7 @@ Keep these in mind as both authors and reviewers of PRs:
 
 * I must strive to please the reviewer(s). In other words, bias towards taking the reviewers suggestions rather than getting into a protracted argument. This helps move the PR forward. A convenient "escape hatch" to use might be to file a new issue for a follow up discussion/PR. If you find yourself getting into a drawn out argument, ask yourself: is this a good use of our time?
 
-## As a reviewer of a PR:
+### As a reviewer of a PR:
 
 * I must first focus on whether the PR works functionally -- i.e. does it solve the problem (bug, feature, etc.) it sets out to solve.
 

@@ -877,7 +877,7 @@ func TestOTelManager_Run(t *testing.T) {
 			}
 			factory, testExec := testExecutionFactory(testBinary, innerFactory)
 
-			m, err := NewOTelManager(l, logp.InfoLevel, base, &info.AgentInfo{}, nil, waitTimeForStop, factory, true)
+			m, err := NewOTelManager(l, logp.InfoLevel, base, &info.AgentInfo{}, nil, configuration.DefaultGRPCConfig(), waitTimeForStop, factory, true)
 			require.NoError(t, err, "could not create otel manager")
 			m.recoveryTimer = tc.restarter
 			if tc.makeExecFactory != nil {
@@ -950,7 +950,7 @@ func TestOTelManager_Logging(t *testing.T) {
 	collectorLogger, err := logger.NewNamedLogger(CollectorLogFileName, logger.DefaultLoggingConfig(), logger.DefaultEventLoggingConfig())
 	require.NoError(t, err, "could not create collector logger")
 
-	m, err := NewOTelManager(l, logp.InfoLevel, collectorLogger, &info.AgentInfo{}, nil, waitTimeForStop, factory, true)
+	m, err := NewOTelManager(l, logp.InfoLevel, collectorLogger, &info.AgentInfo{}, nil, configuration.DefaultGRPCConfig(), waitTimeForStop, factory, true)
 	require.NoError(t, err, "could not create otel manager")
 
 	var wg sync.WaitGroup
@@ -1025,7 +1025,7 @@ func TestOTelManager_PartialReceiverReload(t *testing.T) {
 	l, _ := loggertest.New("otel-manager")
 
 	factory, _ := testExecutionFactory(testBinary, nil)
-	m, err := NewOTelManager(l, logp.InfoLevel, base, &info.AgentInfo{}, nil, waitTimeForStop, factory, true)
+	m, err := NewOTelManager(l, logp.InfoLevel, base, &info.AgentInfo{}, nil, configuration.DefaultGRPCConfig(), waitTimeForStop, factory, true)
 	require.NoError(t, err, "could not create otel manager")
 
 	go func() {
@@ -1133,7 +1133,7 @@ func TestOTelManager_FullReloadWhenPartialReloadDisabled(t *testing.T) {
 		return newSubprocessExecution(collectorPath, healthCheckExtID, healthCheckPort, false)
 	}
 	factory, _ := testExecutionFactory(testBinary, innerFactory)
-	m, err := NewOTelManager(l, logp.InfoLevel, base, &info.AgentInfo{}, nil, waitTimeForStop, factory, false)
+	m, err := NewOTelManager(l, logp.InfoLevel, base, &info.AgentInfo{}, nil, configuration.DefaultGRPCConfig(), waitTimeForStop, factory, false)
 	require.NoError(t, err, "could not create otel manager")
 
 	go func() {
@@ -1270,6 +1270,7 @@ func TestOTelManager_Ports(t *testing.T) {
 				&info.AgentInfo{},
 
 				&agentCollectorConfig,
+				configuration.DefaultGRPCConfig(),
 				waitTimeForStop,
 				factory,
 				true,
@@ -1390,6 +1391,7 @@ func TestOTelManager_PortConflict(t *testing.T) {
 		base,
 		&info.AgentInfo{},
 		nil,
+		configuration.DefaultGRPCConfig(),
 		waitTimeForStop,
 		factory,
 		true,
@@ -2052,7 +2054,7 @@ func TestOTelManagerHostnameUpdate(t *testing.T) {
 			execution := &mockExecution{collectorStarted: make(chan struct{}, 1), configUpdated: make(chan struct{}, 1)}
 			factory := func(string, string, int) (collectorExecution, error) { return execution, nil }
 			log := logp.NewNopLogger()
-			mgr, err := NewOTelManager(log, logp.InfoLevel, log, &info.AgentInfo{}, nil, time.Second, factory, true)
+			mgr, err := NewOTelManager(log, logp.InfoLevel, log, &info.AgentInfo{}, nil, configuration.DefaultGRPCConfig(), time.Second, factory, true)
 			require.NoError(t, err)
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			done := make(chan struct{})
@@ -2124,6 +2126,7 @@ func TestOTelManagerEndToEnd(t *testing.T) {
 		testLogger,
 		agentInfo,
 		nil,
+		configuration.DefaultGRPCConfig(),
 		time.Second,
 		mockFactory,
 		true,
@@ -2328,7 +2331,7 @@ func TestOTelManager_RestartOnLogLevelChange(t *testing.T) {
 	mockFactory := func(string, string, int) (collectorExecution, error) {
 		return execution, nil
 	}
-	mgr, err := NewOTelManager(testLogger, logp.InfoLevel, testLogger, &info.AgentInfo{}, nil, time.Second, mockFactory, true)
+	mgr, err := NewOTelManager(testLogger, logp.InfoLevel, testLogger, &info.AgentInfo{}, nil, configuration.DefaultGRPCConfig(), time.Second, mockFactory, true)
 	require.NoError(t, err)
 	mgr.recoveryTimer = newRestarterNoop()
 
@@ -2393,6 +2396,7 @@ func TestOTelManager_CollectorRunErrWithNilConfig(t *testing.T) {
 		collectorLogger,
 		&info.AgentInfo{},
 		nil,
+		configuration.DefaultGRPCConfig(),
 		time.Second,
 		mockFactory,
 		true,
@@ -2450,6 +2454,7 @@ func TestManagerAlwaysEmitsStoppedStatesForComponents(t *testing.T) {
 		testLogger,
 		&info.AgentInfo{},
 		nil,
+		configuration.DefaultGRPCConfig(),
 		time.Second,
 		mockFactory,
 		true,
@@ -2551,6 +2556,7 @@ func TestManagerEmitsStartingStatesWhenHealthcheckIsUnavailable(t *testing.T) {
 		testLogger,
 		agentInfo,
 		nil,
+		configuration.DefaultGRPCConfig(),
 		time.Second,
 		mockFactory,
 		true,
@@ -2893,7 +2899,6 @@ func TestAddCollectorMetricsPort(t *testing.T) {
 
 func TestMonitoringReceiverProcessors(t *testing.T) {
 	exporterName := "elasticsearch/" + translate.OtelNamePrefix + "monitoring"
-	procName := translate.GetProcessorID("internal-telemetry-monitoring").String()
 	// Processors are injected on the logs pipeline (connector → ES), which is only
 	// created when an OTel-based monitoring exporter is present.
 	logsPipelineName := "logs/" + translate.OtelNamePrefix + "internal-telemetry-monitoring"
@@ -2941,7 +2946,13 @@ func TestMonitoringReceiverProcessors(t *testing.T) {
 		if !ok {
 			return nil
 		}
-		beatProcAny, ok := procs[procName]
+		// The beat processor's ID is derived from its config, so find it through the
+		// pipeline that references it.
+		pipelineProcs, _ := cfg.Get("service::pipelines::" + logsPipelineName + "::processors").([]string)
+		if len(pipelineProcs) == 0 {
+			return nil
+		}
+		beatProcAny, ok := procs[pipelineProcs[0]]
 		if !ok {
 			return nil
 		}
@@ -2998,8 +3009,12 @@ func TestMonitoringReceiverProcessors(t *testing.T) {
 			names,
 			"all four default processors should be present",
 		)
+		defaultProcessors, err := translate.EffectiveDefaultMonitoringProcessors(nil)
+		require.NoError(t, err)
+		procID, _, err := translate.BeatProcessor(defaultProcessors)
+		require.NoError(t, err)
 		result := mapstr.M(cfg.ToStringMap()).Flatten()
-		assert.ElementsMatch(t, []string{procName}, result["service.pipelines."+logsPipelineName+".processors"])
+		assert.ElementsMatch(t, []string{procID.String()}, result["service.pipelines."+logsPipelineName+".processors"])
 	})
 
 	t.Run("globally disabled processor omitted from monitoring pipeline", func(t *testing.T) {
