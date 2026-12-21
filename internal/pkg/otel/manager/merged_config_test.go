@@ -7,8 +7,10 @@
 package manager
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -25,8 +27,10 @@ import (
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/info"
 	componentmonitoring "github.com/elastic/elastic-agent/internal/pkg/agent/application/monitoring/component"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
+	agentconfig "github.com/elastic/elastic-agent/internal/pkg/config"
 	"github.com/elastic/elastic-agent/internal/pkg/core/monitoring/config"
 	"github.com/elastic/elastic-agent/pkg/component"
+	"github.com/elastic/elastic-agent/pkg/features"
 )
 
 // mergeAppendGate is the confmap feature gate the agent turns on at startup. It changes how
@@ -303,4 +307,104 @@ func BenchmarkBuildMergedConfig(b *testing.B) {
 			}
 		}
 	})
+}
+
+// TestBuildMergedConfigAgentMetadataProcessor verifies that the agent metadata processor is added to logs pipelines
+// from the collector config, but not to the pipelines of beat receivers, which set the agent metadata themselves.
+func TestBuildMergedConfigAgentMetadataProcessor(t *testing.T) {
+	pathstest.SetTop(t, t.TempDir())
+
+	forEachMergeAppendGate(t, func(t *testing.T, _ bool) {
+		m := &OTelManager{
+			healthCheckExtComponentID: "healthcheckv2/test",
+		}
+		cfgUpdate := ConfigUpdate{
+			CollectorConfig: confmap.NewFromStringMap(map[string]any{
+				"receivers":  map[string]any{"nop": map[string]any{}},
+				"processors": map[string]any{"batch": map[string]any{}},
+				"exporters":  map[string]any{"nop": map[string]any{}},
+				"service": map[string]any{
+					"pipelines": map[string]any{
+						"logs/user": map[string]any{
+							"receivers":  []any{"nop"},
+							"processors": []any{"batch"},
+							"exporters":  []any{"nop"},
+						},
+					},
+				},
+			}),
+			Components: []component.Component{testComponent("test-component")},
+			Hostname:   "Test-Host",
+			AgentTags:  []string{"test-tag"},
+		}
+
+		result, err := m.buildMergedConfig(cfgUpdate, &info.AgentInfo{}, logp.NewNopLogger())
+		require.NoError(t, err)
+
+		pipelines, ok := result.Get("service::pipelines").(map[string]any)
+		require.True(t, ok)
+		require.Greater(t, len(pipelines), 1, "expected component pipelines in the merged config")
+		for id := range pipelines {
+			processors := fmt.Sprint(result.Get("service::pipelines::" + id + "::processors"))
+			if id == "logs/user" {
+				assert.Equal(t, fmt.Sprint([]any{"batch", agentMetadataProcessorID}), processors)
+			} else {
+				assert.NotContains(t, processors, agentMetadataProcessorID, "pipeline %s", id)
+			}
+		}
+		assert.True(t, result.IsSet("processors::batch"))
+		assert.True(t, result.IsSet("processors::"+agentMetadataProcessorID))
+		processorCfg := fmt.Sprint(result.Get("processors::" + agentMetadataProcessorID))
+		assert.Contains(t, processorCfg, "Test-Host", "agent.name must be the hostname from the update")
+		assert.Contains(t, processorCfg, "test-tag", "tags must be the tags from the update")
+	})
+}
+
+// TestBuildMergedConfigAgentTagsRace verifies that building the config doesn't read the agent tags from the agent
+// info, which the coordinator changes concurrently. It only fails when run with -race.
+func TestBuildMergedConfigAgentTagsRace(t *testing.T) {
+	pathstest.SetTop(t, t.TempDir())
+	originalValue := features.IncludeTagsInEvents()
+	t.Cleanup(func() {
+		require.NoError(t, features.Apply(agentconfig.MustNewConfigFrom(map[string]any{
+			"agent.features.include_tags_in_events.enabled": originalValue,
+		})))
+	})
+	require.NoError(t, features.Apply(agentconfig.MustNewConfigFrom(map[string]any{
+		"agent.features.include_tags_in_events.enabled": true,
+	})))
+
+	agentInfo := &info.AgentInfo{}
+	m := &OTelManager{healthCheckExtComponentID: "healthcheckv2/test"}
+	update := ConfigUpdate{
+		CollectorConfig: confmap.NewFromStringMap(map[string]any{
+			"receivers": map[string]any{"nop": map[string]any{}},
+			"exporters": map[string]any{"nop": map[string]any{}},
+			"service": map[string]any{
+				"pipelines": map[string]any{
+					"logs": map[string]any{
+						"receivers": []any{"nop"},
+						"exporters": []any{"nop"},
+					},
+				},
+			},
+		}),
+		Hostname:  "Test-Host",
+		AgentTags: []string{"test-tag"},
+	}
+
+	// Like the coordinator applying a policy that changes the tags.
+	ctx, cancel := context.WithCancel(t.Context())
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for ctx.Err() == nil {
+			agentInfo.SetTags([]string{"policy-tag"})
+		}
+	})
+	for range 20 {
+		_, err := m.buildMergedConfig(update, agentInfo, logp.NewNopLogger())
+		require.NoError(t, err)
+	}
+	cancel()
+	wg.Wait()
 }
