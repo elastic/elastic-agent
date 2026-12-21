@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths/pathstest"
+
 	"github.com/gofrs/uuid/v5"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/status"
 	"github.com/stretchr/testify/assert"
@@ -30,9 +32,9 @@ import (
 
 	"github.com/elastic/elastic-agent-client/v7/pkg/client"
 
-	"github.com/elastic/elastic-agent-libs/logp"
-	"github.com/elastic/elastic-agent-libs/logp/logptest"
-	"github.com/elastic/elastic-agent-libs/mapstr"
+	"github.com/elastic/beats/v7/pkg/logp"
+	"github.com/elastic/beats/v7/pkg/logp/logptest"
+	"github.com/elastic/beats/v7/pkg/mapstr"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/info"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/configuration"
@@ -930,13 +932,8 @@ func TestOTelManager_Logging(t *testing.T) {
 	const waitTimeForStop = 30 * time.Second
 
 	tmp := t.TempDir()
-	topPath, logsPath := paths.Top(), paths.Logs()
-	paths.SetTop(tmp)
-	paths.SetLogs(filepath.Join(tmp, "logs"))
-	t.Cleanup(func() {
-		paths.SetTop(topPath)
-		paths.SetLogs(logsPath)
-	})
+	pathstest.SetTop(t, tmp)
+	pathstest.SetLogs(t, filepath.Join(tmp, "logs"))
 
 	l, _ := loggertest.New("otel-manager")
 
@@ -1400,7 +1397,7 @@ func TestOTelManager_PortConflict(t *testing.T) {
 	go func() {
 		for {
 			select {
-			case <-m.Errors():
+			case <-m.Errors(): //nolint:errcheck // errors are ignored in this test
 			case <-m.WatchComponents(): // ensure we receive component updates
 			case <-ctx.Done():
 				return
@@ -1606,10 +1603,8 @@ func TestOTelManager_buildMergedConfig(t *testing.T) {
 func TestBuildMergedConfigPreservesComponentExtensions(t *testing.T) {
 	// Set a temp top path so injectDiagnosticsExtension can compute a valid
 	// socket path without side-effects on the real paths.
-	topPath := paths.Top()
 	tempTopPath := t.TempDir()
-	paths.SetTop(tempTopPath)
-	t.Cleanup(func() { paths.SetTop(topPath) })
+	pathstest.SetTop(t, tempTopPath)
 
 	m := &OTelManager{
 		healthCheckExtComponentID: "healthcheckv2/test",
@@ -1716,10 +1711,8 @@ func TestBuildMergedConfigPreservesComponentExtensions(t *testing.T) {
 // components (and therefore no component-generated extensions), the collector
 // config extensions are still preserved in the merged output.
 func TestBuildMergedConfigCollectorOnlyExtensions(t *testing.T) {
-	topPath := paths.Top()
 	tempTopPath := t.TempDir()
-	paths.SetTop(tempTopPath)
-	t.Cleanup(func() { paths.SetTop(topPath) })
+	pathstest.SetTop(t, tempTopPath)
 
 	m := &OTelManager{
 		healthCheckExtComponentID: "healthcheckv2/test",
@@ -2263,7 +2256,7 @@ func TestOTelManager_RestartOnLogLevelChange(t *testing.T) {
 			select {
 			case <-mgr.WatchCollector():
 			case <-mgr.WatchComponents():
-			case <-mgr.Errors():
+			case <-mgr.Errors(): //nolint:errcheck // errors are ignored in this test
 			case <-ctx.Done():
 				return
 			}
@@ -2810,7 +2803,9 @@ func TestAddCollectorMetricsPort(t *testing.T) {
 
 func TestMonitoringReceiverProcessors(t *testing.T) {
 	exporterName := "elasticsearch/" + translate.OtelNamePrefix + "monitoring"
-	procName := translate.GetProcessorID("internal-telemetry-monitoring").String()
+	procID, _, err := translate.BeatProcessor(translate.GetDefaultProcessors(""))
+	require.NoError(t, err)
+	procName := procID.String()
 	// Processors are injected on the logs pipeline (connector → ES), which is only
 	// created when an OTel-based monitoring exporter is present.
 	logsPipelineName := "logs/" + translate.OtelNamePrefix + "internal-telemetry-monitoring"
@@ -2823,7 +2818,7 @@ func TestMonitoringReceiverProcessors(t *testing.T) {
 	monitoringConfig := &config.MonitoringConfig{}
 	agentInfo := &info.AgentInfo{}
 	components := []component.Component{}
-	err := injectMonitoringReceiver(cfg, monitoringConfig, agentInfo, components, logp.NewNopLogger())
+	err = injectMonitoringReceiver(cfg, monitoringConfig, agentInfo, components, logp.NewNopLogger())
 	require.NoError(t, err, "injectMonitoringReceiver should succeed")
 	result := mapstr.M(cfg.ToStringMap()).Flatten()
 

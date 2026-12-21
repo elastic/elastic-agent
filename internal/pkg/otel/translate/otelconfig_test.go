@@ -10,8 +10,11 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
+
+	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths/pathstest"
 
 	"github.com/open-telemetry/opentelemetry-collector-contrib/pkg/status"
 	"github.com/stretchr/testify/require"
@@ -20,10 +23,10 @@ import (
 	"go.opentelemetry.io/collector/component/componentstatus"
 	"go.opentelemetry.io/collector/confmap"
 
+	"github.com/elastic/beats/v7/pkg/config"
+	"github.com/elastic/beats/v7/pkg/logp"
+	"github.com/elastic/beats/v7/pkg/mapstr"
 	"github.com/elastic/elastic-agent-client/v7/pkg/client"
-	"github.com/elastic/elastic-agent-libs/config"
-	"github.com/elastic/elastic-agent-libs/logp"
-	"github.com/elastic/elastic-agent-libs/mapstr"
 	internalConfig "github.com/elastic/elastic-agent/internal/pkg/config"
 
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/info"
@@ -515,22 +518,20 @@ func TestGetOtelConfig(t *testing.T) {
 		}
 	}
 
-	// beatProcessorID returns the id of the default beat processor for the
-	// component with the given id, matching translate.GetProcessorID.
-	beatProcessorID := func(id string) string {
-		return "beat/_agent-component/" + id
+	// beatProcessorID returns the id of the beat processor running the given beat's
+	// default processors.
+	beatProcessorID := func(beatName string) string {
+		return testBeatProcessorID(t, GetDefaultProcessors(beatName))
 	}
-	// defaultExpectedProcessors builds the expected top-level "processors" map
-	// for the components with the given ids, each getting the beat-specific default
-	// processor definition matching what GetDefaultProcessors returns for that beat.
-	defaultExpectedProcessors := func(beatName string, ids ...string) map[string]any {
-		m := map[string]any{}
-		for _, id := range ids {
-			m[beatProcessorID(id)] = map[string]any{
+	// defaultExpectedProcessors builds the expected top-level "processors" map for
+	// components of the given beat: one beat processor, shared by all of them, running
+	// the default processors that GetDefaultProcessors returns for that beat.
+	defaultExpectedProcessors := func(beatName string) map[string]any {
+		return map[string]any{
+			beatProcessorID(beatName): map[string]any{
 				"processors": GetDefaultProcessors(beatName),
-			}
+			},
 		}
-		return m
 	}
 
 	// expected receiver config shared shape for ES-output beats with a single stream.
@@ -541,6 +542,7 @@ func TestGetOtelConfig(t *testing.T) {
 			"path": map[string]any{
 				"home": paths.Components(),
 				"data": filepath.Join(paths.Run(), id),
+				"logs": paths.BuildComponentsLogs(),
 			},
 			"queue": map[string]any{
 				"mem": map[string]any{
@@ -716,6 +718,7 @@ func TestGetOtelConfig(t *testing.T) {
 			"path": map[string]any{
 				"home": paths.Components(),
 				"data": filepath.Join(paths.Run(), compID),
+				"logs": paths.BuildComponentsLogs(),
 			},
 			"queue": map[string]any{
 				"mem": map[string]any{
@@ -770,6 +773,7 @@ func TestGetOtelConfig(t *testing.T) {
 		"path": map[string]any{
 			"home": paths.Components(),
 			"data": filepath.Join(paths.Run(), "beat-metrics-monitoring"),
+			"logs": paths.BuildComponentsLogs(),
 		},
 		"queue": map[string]any{
 			"mem": map[string]any{
@@ -863,7 +867,7 @@ func TestGetOtelConfig(t *testing.T) {
 				"extensions": map[string]any{
 					"beatsauth/_agent-component/default": expectedExtensionConfig(),
 				},
-				"processors": defaultExpectedProcessors("filebeat", "filestream-default"),
+				"processors": defaultExpectedProcessors("filebeat"),
 				"receivers": map[string]any{
 					"filebeatreceiver/_agent-component/filestream-default/filestream-unit-test-1": expectedFilestreamConfig("filestream-default", "test-1", "generic-1"),
 					"filebeatreceiver/_agent-component/filestream-default/filestream-unit-test-2": expectedFilestreamConfig("filestream-default", "test-2", "generic-2"),
@@ -873,7 +877,7 @@ func TestGetOtelConfig(t *testing.T) {
 					"pipelines": map[string]any{
 						"logs/_agent-component/filestream-default": map[string][]string{
 							"exporters":  {"elasticsearch/_agent-component/default"},
-							"processors": {beatProcessorID("filestream-default")},
+							"processors": {beatProcessorID("filebeat")},
 							"receivers":  {"filebeatreceiver/_agent-component/filestream-default/filestream-unit-test-1", "filebeatreceiver/_agent-component/filestream-default/filestream-unit-test-2"},
 						},
 					},
@@ -977,7 +981,7 @@ func TestGetOtelConfig(t *testing.T) {
 				"extensions": map[string]any{
 					"beatsauth/_agent-component/default": expectedExtensionConfig(),
 				},
-				"processors": defaultExpectedProcessors("filebeat", "filestream-default"),
+				"processors": defaultExpectedProcessors("filebeat"),
 				"receivers": map[string]any{
 					"filebeatreceiver/_agent-component/filestream-default/filestream-unit-test-1": expectedFilestreamConfig("filestream-default", "test-1", "generic-1"),
 					"filebeatreceiver/_agent-component/filestream-default/filestream-unit-test-2": expectedFilestreamConfig("filestream-default", "test-2", "generic-2"),
@@ -987,7 +991,7 @@ func TestGetOtelConfig(t *testing.T) {
 					"pipelines": map[string]any{
 						"logs/_agent-component/filestream-default": map[string][]string{
 							"exporters":  {"elasticsearch/_agent-component/default"},
-							"processors": {beatProcessorID("filestream-default"), "filter/remove-something", "beat", "batch"},
+							"processors": {beatProcessorID("filebeat"), "filter/remove-something", "beat", "batch"},
 							"receivers":  {"filebeatreceiver/_agent-component/filestream-default/filestream-unit-test-1", "filebeatreceiver/_agent-component/filestream-default/filestream-unit-test-2"},
 						},
 					},
@@ -1056,7 +1060,7 @@ func TestGetOtelConfig(t *testing.T) {
 						"workers":                  int64(0),
 					},
 				},
-				"processors": defaultExpectedProcessors("metricbeat", "beat-metrics-monitoring"),
+				"processors": defaultExpectedProcessors("metricbeat"),
 				"receivers": map[string]any{
 					"metricbeatreceiver/_agent-component/beat-metrics-monitoring/beat/metrics-monitoring-test-1": map[string]any{
 						"include_metadata": true,
@@ -1077,6 +1081,7 @@ func TestGetOtelConfig(t *testing.T) {
 						"path": map[string]any{
 							"home": paths.Components(),
 							"data": filepath.Join(paths.Run(), "beat-metrics-monitoring"),
+							"logs": paths.BuildComponentsLogs(),
 						},
 						"queue": map[string]any{
 							"mem": map[string]any{
@@ -1115,7 +1120,7 @@ func TestGetOtelConfig(t *testing.T) {
 					"pipelines": map[string]any{
 						"logs/_agent-component/beat-metrics-monitoring": map[string][]string{
 							"exporters":  {"logstash/_agent-component/default"},
-							"processors": {beatProcessorID("beat-metrics-monitoring")},
+							"processors": {beatProcessorID("metricbeat")},
 							"receivers":  {"metricbeatreceiver/_agent-component/beat-metrics-monitoring/beat/metrics-monitoring-test-1"},
 						},
 					},
@@ -1167,6 +1172,7 @@ func TestGetOtelConfig(t *testing.T) {
 						"brokers":              []string{"127.0.0.1:9022"},
 						"topic_from_attribute": "topic",
 						"client_id":            "beats",
+						"dial_timeout":         30 * time.Second,
 						"metadata": map[string]any{
 							"refresh_interval": 10 * time.Minute,
 						},
@@ -1190,7 +1196,10 @@ func TestGetOtelConfig(t *testing.T) {
 								"sizer":         "items",
 								"min_size":      1600,
 							},
-							"queue_size": 3200,
+							"enabled":           true,
+							"queue_size":        3200,
+							"block_on_overflow": true,
+							"wait_for_result":   true,
 						},
 						"logs": map[string]any{
 							"encoding": "raw",
@@ -1202,7 +1211,7 @@ func TestGetOtelConfig(t *testing.T) {
 					},
 				},
 				"processors": map[string]any{
-					beatProcessorID("beat-metrics-monitoring"): map[string]any{
+					beatProcessorID("metricbeat"): map[string]any{
 						"processors": GetDefaultProcessors("metricbeat"),
 					},
 					"transform/_agent-component/default": map[string]any{
@@ -1225,7 +1234,7 @@ func TestGetOtelConfig(t *testing.T) {
 					"pipelines": map[string]any{
 						"logs/_agent-component/beat-metrics-monitoring": map[string][]string{
 							"exporters":  {"kafka/_agent-component/default"},
-							"processors": {beatProcessorID("beat-metrics-monitoring"), "transform/_agent-component/default"},
+							"processors": {beatProcessorID("metricbeat"), "transform/_agent-component/default"},
 							"receivers":  {"metricbeatreceiver/_agent-component/beat-metrics-monitoring/beat/metrics-monitoring-test-1"},
 						},
 					},
@@ -1280,8 +1289,9 @@ func TestGetOtelConfig(t *testing.T) {
 			expectedConfig: confmap.NewFromStringMap(map[string]any{
 				"exporters": map[string]any{
 					"kafka/_agent-component/default": map[string]any{
-						"brokers":   []string{"127.0.0.1:9022"},
-						"client_id": "beats",
+						"brokers":      []string{"127.0.0.1:9022"},
+						"client_id":    "beats",
+						"dial_timeout": 30 * time.Second,
 						"logs": map[string]any{
 							"topic":    "static-topic",
 							"encoding": "raw",
@@ -1309,7 +1319,10 @@ func TestGetOtelConfig(t *testing.T) {
 								"sizer":         "items",
 								"min_size":      1600,
 							},
-							"queue_size": 3200,
+							"enabled":           true,
+							"queue_size":        3200,
+							"block_on_overflow": true,
+							"wait_for_result":   true,
 						},
 						"timeout": 10 * time.Second,
 						"record_partitioner": map[string]any{
@@ -1325,7 +1338,7 @@ func TestGetOtelConfig(t *testing.T) {
 						},
 					},
 				},
-				"processors": defaultExpectedProcessors("metricbeat", "beat-metrics-monitoring"),
+				"processors": defaultExpectedProcessors("metricbeat"),
 				"receivers": map[string]any{
 					"metricbeatreceiver/_agent-component/beat-metrics-monitoring/beat/metrics-monitoring-test-1": expectedBeatMetricConfig,
 				},
@@ -1334,7 +1347,7 @@ func TestGetOtelConfig(t *testing.T) {
 					"pipelines": map[string]any{
 						"logs/_agent-component/beat-metrics-monitoring": map[string][]string{
 							"exporters":  {"kafka/_agent-component/default"},
-							"processors": {beatProcessorID("beat-metrics-monitoring")},
+							"processors": {beatProcessorID("metricbeat")},
 							"receivers":  {"metricbeatreceiver/_agent-component/beat-metrics-monitoring/beat/metrics-monitoring-test-1"},
 						},
 					},
@@ -1388,8 +1401,9 @@ func TestGetOtelConfig(t *testing.T) {
 			expectedConfig: confmap.NewFromStringMap(map[string]any{
 				"exporters": map[string]any{
 					"kafka/_agent-component/default": map[string]any{
-						"brokers":   []string{"127.0.0.1:9022"},
-						"client_id": "beats",
+						"brokers":      []string{"127.0.0.1:9022"},
+						"client_id":    "beats",
+						"dial_timeout": 30 * time.Second,
 						"logs": map[string]any{
 							"topic":    "static-topic",
 							"encoding": "raw",
@@ -1417,7 +1431,10 @@ func TestGetOtelConfig(t *testing.T) {
 								"sizer":         "items",
 								"min_size":      1600,
 							},
-							"queue_size": 3200,
+							"enabled":           true,
+							"queue_size":        3200,
+							"block_on_overflow": true,
+							"wait_for_result":   true,
 						},
 						"timeout": 10 * time.Second,
 						"record_partitioner": map[string]any{
@@ -1432,7 +1449,7 @@ func TestGetOtelConfig(t *testing.T) {
 						},
 					},
 				},
-				"processors": defaultExpectedProcessors("metricbeat", "beat-metrics-monitoring"),
+				"processors": defaultExpectedProcessors("metricbeat"),
 				"receivers": map[string]any{
 					"metricbeatreceiver/_agent-component/beat-metrics-monitoring/beat/metrics-monitoring-test-1": expectedBeatMetricConfig,
 				},
@@ -1441,7 +1458,7 @@ func TestGetOtelConfig(t *testing.T) {
 					"pipelines": map[string]any{
 						"logs/_agent-component/beat-metrics-monitoring": map[string][]string{
 							"exporters":  {"kafka/_agent-component/default"},
-							"processors": {beatProcessorID("beat-metrics-monitoring")},
+							"processors": {beatProcessorID("metricbeat")},
 							"receivers":  {"metricbeatreceiver/_agent-component/beat-metrics-monitoring/beat/metrics-monitoring-test-1"},
 						},
 					},
@@ -1534,8 +1551,9 @@ func TestGetOtelConfig(t *testing.T) {
 			expectedConfig: confmap.NewFromStringMap(map[string]any{
 				"exporters": map[string]any{
 					"kafka/_agent-component/default": map[string]any{
-						"brokers":   []string{"127.0.0.1:9022"},
-						"client_id": "beats",
+						"brokers":      []string{"127.0.0.1:9022"},
+						"client_id":    "beats",
+						"dial_timeout": 30 * time.Second,
 						"logs": map[string]any{
 							"topic":    "static-topic",
 							"encoding": "raw",
@@ -1563,7 +1581,10 @@ func TestGetOtelConfig(t *testing.T) {
 								"sizer":         "items",
 								"min_size":      1600,
 							},
-							"queue_size": 3200,
+							"enabled":           true,
+							"queue_size":        3200,
+							"block_on_overflow": true,
+							"wait_for_result":   true,
 						},
 						"timeout": 10 * time.Second,
 						"record_partitioner": map[string]any{
@@ -1571,8 +1592,9 @@ func TestGetOtelConfig(t *testing.T) {
 						},
 					},
 					"kafka/_agent-component/monitoring": map[string]any{
-						"brokers":   []string{"127.0.0.1:9023"},
-						"client_id": "beats",
+						"brokers":      []string{"127.0.0.1:9023"},
+						"client_id":    "beats",
+						"dial_timeout": 30 * time.Second,
 						"logs": map[string]any{
 							"topic":    "monitoring-topic",
 							"encoding": "raw",
@@ -1600,7 +1622,10 @@ func TestGetOtelConfig(t *testing.T) {
 								"sizer":         "items",
 								"min_size":      1600,
 							},
-							"queue_size": 3200,
+							"enabled":           true,
+							"queue_size":        3200,
+							"block_on_overflow": true,
+							"wait_for_result":   true,
 						},
 						"timeout": 10 * time.Second,
 						"record_partitioner": map[string]any{
@@ -1621,7 +1646,7 @@ func TestGetOtelConfig(t *testing.T) {
 						},
 					},
 				},
-				"processors": defaultExpectedProcessors("metricbeat", "beat-metrics-monitoring", "beat-metrics-monitoring2"),
+				"processors": defaultExpectedProcessors("metricbeat"),
 				"receivers": map[string]any{
 					"metricbeatreceiver/_agent-component/beat-metrics-monitoring/beat/metrics-monitoring-test-1": expectedBeatMetricConfig,
 					"metricbeatreceiver/_agent-component/beat-metrics-monitoring2/beat/metrics-monitoring2-test-1": map[string]any{
@@ -1643,6 +1668,7 @@ func TestGetOtelConfig(t *testing.T) {
 						"path": map[string]any{
 							"home": paths.Components(),
 							"data": filepath.Join(paths.Run(), "beat-metrics-monitoring2"),
+							"logs": paths.BuildComponentsLogs(),
 						},
 						"queue": map[string]any{
 							"mem": map[string]any{
@@ -1682,12 +1708,12 @@ func TestGetOtelConfig(t *testing.T) {
 					"pipelines": map[string]any{
 						"logs/_agent-component/beat-metrics-monitoring": map[string][]string{
 							"exporters":  {"kafka/_agent-component/default"},
-							"processors": {beatProcessorID("beat-metrics-monitoring")},
+							"processors": {beatProcessorID("metricbeat")},
 							"receivers":  {"metricbeatreceiver/_agent-component/beat-metrics-monitoring/beat/metrics-monitoring-test-1"},
 						},
 						"logs/_agent-component/beat-metrics-monitoring2": map[string][]string{
 							"exporters":  {"kafka/_agent-component/monitoring"},
-							"processors": {beatProcessorID("beat-metrics-monitoring2")},
+							"processors": {beatProcessorID("metricbeat")},
 							"receivers":  {"metricbeatreceiver/_agent-component/beat-metrics-monitoring2/beat/metrics-monitoring2-test-1"},
 						},
 					},
@@ -1759,7 +1785,7 @@ func TestGetOtelConfig(t *testing.T) {
 				"extensions": map[string]any{
 					"beatsauth/_agent-component/default": expectedExtensionConfig(),
 				},
-				"processors": defaultExpectedProcessors("filebeat", "filestream1-default", "filestream2-default"),
+				"processors": defaultExpectedProcessors("filebeat"),
 				"receivers": map[string]any{
 					"filebeatreceiver/_agent-component/filestream1-default/filestream-unit-test-1": expectedFilestreamConfig("filestream1-default", "test-1", "generic-1"),
 					"filebeatreceiver/_agent-component/filestream1-default/filestream-unit-test-2": expectedFilestreamConfig("filestream1-default", "test-2", "generic-2"),
@@ -1771,12 +1797,12 @@ func TestGetOtelConfig(t *testing.T) {
 					"pipelines": map[string]any{
 						"logs/_agent-component/filestream1-default": map[string][]string{
 							"exporters":  {"elasticsearch/_agent-component/default"},
-							"processors": {beatProcessorID("filestream1-default")},
+							"processors": {beatProcessorID("filebeat")},
 							"receivers":  {"filebeatreceiver/_agent-component/filestream1-default/filestream-unit-test-1", "filebeatreceiver/_agent-component/filestream1-default/filestream-unit-test-2"},
 						},
 						"logs/_agent-component/filestream2-default": map[string][]string{
 							"exporters":  {"elasticsearch/_agent-component/default"},
-							"processors": {beatProcessorID("filestream2-default")},
+							"processors": {beatProcessorID("filebeat")},
 							"receivers":  {"filebeatreceiver/_agent-component/filestream2-default/filestream-unit-test-1", "filebeatreceiver/_agent-component/filestream2-default/filestream-unit-test-2"},
 						},
 					},
@@ -1822,7 +1848,7 @@ func TestGetOtelConfig(t *testing.T) {
 				"extensions": map[string]any{
 					"beatsauth/_agent-component/default": expectedExtensionConfig(),
 				},
-				"processors": defaultExpectedProcessors("metricbeat", "beat-metrics-monitoring"),
+				"processors": defaultExpectedProcessors("metricbeat"),
 				"receivers": map[string]any{
 					"metricbeatreceiver/_agent-component/beat-metrics-monitoring/beat/metrics-monitoring-test-1": map[string]any{
 						"metricbeat": map[string]any{
@@ -1842,6 +1868,7 @@ func TestGetOtelConfig(t *testing.T) {
 						"path": map[string]any{
 							"home": paths.Components(),
 							"data": filepath.Join(paths.Run(), "beat-metrics-monitoring"),
+							"logs": paths.BuildComponentsLogs(),
 						},
 						"queue": map[string]any{
 							"mem": map[string]any{
@@ -1881,7 +1908,7 @@ func TestGetOtelConfig(t *testing.T) {
 					"pipelines": map[string]any{
 						"logs/_agent-component/beat-metrics-monitoring": map[string][]string{
 							"exporters":  {"elasticsearch/_agent-component/default"},
-							"processors": {beatProcessorID("beat-metrics-monitoring")},
+							"processors": {beatProcessorID("metricbeat")},
 							"receivers":  {"metricbeatreceiver/_agent-component/beat-metrics-monitoring/beat/metrics-monitoring-test-1"},
 						},
 					},
@@ -1927,7 +1954,7 @@ func TestGetOtelConfig(t *testing.T) {
 				"extensions": map[string]any{
 					"beatsauth/_agent-component/default": expectedExtensionConfig(),
 				},
-				"processors": defaultExpectedProcessors("metricbeat", "system-metrics"),
+				"processors": defaultExpectedProcessors("metricbeat"),
 				"receivers": map[string]any{
 					"metricbeatreceiver/_agent-component/system-metrics/system/metrics-test-1": map[string]any{
 						"metricbeat": map[string]any{
@@ -1958,6 +1985,7 @@ func TestGetOtelConfig(t *testing.T) {
 						"path": map[string]any{
 							"home": paths.Components(),
 							"data": filepath.Join(paths.Run(), "system-metrics"),
+							"logs": paths.BuildComponentsLogs(),
 						},
 						"queue": map[string]any{
 							"mem": map[string]any{
@@ -1997,7 +2025,7 @@ func TestGetOtelConfig(t *testing.T) {
 					"pipelines": map[string]any{
 						"logs/_agent-component/system-metrics": map[string][]string{
 							"exporters":  {"elasticsearch/_agent-component/default"},
-							"processors": {beatProcessorID("system-metrics")},
+							"processors": {beatProcessorID("metricbeat")},
 							"receivers":  {"metricbeatreceiver/_agent-component/system-metrics/system/metrics-test-1"},
 						},
 					},
@@ -2043,7 +2071,7 @@ func TestGetOtelConfig(t *testing.T) {
 				"extensions": map[string]any{
 					"beatsauth/_agent-component/default": expectedExtensionConfig(),
 				},
-				"processors": defaultExpectedProcessors("auditbeat", "auditbeat-default"),
+				"processors": defaultExpectedProcessors("auditbeat"),
 				"receivers": map[string]any{
 					"auditbeatreceiver/_agent-component/auditbeat-default/auditbeat-unit-test-1": expectedAuditbeatReceiverConfig("auditbeat-default"),
 				},
@@ -2052,7 +2080,7 @@ func TestGetOtelConfig(t *testing.T) {
 					"pipelines": map[string]any{
 						"logs/_agent-component/auditbeat-default": map[string][]string{
 							"exporters":  {"elasticsearch/_agent-component/default"},
-							"processors": {beatProcessorID("auditbeat-default")},
+							"processors": {beatProcessorID("auditbeat")},
 							"receivers":  {"auditbeatreceiver/_agent-component/auditbeat-default/auditbeat-unit-test-1"},
 						},
 					},
@@ -2151,7 +2179,7 @@ func TestGetOtelConfig(t *testing.T) {
 				"extensions": map[string]any{
 					"beatsauth/_agent-component/default": expectedExtensionConfig(),
 				},
-				"processors": defaultExpectedProcessors("osquerybeat", "osquerybeat-default"),
+				"processors": defaultExpectedProcessors("osquerybeat"),
 				"receivers": map[string]any{
 					"osquerybeatreceiver/_agent-component/osquerybeat-default/osquerybeat-unit-test-1": expectedOsquerybeatReceiverConfig("osquerybeat-default"),
 				},
@@ -2160,7 +2188,7 @@ func TestGetOtelConfig(t *testing.T) {
 					"pipelines": map[string]any{
 						"logs/_agent-component/osquerybeat-default": map[string][]string{
 							"exporters":  {"elasticsearch/_agent-component/default"},
-							"processors": {beatProcessorID("osquerybeat-default")},
+							"processors": {beatProcessorID("osquerybeat")},
 							"receivers":  {"osquerybeatreceiver/_agent-component/osquerybeat-default/osquerybeat-unit-test-1"},
 						},
 					},
@@ -2207,7 +2235,7 @@ func TestGetOtelConfig(t *testing.T) {
 				"extensions": map[string]any{
 					"beatsauth/_agent-component/default": expectedExtensionConfig(),
 				},
-				"processors": defaultExpectedProcessors("osquerybeat", "osquerybeat-default"),
+				"processors": defaultExpectedProcessors("osquerybeat"),
 				"receivers": map[string]any{
 					// Single receiver keyed by component ID with the placeholder "single" stream suffix.
 					"osquerybeatreceiver/_agent-component/osquerybeat-default/single": expectedOsquerybeatSingleReceiverConfig("osquerybeat-default"),
@@ -2217,7 +2245,7 @@ func TestGetOtelConfig(t *testing.T) {
 					"pipelines": map[string]any{
 						"logs/_agent-component/osquerybeat-default": map[string][]string{
 							"exporters":  {"elasticsearch/_agent-component/default"},
-							"processors": {beatProcessorID("osquerybeat-default")},
+							"processors": {beatProcessorID("osquerybeat")},
 							"receivers":  {"osquerybeatreceiver/_agent-component/osquerybeat-default/single"},
 						},
 					},
@@ -2263,7 +2291,7 @@ func TestGetOtelConfig(t *testing.T) {
 				"extensions": map[string]any{
 					"beatsauth/_agent-component/default": expectedExtensionConfig(),
 				},
-				"processors": defaultExpectedProcessors("packetbeat", "packetbeat-default"),
+				"processors": defaultExpectedProcessors("packetbeat"),
 				"receivers": map[string]any{
 					"packetbeatreceiver/_agent-component/packetbeat-default/packetbeat-unit-test-1": expectedPacketbeatReceiverConfig("packetbeat-default"),
 				},
@@ -2272,7 +2300,7 @@ func TestGetOtelConfig(t *testing.T) {
 					"pipelines": map[string]any{
 						"logs/_agent-component/packetbeat-default": map[string][]string{
 							"exporters":  {"elasticsearch/_agent-component/default"},
-							"processors": {beatProcessorID("packetbeat-default")},
+							"processors": {beatProcessorID("packetbeat")},
 							"receivers":  {"packetbeatreceiver/_agent-component/packetbeat-default/packetbeat-unit-test-1"},
 						},
 					},
@@ -2335,7 +2363,7 @@ func TestGetOtelConfig(t *testing.T) {
 				"extensions": map[string]any{
 					"beatsauth/_agent-component/default": expectedExtensionConfig(),
 				},
-				"processors": defaultExpectedProcessors("filebeat", "filestream-default"),
+				"processors": defaultExpectedProcessors("filebeat"),
 				"receivers": map[string]any{
 					"filebeatreceiver/_agent-component/filestream-default/filestream-unit-test-1": expectedFilestreamConfig("filestream-default", "test-1", "generic-1"),
 				},
@@ -2344,7 +2372,7 @@ func TestGetOtelConfig(t *testing.T) {
 					"pipelines": map[string]any{
 						"logs/_agent-component/filestream-default": map[string][]string{
 							"exporters":  {"elasticsearch/_agent-component/default"},
-							"processors": {beatProcessorID("filestream-default")},
+							"processors": {beatProcessorID("filebeat")},
 							"receivers":  {"filebeatreceiver/_agent-component/filestream-default/filestream-unit-test-1"},
 						},
 					},
@@ -2382,6 +2410,136 @@ func TestGetOtelConfig(t *testing.T) {
 			}
 		})
 	}
+}
+
+// testBeatProcessorID returns the OTel processor ID of the beat processor running the given processors.
+func testBeatProcessorID(t *testing.T, processors []map[string]any) string {
+	t.Helper()
+	id, _, err := BeatProcessor(processors)
+	require.NoError(t, err)
+	return id.String()
+}
+
+func TestGetOtelConfigSharesBeatProcessors(t *testing.T) {
+	newComp := func(compID, outputName, beatName string) component.Component {
+		return component.Component{
+			ID:         compID,
+			InputType:  "filestream",
+			OutputType: "elasticsearch",
+			OutputName: outputName,
+			InputSpec: &component.InputRuntimeSpec{
+				BinaryName: "elastic-otel-collector",
+				Spec: component.InputSpec{
+					Command: &component.CommandSpec{Args: []string{beatName}},
+				},
+			},
+			Units: []component.Unit{
+				{
+					ID:   compID + "-input",
+					Type: client.UnitTypeInput,
+					Config: component.MustExpectedConfig(map[string]any{
+						"id":         "test",
+						"use_output": outputName,
+						"streams": []any{
+							map[string]any{
+								"id":          "test-1",
+								"data_stream": map[string]any{"dataset": "generic-1"},
+								"paths":       []any{"/var/log/*.log"},
+							},
+						},
+					}),
+				},
+				{
+					ID:   compID + "-output",
+					Type: client.UnitTypeOutput,
+					Config: component.MustExpectedConfig(map[string]any{
+						"type":  "elasticsearch",
+						"hosts": []any{"localhost:9200"},
+					}),
+				},
+			},
+		}
+	}
+	components := []component.Component{
+		newComp("filestream-a1", "a", "filebeat"),
+		newComp("filestream-a2", "a", "filebeat"),
+		// A different output with the same default processors.
+		newComp("filestream-b", "b", "filebeat"),
+		// A beat with its own default processors.
+		newComp("metricbeat-a", "a", "metricbeat"),
+		// A beat without default processors.
+		newComp("heartbeat-a", "a", "heartbeat"),
+	}
+
+	conf, err := GetOtelConfig(&component.Model{Components: components}, &info.AgentInfo{}, logp.NewNopLogger())
+	require.NoError(t, err)
+	processorConfigs := conf.ToStringMap()["processors"].(map[string]any)
+
+	// referenced maps each component ID to the beat processor its pipeline references.
+	referenced := map[string]string{}
+	pipelines := conf.ToStringMap()["service"].(map[string]any)["pipelines"].(map[string]any)
+	for _, comp := range components {
+		pipeline, ok := pipelines["logs/"+OtelNamePrefix+comp.ID].(map[string][]string)
+		require.True(t, ok, "component %s should have a pipeline", comp.ID)
+		for _, proc := range pipeline["processors"] {
+			if strings.HasPrefix(proc, "beat/") {
+				referenced[comp.ID] = proc
+			}
+		}
+	}
+
+	// Every pipeline must reference a processor whose config is exactly the
+	// default processors its component should run.
+	for _, comp := range components {
+		expected := GetDefaultProcessors(comp.BeatName())
+		processorID, ok := referenced[comp.ID]
+		if len(expected) == 0 {
+			assert.False(t, ok, "component %s should not have a beat processor", comp.ID)
+			continue
+		}
+		require.True(t, ok, "component %s should have a beat processor", comp.ID)
+		assert.Equal(t, map[string]any{"processors": expected}, processorConfigs[processorID], "component %s", comp.ID)
+	}
+
+	// Only two distinct default processor configs exist: filebeat's (shared across
+	// outputs a and b) and metricbeat's.
+	assert.Len(t, slices.Compact(slices.Sorted(maps.Values(referenced))), 2)
+	assert.Equal(t, referenced["filestream-a1"], referenced["filestream-b"])
+}
+
+func TestBeatProcessor(t *testing.T) {
+	newProcessors := func() []map[string]any {
+		return []map[string]any{
+			{"add_host_metadata": map[string]any{"when.not.contains.tags": "forwarded", "netinfo.enabled": true}},
+			{"add_cloud_metadata": nil},
+		}
+	}
+	id, cfg, err := BeatProcessor(newProcessors())
+	require.NoError(t, err)
+	assert.Equal(t, "beat", id.Type().String())
+	assert.True(t, strings.HasPrefix(id.Name(), OtelNamePrefix+"defaults-"), id.Name())
+	assert.Equal(t, map[string]any{"processors": newProcessors()}, cfg)
+
+	t.Run("equal configs get equal IDs", func(t *testing.T) {
+		for range 10 { // map iteration order is random
+			other, _, err := BeatProcessor(newProcessors())
+			require.NoError(t, err)
+			assert.Equal(t, id, other)
+		}
+	})
+
+	t.Run("different configs get different IDs", func(t *testing.T) {
+		variants := map[string][]map[string]any{
+			"reordered":       {newProcessors()[1], newProcessors()[0]},
+			"removed":         newProcessors()[:1],
+			"changed setting": {{"add_host_metadata": map[string]any{"when.not.contains.tags": "forwarded"}}, {"add_cloud_metadata": nil}},
+		}
+		for name, processors := range variants {
+			other, _, err := BeatProcessor(processors)
+			require.NoError(t, err)
+			assert.NotEqual(t, id, other, name)
+		}
+	})
 }
 
 func TestGetReceiversConfigForComponent(t *testing.T) {
@@ -2936,7 +3094,13 @@ func TestGetReceiversConfigForComponent(t *testing.T) {
 			assert.True(t, ok, "receiver config should be a map")
 
 			// Verify configuration section presence
-			assert.Contains(t, receiverConfig, "path", "path config should be present")
+			// Beat receivers write their files next to the logs of the running build, so the files they write
+			// directly, e.g. request traces, are collected with them.
+			assert.Equal(t, map[string]any{
+				"home": paths.Components(),
+				"data": BeatDataPath(tt.component.ID),
+				"logs": paths.BuildComponentsLogs(),
+			}, receiverConfig["path"])
 			assert.Contains(t, receiverConfig, "logging", "logging config should be present")
 			assert.Contains(t, receiverConfig, tt.expectedBeatName, fmt.Sprintf("%s config should be present", tt.expectedBeatName))
 
@@ -3232,7 +3396,6 @@ func TestOutputNameDerivedIDsAreEncoded(t *testing.T) {
 	ids := func(outputName string) []otelcomponent.ID {
 		return []otelcomponent.ID{
 			GetExporterID(otelcomponent.MustNewType("elasticsearch"), outputName),
-			GetProcessorID(outputName),
 			getBeatsAuthExtensionID(outputName),
 			getTransformProcessorID(outputName),
 			getKafkaPartitionerExtensionID(outputName),
@@ -3980,8 +4143,9 @@ func TestUnitToExporterConfig(t *testing.T) {
 			exporterType: kafkaExporterType,
 			outputName:   "default",
 			expectedExporterCfg: map[string]any{
-				"brokers":   []string{"127.0.0.1:9092"},
-				"client_id": "beats",
+				"brokers":      []string{"127.0.0.1:9092"},
+				"client_id":    "beats",
+				"dial_timeout": 30 * time.Second,
 				"logs": map[string]any{
 					"topic":    "my-topic",
 					"encoding": "raw",
@@ -4009,7 +4173,10 @@ func TestUnitToExporterConfig(t *testing.T) {
 						"min_size":      1600,
 						"sizer":         "items",
 					},
-					"queue_size": 3200,
+					"enabled":           true,
+					"queue_size":        3200,
+					"block_on_overflow": true,
+					"wait_for_result":   true,
 				},
 				"timeout": 10 * time.Second,
 				"record_partitioner": map[string]any{
@@ -4044,8 +4211,9 @@ func TestUnitToExporterConfig(t *testing.T) {
 			exporterType: kafkaExporterType,
 			outputName:   "default",
 			expectedExporterCfg: map[string]any{
-				"brokers":   []string{"127.0.0.1:9092"},
-				"client_id": "beats",
+				"brokers":      []string{"127.0.0.1:9092"},
+				"client_id":    "beats",
+				"dial_timeout": 30 * time.Second,
 				"logs": map[string]any{
 					"topic":    "my-topic",
 					"encoding": "raw",
@@ -4073,7 +4241,10 @@ func TestUnitToExporterConfig(t *testing.T) {
 						"min_size":      1600,
 						"sizer":         "items",
 					},
-					"queue_size": 3200,
+					"enabled":           true,
+					"queue_size":        3200,
+					"block_on_overflow": true,
+					"wait_for_result":   true,
 				},
 				"timeout": 10 * time.Second,
 				"record_partitioner": map[string]any{
@@ -4107,8 +4278,9 @@ func TestUnitToExporterConfig(t *testing.T) {
 			exporterType: kafkaExporterType,
 			outputName:   "default",
 			expectedExporterCfg: map[string]any{
-				"brokers":   []string{"127.0.0.1:9092"},
-				"client_id": "beats",
+				"brokers":      []string{"127.0.0.1:9092"},
+				"client_id":    "beats",
+				"dial_timeout": 30 * time.Second,
 				"logs": map[string]any{
 					"topic":    "my-topic",
 					"encoding": "raw",
@@ -4136,7 +4308,10 @@ func TestUnitToExporterConfig(t *testing.T) {
 						"min_size":      1600,
 						"sizer":         "items",
 					},
-					"queue_size": 3200,
+					"enabled":           true,
+					"queue_size":        3200,
+					"block_on_overflow": true,
+					"wait_for_result":   true,
 				},
 				"timeout": 10 * time.Second,
 				"record_partitioner": map[string]any{
@@ -4615,9 +4790,12 @@ func TestGetReceiversConfigHostnameOverride(t *testing.T) {
 	})
 }
 
-// TestGetReceiversConfigPathsContract pins the paths of beat receivers: a home and a data path, no logs path.
-// Files receivers write directly therefore resolve to <components>/logs, which diagnostics collects from.
+// TestGetReceiversConfigPathsContract pins the paths of beat receivers in a container, where the home is
+// unversioned: a home and a data path, no logs path. Files receivers write directly therefore resolve to the
+// default logs path. Versioned homes are covered by TestGetReceiversConfigForComponent.
 func TestGetReceiversConfigPathsContract(t *testing.T) {
+	pathstest.SetVersionHome(t, false)
+
 	comp := &component.Component{
 		ID:        "filestream-paths-contract-test",
 		InputType: "filestream",

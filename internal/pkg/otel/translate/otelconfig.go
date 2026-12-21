@@ -5,6 +5,9 @@
 package translate
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -19,7 +22,7 @@ import (
 
 	"github.com/elastic/elastic-agent-client/v7/pkg/client"
 
-	"github.com/elastic/elastic-agent-libs/logp"
+	"github.com/elastic/beats/v7/pkg/logp"
 
 	otelcomponent "go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/confmap"
@@ -28,9 +31,9 @@ import (
 
 	fbfeatures "github.com/elastic/beats/v7/libbeat/features"
 	"github.com/elastic/beats/v7/libbeat/outputs/elasticsearch"
+	"github.com/elastic/beats/v7/pkg/config"
 	"github.com/elastic/beats/v7/x-pack/libbeat/management"
 	"github.com/elastic/beats/v7/x-pack/otel/extension/beatsauthextension"
-	"github.com/elastic/elastic-agent-libs/config"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/info"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
 	"github.com/elastic/elastic-agent/internal/pkg/util"
@@ -308,13 +311,24 @@ func GetExporterID(exporterType otelcomponent.Type, outputName string) otelcompo
 	return otelcomponent.NewIDWithName(exporterType, exporterName)
 }
 
-// GetProcessorID returns the beat processor id for the given name. Each pipeline
-// gets its own processor, since default processors can differ by beat; the
-// beatsprocessor implementation shares state internally between instances that
-// end up with identical configuration.
-func GetProcessorID(name string) otelcomponent.ID {
-	processorName := fmt.Sprintf("%s%s", OtelNamePrefix, EncodeNameSegment(name))
-	return otelcomponent.NewIDWithName(otelcomponent.MustNewType("beat"), processorName)
+// BeatProcessor returns the ID and config of the beat processor that runs the given
+// default processors.
+//
+// The beat processor shares state, such as add_cloud_metadata lookups and
+// add_kubernetes_metadata watchers, only between pipelines that reference the same
+// processor ID. The ID is therefore derived from the processor's final config:
+// pipelines share one processor exactly when their configs are identical, however
+// that config was produced. Callers must use the returned config unmodified.
+func BeatProcessor(processors []map[string]any) (otelcomponent.ID, map[string]any, error) {
+	cfg := map[string]any{"processors": processors}
+	// encoding/json sorts map keys, so equal configs always produce equal bytes.
+	encoded, err := json.Marshal(cfg)
+	if err != nil {
+		return otelcomponent.ID{}, nil, fmt.Errorf("could not encode beat processor config: %w", err)
+	}
+	sum := sha256.Sum256(encoded)
+	processorName := OtelNamePrefix + "defaults-" + hex.EncodeToString(sum[:8])
+	return otelcomponent.NewIDWithName(otelcomponent.MustNewType("beat"), processorName), cfg, nil
 }
 
 // getBeatsAuthExtensionID returns the id for beatsauth extension
@@ -365,16 +379,20 @@ func getCollectorConfigForComponent(
 		"receivers": receiverKeys,
 	}
 
-	// Build the pipeline processors list: this component's own default beat processor
-	// first (if enabled and its beat has any default processors), then per-output
+	// Build the pipeline processors list: the default beat processor first (if enabled
+	// and this component's beat has any default processors), then per-output
 	// processors from config, then any other processors from processorConfig (e.g. Kafka transform).
-	// Each pipeline gets its own default-processor definition (scoped by comp.ID) rather
-	// than sharing one across all pipelines, since different beats can have different
-	// default processors.
-	beatDefaultProcessors := GetDefaultProcessors(comp.BeatName())
-	beatProcessorID := GetProcessorID(comp.ID).String()
+	// The beat processor is named after its config, so all pipelines with the same
+	// default processors share one instance and its metadata lookups.
 	var pipelineProcessors []string
-	if features.DefaultProcessors() && len(beatDefaultProcessors) > 0 {
+	var beatProcessorID string
+	var beatProcessorConfig map[string]any
+	if beatDefaultProcessors := GetDefaultProcessors(comp.BeatName()); features.DefaultProcessors() && len(beatDefaultProcessors) > 0 {
+		id, cfg, err := BeatProcessor(beatDefaultProcessors)
+		if err != nil {
+			return nil, err
+		}
+		beatProcessorID, beatProcessorConfig = id.String(), cfg
 		pipelineProcessors = append(pipelineProcessors, beatProcessorID)
 	}
 
@@ -433,10 +451,8 @@ func getCollectorConfigForComponent(
 	for k, v := range processorConfig {
 		allProcessorsConfig[k] = v
 	}
-	if features.DefaultProcessors() && len(beatDefaultProcessors) > 0 {
-		allProcessorsConfig[beatProcessorID] = map[string]any{
-			"processors": beatDefaultProcessors,
-		}
+	if beatProcessorConfig != nil {
+		allProcessorsConfig[beatProcessorID] = beatProcessorConfig
 	}
 	if len(allProcessorsConfig) > 0 {
 		fullConfig["processors"] = allProcessorsConfig
@@ -494,12 +510,17 @@ func getReceiversConfigForComponent(
 	dataset := fmt.Sprintf("elastic_agent.%s", strings.ReplaceAll(strings.ReplaceAll(binaryName, "-", "_"), "/", "_"))
 
 	// Build the shared receiver config (same for all receivers in this component)
+	beatPaths := map[string]any{
+		"home": paths.Components(),
+		"data": BeatDataPath(comp.ID),
+	}
+	if paths.IsVersionHome() {
+		// like for beats processes, files the receivers write directly, e.g. request traces, are kept with the logs of this build
+		beatPaths["logs"] = paths.BuildComponentsLogs()
+	}
 	sharedConfig := map[string]any{
 		// just like we do for beats processes, each receiver needs its own data path
-		"path": map[string]any{
-			"home": paths.Components(),
-			"data": BeatDataPath(comp.ID),
-		},
+		"path": beatPaths,
 		// adds additional context on logs emitted by beatreceivers to uniquely identify per component logs
 		"logging": map[string]any{
 			"with_fields": map[string]any{

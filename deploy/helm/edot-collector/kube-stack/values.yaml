@@ -17,7 +17,7 @@ crds:
 defaultCRConfig:
   image:
     repository: "docker.elastic.co/elastic-agent/elastic-agent"
-    tag: "9.5.7"
+    tag: "9.5.9"
   targetAllocator:
     enabled: false # Enable/disable the Operator's Target allocator.
     # Refer to: https://github.com/open-telemetry/opentelemetry-operator/tree/main/cmd/otel-allocator
@@ -633,8 +633,6 @@ collectors:
           # Enable in order to skip the SSL certificate Check
           # tls:
           #   insecure_skip_verify: true
-          mapping:
-            mode: otel
       extensions:
         cgroup_runtime: {}
         health_check:
@@ -679,7 +677,7 @@ instrumentation:
   java:
     image: docker.elastic.co/observability/elastic-otel-javaagent:1.14.0
   nodejs:
-    image: docker.elastic.co/observability/elastic-otel-node:1.20.0
+    image: docker.elastic.co/observability/elastic-otel-node:1.20.1
   dotnet:
     image: docker.elastic.co/observability/elastic-otel-dotnet:1.7.0
     env:

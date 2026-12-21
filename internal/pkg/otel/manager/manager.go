@@ -23,8 +23,8 @@ import (
 	"go.opentelemetry.io/collector/confmap"
 	"go.uber.org/zap"
 
+	"github.com/elastic/beats/v7/pkg/logp"
 	"github.com/elastic/elastic-agent-client/v7/pkg/client"
-	"github.com/elastic/elastic-agent-libs/logp"
 
 	otelcomponent "go.opentelemetry.io/collector/component"
 
@@ -679,7 +679,6 @@ func injectMonitoringReceiver(
 	connectorType := otelcomponent.MustNewType(elasticMonitoringConnectorName)
 	receiverName := "internal-telemetry-monitoring"
 	receiverID := translate.GetReceiverID(receiverType, receiverName).String()
-	processorID := translate.GetProcessorID(receiverName).String()
 
 	diagName := translate.OtelNamePrefix + receiverName
 	connectorID := otelcomponent.NewIDWithName(connectorType, diagName).String()
@@ -745,14 +744,17 @@ func injectMonitoringReceiver(
 			"receivers": []string{connectorID},
 			"exporters": []string{exporterID},
 		}
-		if features.DefaultProcessors() {
+		if defaultProcessors := translate.GetDefaultProcessors(""); features.DefaultProcessors() && len(defaultProcessors) > 0 {
 			// This pipeline forwards Agent's own internal telemetry in beats format,
 			// not a specific beat's data, so it always gets the standard default
-			// processors.
-			collectorCfg["processors"].(map[string]any)[processorID] = map[string]any{
-				"processors": translate.GetDefaultProcessors(""),
+			// processors. The processor is named after its config, so it is shared
+			// with any component pipeline that runs the same default processors.
+			processorID, processorCfg, err := translate.BeatProcessor(defaultProcessors)
+			if err != nil {
+				return err
 			}
-			logsPipelineCfg["processors"] = []string{processorID}
+			collectorCfg["processors"].(map[string]any)[processorID.String()] = processorCfg
+			logsPipelineCfg["processors"] = []string{processorID.String()}
 		}
 		collectorCfg["connectors"] = map[string]any{
 			connectorID: map[string]any{
