@@ -38,7 +38,7 @@ If none of the previous settings are specified, the exporter relies on the `ELAS
 The exporter supports standard OpenTelemetry [authentication configuration](https://github.com/open-telemetry/opentelemetry-collector/blob/main/config/configauth/README.md#authentication-configuration). You can also use these simplified authentication options:
 
 - `user` and `password`: For HTTP Basic Authentication
-- `api_key`: For [{{es}} API key authentication](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-security-create-api-key)
+- `api_key`: For [{{es}} API key authentication](https://www.elastic.co/docs/api/elasticsearch/operation/operation-security-create-api-key)
 
 :::{note} Authentication to and from {{agent}}
 
@@ -275,7 +275,7 @@ exporters:
 
 ## Bulk indexing
 
-The {{es}} exporter uses the [{{es}} Bulk API](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-bulk) for indexing documents. Configure the behavior of bulk indexing with the following settings:
+The {{es}} exporter uses the [{{es}} Bulk API](https://www.elastic.co/docs/api/elasticsearch/operation/operation-bulk) for indexing documents. Configure the behavior of bulk indexing with the following settings:
 
 | Setting | Default | Description |
 |---------|---------|-------------|
@@ -300,7 +300,7 @@ When Elastic Agent translates an Elasticsearch output for the OTel runtime, requ
 The `flush::interval` config is ignored when using `sending_queue` ({applies_to}`stack: ga 9.3`) or when the `batcher::enabled` config ({applies_to}`stack: removed 9.3`) is explicitly set.
 :::
 
-The [`include_source_on_error`](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-bulk#operation-bulk-include_source_on_error) query parameter allows users to receive the source document in the error response if there were parsing errors in the bulk request. In the exporter, the equivalent configuration is also named `include_source_on_error`.
+The [`include_source_on_error`](https://www.elastic.co/docs/api/elasticsearch/operation/operation-bulk#operation-bulk-include_source_on_error) query parameter allows users to receive the source document in the error response if there were parsing errors in the bulk request. In the exporter, the equivalent configuration is also named `include_source_on_error`.
 
 - `include_source_on_error`:
   - `true`: Turns on bulk index responses to include source document on error.
