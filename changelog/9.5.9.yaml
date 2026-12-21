@@ -6,11 +6,6 @@ entries:
       component: elastic-agent
       pr:
         - https://github.com/elastic/elastic-agent/pull/17322
-        - https://github.com/elastic/elastic-agent/pull/17774
-        - https://github.com/elastic/elastic-agent/pull/17966
-        - https://github.com/elastic/elastic-agent/pull/18520
-        - https://github.com/elastic/elastic-agent/pull/17596
-        - https://github.com/elastic/elastic-agent/pull/18650
       issue: []
       impact: ""
       action: ""
@@ -23,12 +18,7 @@ entries:
       description: ""
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17774
-        - https://github.com/elastic/elastic-agent/pull/17966
         - https://github.com/elastic/elastic-agent/pull/18503
-        - https://github.com/elastic/elastic-agent/pull/18520
-        - https://github.com/elastic/elastic-agent/pull/17596
-        - https://github.com/elastic/elastic-agent/pull/18650
       issue: []
       impact: ""
       action: ""
@@ -41,11 +31,7 @@ entries:
       description: On Linux, shell completion for the elastic-agent command now works and quoted values with spaces, such as tags, are no longer split into separate arguments.
       component: elastic-agent
       pr:
-        - https://github.com/elastic/elastic-agent/pull/17774
-        - https://github.com/elastic/elastic-agent/pull/17966
         - https://github.com/elastic/elastic-agent/pull/18559
-        - https://github.com/elastic/elastic-agent/pull/17596
-        - https://github.com/elastic/elastic-agent/pull/18650
       issue:
         - https://github.com/elastic/elastic-agent/issues/18558
       impact: ""
