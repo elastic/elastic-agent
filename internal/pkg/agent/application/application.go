@@ -154,7 +154,7 @@ func New(
 		browserCAs = synthetics.Browser
 	}
 	if home := browserca.Start(ctx, log.Named("browserca"), browserCAs); home != "" {
-		compModifiers = append(compModifiers, browserHomeModifier(home))
+		compModifiers = append(compModifiers, browserHomeModifier(log, home))
 	}
 	var composableManaged bool
 	var isManaged bool

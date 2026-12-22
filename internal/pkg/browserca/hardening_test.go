@@ -115,3 +115,31 @@ func TestStartBoundsStartupWait(t *testing.T) {
 	assert.Equal(t, home, os.Getenv("HOME"))
 	require.Eventually(t, func() bool { return log.has("custom CA certificates not imported") }, 2*time.Second, 10*time.Millisecond)
 }
+
+// os.Root follows symlinks that stay inside it, so a link planted by the browser
+// user could hand any file below its home to that user.
+func TestChownDatabasePathRejectsSymlinksInsideHome(t *testing.T) {
+	self := &owner{uid: uint32(os.Getuid()), gid: uint32(os.Getgid())} //nolint:gosec // process IDs fit uint32
+	db := filepath.Join(".pki", "nssdb")
+	for name, tc := range map[string]struct {
+		link, target, path string
+		directory          bool
+	}{
+		"database file":      {link: filepath.Join(db, "key4.db"), target: "../../secret", path: filepath.Join(db, "key4.db")},
+		"database directory": {link: db, target: "../other", path: db, directory: true},
+		"parent of the file": {link: db, target: "../other", path: filepath.Join(db, "key4.db")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			write(t, home, "secret", "secret")
+			require.NoError(t, os.MkdirAll(filepath.Join(home, "other"), 0o700))
+			write(t, filepath.Join(home, "other"), "key4.db", "other")
+			require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(home, tc.link)), 0o700))
+			require.NoError(t, os.Symlink(tc.target, filepath.Join(home, tc.link)))
+			root, err := os.OpenRoot(home)
+			require.NoError(t, err)
+			defer root.Close()
+			assert.Error(t, chownDatabasePath(root, tc.path, self, tc.directory))
+		})
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/elastic/elastic-agent/pkg/component"
+	"github.com/elastic/elastic-agent/pkg/core/logger/loggertest"
 )
 
 func TestBrowserHomeModifier(t *testing.T) {
@@ -21,7 +22,8 @@ func TestBrowserHomeModifier(t *testing.T) {
 	}}
 	browser := &component.InputRuntimeSpec{InputType: "synthetics/browser", Spec: component.InputSpec{Command: command}}
 	http := &component.InputRuntimeSpec{InputType: "synthetics/http", Spec: component.InputSpec{Command: command}}
-	modifier := browserHomeModifier("/browser-home")
+	log, _ := loggertest.New(t.Name())
+	modifier := browserHomeModifier(log, "/browser-home")
 	for range 2 { // Regenerating the model on a policy update must reapply the override.
 		comps := []component.Component{{InputSpec: browser}, {InputSpec: http}, {}}
 		got, err := modifier(comps, nil)
@@ -36,4 +38,22 @@ func TestBrowserHomeModifier(t *testing.T) {
 		assert.Equal(t, want, got[0].InputSpec.Spec.Command.Env, "applying twice must not duplicate HOME")
 	}
 	assert.Equal(t, "/agent-home", os.Getenv("HOME"))
+}
+
+// The HOME override is a process environment variable: a monitor running in the
+// collector would never see it.
+func TestBrowserHomeModifierRunsBrowserInProcessRuntime(t *testing.T) {
+	spec := func(inputType string) *component.InputRuntimeSpec {
+		return &component.InputRuntimeSpec{InputType: inputType, Spec: component.InputSpec{Command: &component.CommandSpec{}}}
+	}
+	comps := []component.Component{
+		{InputSpec: spec("synthetics/browser"), RuntimeManager: component.OtelRuntimeManager},
+		{InputSpec: spec("synthetics/http"), RuntimeManager: component.OtelRuntimeManager},
+	}
+	log, logs := loggertest.New(t.Name())
+	got, err := browserHomeModifier(log, "/browser-home")(comps, nil)
+	require.NoError(t, err)
+	assert.Equal(t, component.ProcessRuntimeManager, got[0].RuntimeManager)
+	assert.Equal(t, component.OtelRuntimeManager, got[1].RuntimeManager)
+	assert.Equal(t, 1, logs.FilterMessageSnippet("switching to process runtime").Len())
 }

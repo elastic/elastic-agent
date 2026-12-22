@@ -8,6 +8,7 @@ package browserca
 
 import (
 	"context"
+	"encoding/pem"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -45,6 +46,38 @@ func TestSyncWithRealCertutil(t *testing.T) {
 	require.NoError(t, os.Remove(filepath.Join(dir, "bundle.pem")), "removing the bundle")
 	require.NoError(t, m.reconcile(t.Context()), "removing the certificates")
 	assert.Equal(t, 0, countManaged(list()), "removed certificates must leave the database:\n%s", list())
+}
+
+// NSS looks a nickname up by subject, so a rotated CA shares that lookup with the one
+// it replaces: deleting the old nickname must leave exactly the new certificate.
+func TestRotateSameSubjectCAWithRealCertutil(t *testing.T) {
+	certutil, err := exec.LookPath("certutil")
+	if err != nil {
+		t.Skip("certutil not installed")
+	}
+	dir, home := t.TempDir(), t.TempDir()
+	m := &manager{paths: []string{dir}, home: home, certs: execRunner(certutil, nil), log: &testLog{}}
+	db := "sql:" + filepath.Join(home, ".pki", "nssdb")
+	trusted := func() []string {
+		out, err := m.certs(t.Context(), nil, "-L", "-d", db)
+		require.NoError(t, err, "listing the database")
+		var certs []string
+		for nick := range managedCertificates(out) {
+			rest, err := m.certs(t.Context(), nil, "-L", "-d", db, "-n", nick, "-a")
+			require.NoError(t, err, "exporting %s", nick)
+			for block, rest := pem.Decode(rest); block != nil; block, rest = pem.Decode(rest) {
+				certs = append(certs, string(pem.EncodeToMemory(block)))
+			}
+		}
+		return certs
+	}
+
+	first, second := newCA(t, "Corp CA"), newCA(t, "Corp CA")
+	for _, ca := range []string{first, second, first} {
+		write(t, dir, "ca.pem", ca)
+		require.NoError(t, m.reconcile(t.Context()))
+		assert.Equal(t, []string{ca}, trusted())
+	}
 }
 
 func countManaged(listing string) int {
