@@ -6,6 +6,12 @@ if [[ "$BUILDKITE_TRIGGERED_FROM_BUILD_PIPELINE_SLUG" == *"independent-agent-rel
   return 0
 fi
 
+# Keep Buildkite's own artifact storage: this pipeline's Google identity
+# deliberately has no access to the shared artifact bucket.
+if [[ "${BUILDKITE_PIPELINE_SLUG}" == "elastic-agent-gmsa-test" ]]; then
+  return 0
+fi
+
 # Required: Upload destination
 export BUILDKITE_ARTIFACT_UPLOAD_DESTINATION="gs://buildkite-elastic-agent/$BUILDKITE_PIPELINE_ID/$BUILDKITE_BUILD_ID/$BUILDKITE_JOB_ID"
 
