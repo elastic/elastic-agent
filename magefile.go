@@ -721,7 +721,17 @@ func Package(ctx context.Context) error {
 	// breaking the lookup in extractAgentCoreForPackage.
 	ctx = devtools.ContextWithSettings(ctx, cfg)
 
-	if cfg.Packaging.CoreSource == devtools.CoreSourceLocal {
+	selectedFlavors := cfg.GetFlavors()
+	for _, f := range selectedFlavors {
+		if f != devtools.FlavorBasic && f != devtools.FlavorEDR {
+			return fmt.Errorf("unsupported flavor %q, accepted values are %q and %q", f, devtools.FlavorBasic, devtools.FlavorEDR)
+		}
+	}
+	buildBasic := slices.Contains(selectedFlavors, devtools.FlavorBasic)
+	buildEDR := slices.Contains(selectedFlavors, devtools.FlavorEDR)
+
+	// Only the basic flavor is packaged from elastic-agent-core, the EDR flavor has its own core.
+	if buildBasic && cfg.Packaging.CoreSource == devtools.CoreSourceLocal {
 		mg.CtxDeps(ctx, PackageAgentCore)
 	}
 
@@ -736,15 +746,6 @@ func Package(ctx context.Context) error {
 			return fmt.Errorf("failed downloading manifest components: %w", err)
 		}
 	}
-
-	selectedFlavors := cfg.GetFlavors()
-	for _, f := range selectedFlavors {
-		if f != devtools.FlavorBasic && f != devtools.FlavorEDR {
-			return fmt.Errorf("unsupported flavor %q, accepted values are %q and %q", f, devtools.FlavorBasic, devtools.FlavorEDR)
-		}
-	}
-	buildBasic := slices.Contains(selectedFlavors, devtools.FlavorBasic)
-	buildEDR := slices.Contains(selectedFlavors, devtools.FlavorEDR)
 
 	// When both flavors are built, keep the drop path alive so that
 	// packageAgentEDR can reuse the already-downloaded component archives.
