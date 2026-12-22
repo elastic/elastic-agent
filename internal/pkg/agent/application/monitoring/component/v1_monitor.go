@@ -179,12 +179,13 @@ func (b *BeatsMonitor) MonitoringConfig(
 	}
 
 	outputOtelSupportedErr := verifyOutputOtelSupported(outputCfg)
-	monitoringRuntime := component.RuntimeManager(b.config.C.RuntimeManager)
+	var monitoringRuntime component.RuntimeManager
 	switch {
 	case release.IsEDRFlavor():
 		// The EDR flavor can only run beats inside the collector: the beat subcommands that the
-		// process runtime executes are not compiled in. There is no fallback, a monitoring output
-		// that the collector can't use leaves the monitoring components in an error state.
+		// process runtime executes are not compiled in, so the runtime in the monitoring configuration is
+		// not used. There is no fallback, a monitoring output that the collector can't use leaves the
+		// monitoring components in an error state.
 		monitoringRuntime = component.OtelRuntimeManager
 		if outputOtelSupportedErr != nil {
 			b.logger.Errorf("otel runtime is not supported for monitoring output and the EDR flavor cannot fall back to the process runtime, reason: %v", outputOtelSupportedErr)
@@ -192,6 +193,8 @@ func (b *BeatsMonitor) MonitoringConfig(
 	case outputOtelSupportedErr != nil:
 		b.logger.Infof("otel runtime is not supported for monitoring output, switching to process runtime, reason: %v", outputOtelSupportedErr)
 		monitoringRuntime = monitoringCfg.ProcessRuntimeManager
+	default:
+		monitoringRuntime = component.RuntimeManager(b.config.C.RuntimeManager)
 	}
 	outputOtelSupported := outputOtelSupportedErr == nil
 	componentInfos := b.getComponentInfos(components, monitoringRuntime, outputOtelSupported, componentIDPidMap)

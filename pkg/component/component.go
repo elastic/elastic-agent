@@ -875,6 +875,27 @@ func unitForOutput(output outputI, id string, cache *ExpectedConfigCache) Unit {
 	}
 }
 
+// runtimeManagerForInput returns the runtime manager that runs the input.
+//
+// A flavor with restricted input types (such as edr) does not use the runtime configuration or the runtime of
+// the input: the beats only run in the collector, as they are the only ones that are compiled in, and everything
+// else (such as endpoint) runs as a service. An error is returned for a beat that is not part of the flavor.
+func runtimeManagerForInput(runtimeConfig *RuntimeConfig, input inputI, inputSpec InputRuntimeSpec, output outputI) (RuntimeManager, error) {
+	if len(flavorAllowedInputTypes) > 0 {
+		if inputSpec.BeatName() == "" {
+			return DefaultRuntimeManager, nil
+		}
+		if _, ok := flavorAllowedInputTypes[input.inputType]; !ok {
+			return OtelRuntimeManager, fmt.Errorf("input type %q is not supported in this flavor", input.inputType)
+		}
+		return OtelRuntimeManager, nil
+	}
+	if input.runtimeManager != "" {
+		return input.runtimeManager, nil
+	}
+	return runtimeConfig.RuntimeManagerForInputType(input.inputType, inputSpec.BeatName(), output), nil
+}
+
 // Collect all inputs of the given type going to the given output and return
 // the resulting Components. The returned Components may have no units if no
 // active inputs were found.
@@ -913,17 +934,10 @@ func (r *RuntimeSpecs) componentsForInputType(
 		for _, input := range output.Inputs[inputType] {
 			if input.enabled {
 				unitID := GetInputUnitId(componentID, input.id)
-				if input.runtimeManager == "" {
-					input.runtimeManager = runtimeConfig.RuntimeManagerForInputType(input.inputType, inputSpec.BeatName(), output)
-				}
-				// In the EDR flavor, only beats compiled into the
-				// EDR elastic-otel-collector are supported.
-				if len(flavorAllowedInputTypes) > 0 && inputSpec.BeatName() != "" {
-					if _, ok := flavorAllowedInputTypes[inputType]; !ok {
-						componentErr = fmt.Errorf("input type %q is not supported in this flavor", inputType)
-					} else {
-						input.runtimeManager = OtelRuntimeManager
-					}
+				var runtimeErr error
+				input.runtimeManager, runtimeErr = runtimeManagerForInput(runtimeConfig, input, inputSpec, output)
+				if runtimeErr != nil {
+					componentErr = runtimeErr
 				}
 				unitsForRuntimeManager[input.runtimeManager] = append(
 					unitsForRuntimeManager[input.runtimeManager],
@@ -982,15 +996,10 @@ func (r *RuntimeSpecs) componentsForInputType(
 				componentErr = ErrOutputNotSupported
 			}
 
-			if input.runtimeManager == "" {
-				input.runtimeManager = runtimeConfig.RuntimeManagerForInputType(input.inputType, inputSpec.BeatName(), output)
-			}
-			if len(flavorAllowedInputTypes) > 0 && inputSpec.BeatName() != "" {
-				if _, ok := flavorAllowedInputTypes[inputType]; !ok {
-					componentErr = fmt.Errorf("input type %q is not supported in this flavor", inputType)
-				} else {
-					input.runtimeManager = OtelRuntimeManager
-				}
+			var runtimeErr error
+			input.runtimeManager, runtimeErr = runtimeManagerForInput(runtimeConfig, input, inputSpec, output)
+			if runtimeErr != nil {
+				componentErr = runtimeErr
 			}
 
 			var units []Unit
@@ -1275,22 +1284,21 @@ func toIntermediate(
 		var runtimeManager RuntimeManager
 		// determine the runtime manager for the input
 		if runtimeManagerRaw, ok := input[runtimeManagerKey]; ok {
-			runtimeManagerStr, ok := runtimeManagerRaw.(string)
-			if !ok {
-				return nil, fmt.Errorf("invalid 'inputs.%d.runtime', expected a string, not a %T", idx, runtimeManagerRaw)
+			// A flavor with restricted input types does not use the runtime of the input, see
+			// runtimeManagerForInput, it is only removed from the input.
+			if len(flavorAllowedInputTypes) == 0 {
+				runtimeManagerStr, ok := runtimeManagerRaw.(string)
+				if !ok {
+					return nil, fmt.Errorf("invalid 'inputs.%d.runtime', expected a string, not a %T", idx, runtimeManagerRaw)
+				}
+				runtimeManagerVal := RuntimeManager(runtimeManagerStr)
+				switch runtimeManagerVal {
+				case OtelRuntimeManager, ProcessRuntimeManager:
+				default:
+					return nil, fmt.Errorf("invalid 'inputs.%d.runtime', valid values are: %s, %s", idx, OtelRuntimeManager, ProcessRuntimeManager)
+				}
+				runtimeManager = runtimeManagerVal
 			}
-			runtimeManagerVal := RuntimeManager(runtimeManagerStr)
-			switch runtimeManagerVal {
-			case OtelRuntimeManager, ProcessRuntimeManager:
-			default:
-				return nil, fmt.Errorf("invalid 'inputs.%d.runtime', valid values are: %s, %s", idx, OtelRuntimeManager, ProcessRuntimeManager)
-			}
-			// When a flavor restricts input types, it also cannot run beats in
-			// process mode — the beat subcommands are not compiled in.
-			if len(flavorAllowedInputTypes) > 0 && runtimeManagerVal == ProcessRuntimeManager {
-				return nil, fmt.Errorf("invalid 'inputs.%d.runtime', process runtime is not supported in this flavor", idx)
-			}
-			runtimeManager = runtimeManagerVal
 			delete(input, runtimeManagerKey)
 		}
 

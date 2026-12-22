@@ -2773,6 +2773,11 @@ func maybeOverrideRuntimeForComponent(logger *logger.Logger, runtimeCfg *compone
 			comp.RuntimeManager = component.ProcessRuntimeManager
 		}
 
+		if release.IsEDRFlavor() {
+			// The EDR flavor only runs beats in the collector, the runtime configuration is not used.
+			return
+		}
+
 		// check if the component is dynamic and use the right runtime
 		// dynamic components can cause problems for the otel collector because of its expensive configuration reloading
 		dynamicRuntimeManager := runtimeCfg.DynamicInputs.RuntimeManagerForDynamicInput(comp.BeatName(), comp.InputType)
