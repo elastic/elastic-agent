@@ -1,6 +1,6 @@
 module github.com/elastic/elastic-agent/internal/edot
 
-go 1.27.4
+go 1.27.5
 
 // use in-repo directory
 replace github.com/elastic/elastic-agent => ../../
@@ -19,8 +19,9 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/iam v1.71.0
 	github.com/aws/aws-sdk-go-v2/service/sts v1.56.1
 	github.com/aws/smithy-go v1.29.0
-	github.com/elastic/beats/v7 v7.0.0-alpha2.0.20261216171050-8ac2433390a5
+	github.com/elastic/beats/v7 v7.0.0-alpha2.0.20261221154620-8a19294b000b
 	github.com/elastic/elastic-agent v0.0.0-00010101000000-000000000000
+	github.com/elastic/elastic-agent-client/v7 v7.20.0
 	github.com/elastic/mock-es v0.0.0-20260210135402-3276c233eeeb
 	github.com/elastic/opentelemetry-collector-components/connector/elasticapmconnector v0.83.0
 	github.com/elastic/opentelemetry-collector-components/connector/profilingmetricsconnector v0.83.0
@@ -114,6 +115,7 @@ require (
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.1.0
 	github.com/stretchr/testify v1.12.1
+	go.opentelemetry.io/collector/client v1.72.0
 	go.opentelemetry.io/collector/component v1.72.0
 	go.opentelemetry.io/collector/component/componentstatus v0.166.0
 	go.opentelemetry.io/collector/component/componenttest v0.166.0
@@ -142,6 +144,7 @@ require (
 	go.opentelemetry.io/collector/processor v1.72.0
 	go.opentelemetry.io/collector/processor/batchprocessor v0.166.0
 	go.opentelemetry.io/collector/processor/memorylimiterprocessor v0.166.0
+	go.opentelemetry.io/collector/processor/processortest v0.166.0
 	go.opentelemetry.io/collector/receiver v1.72.0
 	go.opentelemetry.io/collector/receiver/nopreceiver v0.166.0
 	go.opentelemetry.io/collector/receiver/otlpreceiver v0.166.0
@@ -328,7 +331,6 @@ require (
 	github.com/edsrzf/mmap-go v1.2.1-0.20241212181136-fad1cd13edbd // indirect
 	github.com/elastic/apm-data v1.23.0 // indirect
 	github.com/elastic/bayeux v1.0.5 // indirect
-	github.com/elastic/elastic-agent-client/v7 v7.20.0 // indirect
 	github.com/elastic/elastic-agent-libs v0.47.0 // indirect
 	github.com/elastic/elastic-transport-go/v8 v8.11.0 // indirect
 	github.com/elastic/entcollect v0.0.0-20261207071527-f37c41f430b4 // indirect
@@ -692,7 +694,6 @@ require (
 	go.mongodb.org/mongo-driver/v2 v2.10.0 // indirect
 	go.opencensus.io v0.24.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
-	go.opentelemetry.io/collector/client v1.72.0 // indirect
 	go.opentelemetry.io/collector/config/configauth v1.72.0 // indirect
 	go.opentelemetry.io/collector/config/configcompression v1.72.0 // indirect
 	go.opentelemetry.io/collector/config/configgrpc v1.72.0 // indirect
@@ -732,7 +733,6 @@ require (
 	go.opentelemetry.io/collector/pipeline/xpipeline v0.166.0 // indirect
 	go.opentelemetry.io/collector/processor/processorhelper v0.166.0 // indirect
 	go.opentelemetry.io/collector/processor/processorhelper/xprocessorhelper v0.166.0 // indirect
-	go.opentelemetry.io/collector/processor/processortest v0.166.0 // indirect
 	go.opentelemetry.io/collector/processor/xprocessor v0.166.0 // indirect
 	go.opentelemetry.io/collector/receiver/receiverhelper v0.166.0 // indirect
 	go.opentelemetry.io/collector/receiver/receiverhelper/xreceiverhelper v0.166.0 // indirect
@@ -795,7 +795,7 @@ require (
 	go.yaml.in/yaml/v2 v2.4.5 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
 	golang.org/x/arch v0.32.0 // indirect
-	golang.org/x/crypto v0.61.0 // indirect
+	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/exp v0.0.0-20261124000051-d6646c509b6d // indirect
 	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/net v0.65.0 // indirect

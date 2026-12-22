@@ -1,6 +1,6 @@
 module github.com/elastic/elastic-agent
 
-go 1.27.4
+go 1.27.5
 
 replace github.com/elastic/beats/v7 => ./beats
 
@@ -16,7 +16,7 @@ require (
 	github.com/containerd/errdefs v1.0.0
 	github.com/docker/go-units v0.5.0
 	github.com/dolmen-go/contextio v1.0.0
-	github.com/elastic/beats/v7 v7.0.0-alpha2.0.20261216171050-8ac2433390a5
+	github.com/elastic/beats/v7 v7.0.0-alpha2.0.20261221154620-8a19294b000b
 	github.com/elastic/cloud-on-k8s/v3 v3.6.0
 	github.com/elastic/elastic-agent-client/v7 v7.20.0
 	github.com/elastic/elastic-transport-go/v8 v8.11.0
@@ -84,7 +84,7 @@ require (
 	go.opentelemetry.io/otel/sdk/metric v1.47.0
 	go.uber.org/zap v1.28.0
 	go.yaml.in/yaml/v3 v3.0.6
-	golang.org/x/crypto v0.61.0
+	golang.org/x/crypto v0.62.0
 	golang.org/x/crypto/openpgp v0.1.0-deprecated
 	golang.org/x/mod v0.44.0
 	golang.org/x/net v0.65.0

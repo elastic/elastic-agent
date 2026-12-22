@@ -113,6 +113,12 @@ func newOtelDependency(r *modfile.Require) *otelDependency {
 	}
 
 	componentName := getOtelComponentName(r.Mod.Path)
+	// Test helper modules (receivertest, processortest, ...) are direct requires when tests import them,
+	// but they aren't components.
+	if strings.HasSuffix(componentName, "test") {
+		return nil
+	}
+
 	componentType := getOtelComponentType(r.Mod.Path)
 	link := getOtelDependencyLink(r.Mod.Path, r.Mod.Version)
 
