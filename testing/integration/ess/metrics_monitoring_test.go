@@ -40,6 +40,7 @@ type MetricsRunner struct {
 	agentFixture *atesting.Fixture
 	policyID     string
 	policyName   string
+	outputID     string
 	ESHost       string
 }
 
@@ -83,7 +84,9 @@ func (runner *MetricsRunner) SetupSuite() {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
 
-	require.NoError(runner.T(), fleettools.UpdateESOutputPreset(ctx, runner.info.KibanaClient, fleettools.DefaultFleetOutputID, fleettools.OutputPresetLatency))
+	require.NoError(runner.T(), fleettools.AssignOutputLikeDefault(ctx, runner.info.KibanaClient, &basePolicy, fleettools.ElasticsearchOutputSettings{Preset: fleettools.OutputPresetLatency}))
+	runner.outputID = basePolicy.DataOutputID
+
 	policyResp, _, err := tools.InstallAgentWithPolicy(ctx, runner.T(), installOpts, runner.agentFixture, runner.info.KibanaClient, basePolicy)
 	require.NoError(runner.T(), err)
 
@@ -141,7 +144,7 @@ func (runner *MetricsRunner) addMonitoringToOtelRuntimeOverwrite() {
 func (runner *MetricsRunner) TestBeatsMetrics() {
 	t := runner.T()
 
-	UnitOutputName := "default"
+	UnitOutputName := runner.outputID
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute*20)
 	defer cancel()
 

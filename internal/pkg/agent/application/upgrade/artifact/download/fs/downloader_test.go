@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
+	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths/pathstest"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/upgrade/artifact"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/errors"
 	agtversion "github.com/elastic/elastic-agent/pkg/version"
@@ -337,7 +337,7 @@ func TestDownloadDiskSpaceError(t *testing.T) {
 	for name, tc := range testCases {
 		t.Run(name, func(t *testing.T) {
 			baseDir := t.TempDir()
-			paths.SetTop(baseDir)
+			pathstest.SetTop(t, baseDir)
 			config := &artifact.Config{
 				DropPath:        filepath.Join(baseDir, "drop"),
 				TargetDirectory: filepath.Join(baseDir, "target"),
