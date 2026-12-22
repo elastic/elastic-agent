@@ -74,8 +74,8 @@ func TestEDRInstallRejectsServersFlavor(t *testing.T) {
 		Privileged:     true,
 		InstallServers: true,
 	})
-	require.Error(t, err, "installing the servers flavor of an EDR build must fail, output: %s", output)
-	assert.Contains(t, string(output), "not supported by the edr flavor")
+	require.Error(t, err, "the EDR build must not have the option to install the servers flavor, output: %s", output)
+	assert.Contains(t, string(output), "unknown flag: --install-servers")
 }
 
 // TestEDRFlavorInstallAndUpgrade installs the EDR flavor of the Elastic Agent enrolled in Fleet,

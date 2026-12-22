@@ -511,22 +511,14 @@ func TestFlavorForInstall(t *testing.T) {
 		builtFlavor    string
 		installServers bool
 		want           string
-		wantErr        bool
 	}{
 		{name: "standard build defaults to basic", want: FlavorBasic},
 		{name: "standard build with servers", installServers: true, want: FlavorServers},
 		{name: "edr build installs edr", builtFlavor: FlavorEDR, want: FlavorEDR},
-		{name: "edr build cannot install servers", builtFlavor: FlavorEDR, installServers: true, wantErr: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := flavorForInstall(tc.builtFlavor, tc.installServers)
-			if tc.wantErr {
-				require.Error(t, err)
-				return
-			}
-			require.NoError(t, err)
-			assert.Equal(t, tc.want, got)
+			assert.Equal(t, tc.want, flavorForInstall(tc.builtFlavor, tc.installServers))
 		})
 	}
 }

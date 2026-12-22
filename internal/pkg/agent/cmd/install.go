@@ -61,7 +61,9 @@ would like the Agent to operate.
 	cmd.Flags().BoolP("non-interactive", "n", false, "Install Elastic Agent in non-interactive mode which will not prompt on missing parameters but fails instead.")
 	cmd.Flags().String(flagInstallBasePath, paths.DefaultBasePath, "The path where the Elastic Agent will be installed. It must be an absolute path.")
 	cmd.Flags().Bool(flagInstallUnprivileged, false, "Install in unprivileged mode, limiting the access of the Elastic Agent.")
-	cmd.Flags().Bool(flagInstallServers, false, "Install larger version of agent that includes server components")
+	if install.CanInstallServers() {
+		cmd.Flags().Bool(flagInstallServers, false, "Install larger version of agent that includes server components")
+	}
 
 	cmd.Flags().Bool(flagInstallRunUninstallFromBinary, false, "Run the uninstall command from this binary instead of using the binary found in the system's path.")
 	_ = cmd.Flags().MarkHidden(flagInstallRunUninstallFromBinary) // Advanced option to force a new agent to override an existing installation, it may orphan installed components.
@@ -281,11 +283,7 @@ func installCmd(streams *cli.IOStreams, cmd *cobra.Command) error {
 		}
 
 		installServers, _ := cmd.Flags().GetBool(flagInstallServers)
-		var flavor string
-		flavor, err = install.FlavorForInstall(installServers)
-		if err != nil {
-			return err
-		}
+		flavor := install.FlavorForInstall(installServers)
 
 		// Registered before install.Install so partial-install failures are also rolled back.
 		defer func() {

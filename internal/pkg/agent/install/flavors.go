@@ -27,24 +27,26 @@ const (
 	DefaultFlavor = FlavorBasic
 )
 
+// CanInstallServers returns true if the servers flavor can be installed by this build. A build of a dedicated
+// flavor (such as edr) only installs that flavor, so it has no option to install the servers flavor.
+func CanInstallServers() bool {
+	return release.Flavor() == ""
+}
+
 // FlavorForInstall returns the flavor to install. A build of a dedicated flavor
-// (such as edr) always installs that flavor and cannot install another one.
-// Otherwise the flavor is selected by installServers.
-func FlavorForInstall(installServers bool) (string, error) {
+// (such as edr) always installs that flavor. Otherwise the flavor is selected by installServers.
+func FlavorForInstall(installServers bool) string {
 	return flavorForInstall(release.Flavor(), installServers)
 }
 
-func flavorForInstall(builtFlavor string, installServers bool) (string, error) {
+func flavorForInstall(builtFlavor string, installServers bool) string {
 	if builtFlavor != "" {
-		if installServers {
-			return "", fmt.Errorf("installing the servers flavor is not supported by the %s flavor of Elastic Agent", builtFlavor)
-		}
-		return builtFlavor, nil
+		return builtFlavor
 	}
 	if installServers {
-		return FlavorServers, nil
+		return FlavorServers
 	}
-	return DefaultFlavor, nil
+	return DefaultFlavor
 }
 
 type SkipFn func(relPath string) bool
