@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"strings"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc/mgr"
 
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
@@ -79,8 +80,7 @@ func changeUser(topPath string, ownership utils.FileOwner, username string, grou
 	// beware that due to bug (or way of implementation) in x/sys empty string
 	// does not mean empty string but nil, hence no change in value.
 	// default values for integers does not result in nil (and no change action) but in invalid values.
-	// we don't support empty password for custom user and for system user it should
-	// ignore password setting so this should be fine.
+	// for system user the password setting is ignored so this is fine
 	curCfg, err := svc.Config()
 	if err != nil {
 		return fmt.Errorf("failed to retrieve current service config: %w", err)
@@ -89,7 +89,12 @@ func changeUser(topPath string, ownership utils.FileOwner, username string, grou
 	curCfg.ServiceStartName = serviceStartName(username)
 	curCfg.Password = servicePassword(username, password)
 
-	err = svc.UpdateConfig(curCfg)
+	if clearsServicePassword(username, password) {
+		// UpdateConfig sends an empty password as NULL, which keeps the current one. A gMSA must clear it.
+		err = setServiceStartNameWithEmptyPassword(svc, curCfg.ServiceStartName)
+	} else {
+		err = svc.UpdateConfig(curCfg)
+	}
 	if err != nil {
 		return fmt.Errorf("failed to update config from %v: %w", curCfg, err)
 	}
@@ -100,6 +105,36 @@ func changeUser(topPath string, ownership utils.FileOwner, username string, grou
 	}
 
 	return nil
+}
+
+// clearsServicePassword returns true for a custom user without a password (a gMSA): the stored password must be cleared.
+func clearsServicePassword(username string, password string) bool {
+	return username != "" && password == ""
+}
+
+// setServiceStartNameWithEmptyPassword sets the service account with an empty password. Other settings stay as they are.
+func setServiceStartNameWithEmptyPassword(svc *mgr.Service, startName string) error {
+	startNamePtr, err := windows.UTF16PtrFromString(startName)
+	if err != nil {
+		return fmt.Errorf("failed to encode service start name %s to UTF16: %w", startName, err)
+	}
+	emptyPasswordPtr, err := windows.UTF16PtrFromString("")
+	if err != nil {
+		return fmt.Errorf("failed to encode empty password to UTF16: %w", err)
+	}
+	return windows.ChangeServiceConfig(
+		svc.Handle,
+		windows.SERVICE_NO_CHANGE,
+		windows.SERVICE_NO_CHANGE,
+		windows.SERVICE_NO_CHANGE,
+		nil, // binary path
+		nil, // load order group
+		nil, // tag id
+		nil, // dependencies
+		startNamePtr,
+		emptyPasswordPtr,
+		nil, // display name
+	)
 }
 
 func serviceStartName(username string) string {

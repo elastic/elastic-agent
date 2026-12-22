@@ -103,7 +103,10 @@ func SwitchExecutingMode(topPath string, pt ProgressDescriber, username string, 
 func SwitchServiceUser(topPath string, pt ProgressDescriber, username string, groupName string, password string) (utils.FileOwner, error) {
 	var ownership utils.FileOwner
 	if username != "" && groupName != "" {
-		var err error
+		err := ValidateServiceUser(username, password)
+		if err != nil {
+			return ownership, err
+		}
 		ownership, err = EnsureUserAndGroup(username, groupName, pt, username == ElasticUsername)
 		if err != nil {
 			// context for the error already provided in the EnsureUserAndGroup function

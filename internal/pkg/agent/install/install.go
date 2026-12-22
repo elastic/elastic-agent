@@ -59,6 +59,10 @@ func Install(cfgFile, topPath string, unprivileged bool, log *logp.Logger, pt Pr
 	if unprivileged {
 		username, password = UnprivilegedUser(customUser, userPassword)
 		groupName = UnprivilegedGroup(customGroup)
+		err = ValidateServiceUser(username, password)
+		if err != nil {
+			return utils.FileOwner{}, err
+		}
 		ownership, err = EnsureUserAndGroup(username, groupName, pt, username == ElasticUsername && password == "") // force create only elastic user
 		if err != nil {
 			// error context already added by EnsureUserAndGroup

@@ -161,6 +161,21 @@ func installCmd(streams *cli.IOStreams, cmd *cobra.Command) error {
 	}
 	_ = locker.Unlock()
 
+	customUser, _ := cmd.Flags().GetString(flagInstallCustomUser)
+	customGroup, _ := cmd.Flags().GetString(flagInstallCustomGroup)
+	customPass := ""
+	if runtime.GOOS == "windows" {
+		customPass, _ = cmd.Flags().GetString(flagInstallCustomPass)
+	}
+
+	if unprivileged && status != install.PackageInstall {
+		// an installed agent is uninstalled first, so an unusable user is rejected before that
+		username, password := install.UnprivilegedUser(customUser, customPass)
+		if err := install.ValidateServiceUser(username, password); err != nil {
+			return err
+		}
+	}
+
 	if status == install.Broken {
 		if !force && !nonInteractive {
 			fmt.Fprintf(streams.Out, "Elastic Agent is installed but currently broken: %s\n", reason)
@@ -273,13 +288,6 @@ func installCmd(streams *cli.IOStreams, cmd *cobra.Command) error {
 	}
 
 	if status != install.PackageInstall {
-		customUser, _ := cmd.Flags().GetString(flagInstallCustomUser)
-		customGroup, _ := cmd.Flags().GetString(flagInstallCustomGroup)
-		customPass := ""
-		if runtime.GOOS == "windows" {
-			customPass, _ = cmd.Flags().GetString(flagInstallCustomPass)
-		}
-
 		flavor := install.DefaultFlavor
 		if installServers, _ := cmd.Flags().GetBool(flagInstallServers); installServers {
 			flavor = install.FlavorServers

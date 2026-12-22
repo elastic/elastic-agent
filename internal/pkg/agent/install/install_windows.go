@@ -10,7 +10,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"golang.org/x/sys/windows"
@@ -21,13 +20,6 @@ import (
 	"github.com/elastic/elastic-agent/internal/pkg/release"
 	"github.com/elastic/elastic-agent/pkg/utils"
 	"github.com/elastic/elastic-agent/version"
-)
-
-const (
-	// Conforming to https://learn.microsoft.com/en-us/troubleshoot/windows-server/active-directory/naming-conventions-for-computer-domain-site-ou#domain-names
-	// domain names can contain all alphanumeric characters except for the extended characters that appear in the Disallowed characters list. Names can contain a period, but names can't start with a period.
-	// Disallowed characters: [, ~ : @ # $ % ^ ' . ( ) { } _ {whitespace} \ / ]
-	activeDirectoryUsername = `^[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)*\\[A-Za-z0-9.-]{1,104}$`
 )
 
 // postInstall performs post installation for Windows systems.
@@ -72,6 +64,8 @@ func fixInstallMarkerPermissions(markerFilePath string, ownership utils.FileOwne
 }
 
 // withServiceOptions just sets the user/group for the service.
+//
+// The user is expected to have been checked with ValidateServiceUser.
 func withServiceOptions(username string, groupName string, password string) ([]serviceOpt, error) {
 	if username == "" {
 		// not installed with --unprivileged; nothing to do
@@ -79,14 +73,17 @@ func withServiceOptions(username string, groupName string, password string) ([]s
 	}
 
 	if password != "" {
-		if isFullDomainName, err := isWindowsDomainUsername(username); err != nil {
-			return nil, fmt.Errorf("failed to parse username: %w", err)
-		} else if !isFullDomainName {
-			return nil, fmt.Errorf(`username is not in proper format 'domain\username', contains illegal character: ,~:@#$%%^'.(){}_\/ or a whitespace`)
+		if !isDomainAccount(username) {
+			return nil, fmt.Errorf(`username %q is not in the DOMAIN\name format that is required with a password`, username)
 		}
 
 		// existing user
 		return []serviceOpt{withUserGroup(username, groupName), withPassword(password)}, nil
+	}
+
+	if isDomainAccount(username) {
+		// gMSA: Windows supplies the password, and the name must stay as given (no `.\` prefix).
+		return []serviceOpt{withUserGroup(username, groupName)}, nil
 	}
 
 	// service requires a password to launch as the use
@@ -136,18 +133,4 @@ func configureServicePermissions(ownership utils.FileOwner) error {
 		return fmt.Errorf("failed to set DACL for service(%s): %w", paths.ServiceName(), err)
 	}
 	return nil
-}
-
-func isWindowsDomainUsername(username string) (bool, error) {
-	if !strings.Contains(username, `\`) {
-		// fail fast
-		return false, nil
-	}
-
-	match, err := regexp.MatchString(activeDirectoryUsername, username)
-	if err != nil {
-		return false, err
-	}
-
-	return match, nil
 }
