@@ -223,7 +223,7 @@ func Default(extensionFactories ...extension.Factory) func() (otelcol.Factories,
 		// not in fips mode due to restrictions on crypto usage
 		receivers = addNonFipsReceivers(receivers)
 
-		// auditbeat and heartbeat receivers are excluded from the EDR flavor build
+		// heartbeat receiver is excluded from the EDR flavor build
 		receivers = addFullBeatReceivers(receivers)
 		factories.Receivers, err = otelcol.MakeFactoryMap(receivers...)
 		if err != nil {
