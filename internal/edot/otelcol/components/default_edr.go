@@ -37,8 +37,10 @@ import (
 	"github.com/elastic/beats/v7/x-pack/otel/exporter/logstashexporter"
 
 	// Extensions:
+	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/bearertokenauthextension"
 	headersetterextension "github.com/open-telemetry/opentelemetry-collector-contrib/extension/headerssetterextension"
 	healthcheckv2extension "github.com/open-telemetry/opentelemetry-collector-contrib/extension/healthcheckv2extension"
+	"github.com/open-telemetry/opentelemetry-collector-contrib/extension/oauth2clientauthextension"
 
 	"github.com/elastic/beats/v7/x-pack/otel/extension/beatsauthextension"
 	kafkapartitionerextension "github.com/elastic/beats/v7/x-pack/otel/extension/kafkapartitionerextension"
@@ -123,6 +125,8 @@ func Default(extensionFactories ...extension.Factory) func() (otelcol.Factories,
 		}
 
 		extensions := []extension.Factory{
+			bearertokenauthextension.NewFactory(),
+			oauth2clientauthextension.NewFactory(),
 			headersetterextension.NewFactory(),
 			healthcheckv2extension.NewFactory(),
 			meterlifecycle.NewFactory(),
