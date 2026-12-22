@@ -1,0 +1,42 @@
+version: 9.5.9
+entries:
+    - kind: bug-fix
+      summary: Fix data race in the EDOT verifier receiver when emitting logs
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/17322
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1792504986
+      file:
+        name: 1792504986-Fix-data-race-in-the-EDOT-verifier-receiver-when-emitting-logs.yaml
+        checksum: 094d6ef5694e6dc5b43ea91bb14d3e5ecdfc1e4e
+    - kind: other
+      summary: Bump Node.js to 26.15.0 and npm to 12.2.3 in Elastic Agent complete Docker images.
+      description: ""
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/18503
+      issue: []
+      impact: ""
+      action: ""
+      timestamp: 1796905240
+      file:
+        name: 1796905240-bump-nodejs-26.15.0.yaml
+        checksum: 391a162fa42a42b112be73ec04764809376d0460
+    - kind: bug-fix
+      summary: Fix argument handling of the elastic-agent command on Linux
+      description: On Linux, shell completion for the elastic-agent command now works and quoted values with spaces, such as tags, are no longer split into separate arguments.
+      component: elastic-agent
+      pr:
+        - https://github.com/elastic/elastic-agent/pull/18559
+      issue:
+        - https://github.com/elastic/elastic-agent/issues/18558
+      impact: ""
+      action: ""
+      timestamp: 1797249240
+      file:
+        name: 1797249240-quote-shell-wrapper-arguments.yaml
+        checksum: 0c23417f7f0c31c8c64bc16a84b677e6b37ceee9
