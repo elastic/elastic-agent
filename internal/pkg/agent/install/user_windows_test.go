@@ -127,3 +127,16 @@ func TestRandomPassword(t *testing.T) {
 		passwords[password] = struct{}{}
 	}
 }
+
+// A built-in account is not a managed service account, whether or not the machine is joined to a domain.
+func TestIsServiceAccountNotAServiceAccount(t *testing.T) {
+	for _, account := range []string{`NT AUTHORITY\SYSTEM`} {
+		t.Run(account, func(t *testing.T) {
+			isServiceAccount, err := IsServiceAccount(account)
+			if err != nil {
+				t.Logf("NetIsServiceAccount returned an error on this machine: %v", err)
+			}
+			assert.False(t, isServiceAccount)
+		})
+	}
+}

@@ -39,6 +39,10 @@ func EnsureUserAndGroup(username string, groupName string, pt ProgressDescriber,
 		return utils.FileOwner{}, fmt.Errorf("failed finding username %s: %w", username, err)
 	}
 	pt.Describe(fmt.Sprintf("finding user with forceCreate set to %v: %q(%v): %v", forceCreate, username, ownership.UID, err))
+	if !forceCreate && errors.Is(err, ErrUserNotFound) {
+		// the user is expected to exist already
+		return utils.FileOwner{}, fmt.Errorf("%w: %s", ErrUserNotFound, username)
+	}
 	if forceCreate && errors.Is(err, ErrUserNotFound) {
 		pt.Describe(fmt.Sprintf("Creating user %s", username))
 		ownership.UID, err = CreateUser(username, ownership.GID)
