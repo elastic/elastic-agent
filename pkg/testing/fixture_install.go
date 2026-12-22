@@ -129,6 +129,7 @@ type InstallOpts struct {
 	Privileged bool // inverse of --unprivileged (as false is the default)
 	Username   string
 	Group      string
+	Password   string // Windows only, for a DOMAIN\name user
 
 	EnrollOpts
 	FleetBootstrapOpts
@@ -178,6 +179,10 @@ func (i *InstallOpts) ToCmdArgs() []string {
 
 	if i.Group != "" {
 		args = append(args, "--group", i.Group)
+	}
+
+	if i.Password != "" {
+		args = append(args, "--password", i.Password)
 	}
 
 	args = append(args, i.EnrollOpts.toCmdArgs()...)
