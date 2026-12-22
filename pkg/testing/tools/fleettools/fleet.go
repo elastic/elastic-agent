@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
+	"time"
 
 	"github.com/gofrs/uuid/v5"
 
@@ -178,42 +180,110 @@ const (
 	OutputPresetScale      OutputPreset = "scale"
 )
 
-// ElasticsearchOutputUpdate contains settings for a partial Fleet
-// Elasticsearch output update.
-type ElasticsearchOutputUpdate struct {
+// ElasticsearchOutputSettings contains settings of a Fleet Elasticsearch output.
+type ElasticsearchOutputSettings struct {
 	Preset     OutputPreset `json:"preset,omitempty"`
 	ConfigYAML string       `json:"config_yaml,omitempty"`
 }
 
-// UpdateESOutput updates the Fleet Elasticsearch output with the given ID.
-func UpdateESOutput(ctx context.Context, client *kibana.Client, outputID string, update ElasticsearchOutputUpdate) error {
-	updateBytes, err := json.Marshal(update)
-	if err != nil {
-		return fmt.Errorf("marshaling Fleet output update: %w", err)
-	}
+// CreateESOutputLikeDefault creates a non-default Fleet Elasticsearch output
+// that points to the same cluster as the default output, with the given
+// settings, and returns its ID. Tests that need other output settings set the ID
+// on their own policy, because the default output is shared by all tests and
+// updating it creates a new revision of every policy that uses it.
+//
+// The output is not deleted: Fleet refuses to delete an output that a policy
+// uses, and tests do not delete their policies.
+func CreateESOutputLikeDefault(ctx context.Context, client *kibana.Client, settings ElasticsearchOutputSettings) (string, error) {
+	// The name is also the ID, so a request that is retried after its response
+	// was lost finds the output it already created.
+	name := "test_output_" + strings.ReplaceAll(uuid.Must(uuid.NewV4()).String(), "-", "_")
 
-	url := "/api/fleet/outputs/" + outputID
-	resp, err := client.SendWithContext(ctx, http.MethodPut, url, nil, nil, bytes.NewReader(updateBytes))
+	resp, err := client.SendWithContext(ctx, http.MethodGet, "/api/fleet/outputs/"+DefaultFleetOutputID, nil, nil, nil)
 	if err != nil {
-		return fmt.Errorf("updating Fleet output %s: %w", outputID, err)
+		return "", fmt.Errorf("getting the default Fleet output: %w", err)
 	}
 	defer resp.Body.Close()
-
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return "", fmt.Errorf("reading the default Fleet output: %w", err)
+	}
 	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("updating Fleet output %s returned status %d: %s", outputID, resp.StatusCode, body)
+		return "", fmt.Errorf("getting the default Fleet output returned status %d: %s", resp.StatusCode, body)
 	}
 
+	var def struct {
+		Item map[string]any `json:"item"`
+	}
+	if err := json.Unmarshal(body, &def); err != nil {
+		return "", fmt.Errorf("decoding the default Fleet output: %w", err)
+	}
+
+	newOutput := map[string]any{
+		"id":                    name,
+		"name":                  name,
+		"type":                  "elasticsearch",
+		"is_default":            false,
+		"is_default_monitoring": false,
+	}
+	// Connection settings that must match the default output for the agent to reach the cluster.
+	for _, key := range []string{"hosts", "ca_trusted_fingerprint", "ssl", "proxy_id"} {
+		if v, ok := def.Item[key]; ok && v != nil {
+			newOutput[key] = v
+		}
+	}
+	if settings.Preset != "" {
+		newOutput["preset"] = settings.Preset
+	}
+	if settings.ConfigYAML != "" {
+		newOutput["config_yaml"] = settings.ConfigYAML
+	}
+
+	if err := postOutput(ctx, client, newOutput); err != nil {
+		// The output can exist even if the response was lost.
+		checkCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+		defer cancel()
+		if exists, getErr := outputExists(checkCtx, client, name); getErr != nil || !exists {
+			return "", fmt.Errorf("creating Fleet output %s: %w", name, err)
+		}
+	}
+	return name, nil
+}
+
+func postOutput(ctx context.Context, client *kibana.Client, output map[string]any) error {
+	reqBytes, err := json.Marshal(output)
+	if err != nil {
+		return fmt.Errorf("marshaling the output: %w", err)
+	}
+	resp, err := client.SendWithContext(ctx, http.MethodPost, "/api/fleet/outputs", nil, nil, bytes.NewReader(reqBytes))
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		return fmt.Errorf("status %d: %s", resp.StatusCode, body)
+	}
 	return nil
 }
 
-// UpdateESOutputPreset updates the Fleet Elasticsearch output with the given ID
-// to use the given preset. Use DefaultFleetOutputID to target the default output
-// and OutputPresetLatency to lower the flush interval from 10s to 1s, which
-// speeds up tests that poll Elasticsearch for ingested data.
-//
-// Call this before enrolling the agent so that the preset is in effect from the
-// agent's first check-in, avoiding an extra policy revision bump mid-test.
-func UpdateESOutputPreset(ctx context.Context, client *kibana.Client, outputID string, preset OutputPreset) error {
-	return UpdateESOutput(ctx, client, outputID, ElasticsearchOutputUpdate{Preset: preset})
+func outputExists(ctx context.Context, client *kibana.Client, outputID string) (bool, error) {
+	resp, err := client.SendWithContext(ctx, http.MethodGet, "/api/fleet/outputs/"+outputID, nil, nil, nil)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode == http.StatusOK, nil
+}
+
+// AssignOutputLikeDefault creates an output with CreateESOutputLikeDefault and
+// sets it as the data and monitoring output of the policy, which must not be
+// created yet.
+func AssignOutputLikeDefault(ctx context.Context, client *kibana.Client, policy *kibana.AgentPolicy, settings ElasticsearchOutputSettings) error {
+	outputID, err := CreateESOutputLikeDefault(ctx, client, settings)
+	if err != nil {
+		return err
+	}
+	policy.DataOutputID, policy.MonitoringOutputID = outputID, outputID
+	return nil
 }

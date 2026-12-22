@@ -988,7 +988,7 @@ func TestFleetDownloadProxyURL(t *testing.T) {
 
 	// Fleet can still report "updating" while the failed download is retryable.
 	// The second upgrade needs the agent to have applied the new download proxy.
-	require.Eventually(t, tools.IsMinPolicyRevision(ctx, t, kibClient, agentID, updatedPolicy.Revision),
+	require.Eventually(t, tools.IsPolicyRevision(ctx, t, kibClient, agentID, updatedPolicy.Revision),
 		6*time.Minute, time.Second, "agent did not apply policy revision %d", updatedPolicy.Revision)
 
 	t.Logf("Upgrading from version \"%s-%s\" to version \"%s-%s\", with proxy...",

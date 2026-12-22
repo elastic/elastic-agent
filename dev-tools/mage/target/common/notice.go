@@ -6,6 +6,7 @@ package common
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -76,7 +77,7 @@ func generateNotice(outputFilename string, additionalTags ...string) error {
 	// -noticeTemplate dev-tools/notice/NOTICE.txt.tmpl \
 	// -noticeOut {outputFilename} \
 	// -depsOut ""
-	licDetectCmd := exec.Command("go", "run", "go.elastic.co/go-licence-detector",
+	licDetectCmd := exec.CommandContext(context.Background(), "go", "run", "go.elastic.co/go-licence-detector",
 		"-includeIndirect",
 		"-rules", "dev-tools/notice/rules.json",
 		"-overrides", "dev-tools/notice/overrides.json",
@@ -145,7 +146,7 @@ func generateNotice(outputFilename string, additionalTags ...string) error {
 	// Convert Windows-style line endings to Unix-style
 	newContent := strings.ReplaceAll(string(content), "\r\n", "\n")
 
-	err = os.WriteFile(outputFilename, []byte(newContent), 0644)
+	err = os.WriteFile(outputFilename, []byte(newContent), 0644) //nolint:gosec // outputFilename is one of the notice file names set in this file, not user input
 	if err != nil {
 		return fmt.Errorf("failed to rewrite file using Unix-style line endings %s: %w", outputFilename, err)
 	}
@@ -153,47 +154,50 @@ func generateNotice(outputFilename string, additionalTags ...string) error {
 	return nil
 }
 
+// noticePlatforms are the platforms that Elastic Agent is built for. A
+// dependency has to be in the notice file if it is linked on any of them.
+var noticePlatforms = []struct{ goos, goarch string }{
+	{"linux", "amd64"},
+	{"linux", "arm64"},
+	{"darwin", "amd64"},
+	{"darwin", "arm64"},
+	{"windows", "amd64"},
+	{"windows", "arm64"},
+}
+
 // getDependentModules returns the unique list paths of modules that the
 // specified module recursively depends on in its main module in the format
 // output by "go list -m -json". If additionalTags are specified, only files
-// that would be compiled with those build tags + "linux,darwin,windows" are examined.
+// that would be compiled with those build tags are examined.
+//
+// The dependencies are the union of those of each platform in noticePlatforms
+// and of those found when the tags linux, darwin, windows, amd64 and arm64
+// are all set at once. The second set alone misses the dependencies of files
+// that are built for some platforms and excluded by the others, such as the
+// files with a "!darwin" constraint.
 func getDependentModules(goModPath string, alreadyListedModulesMap map[string]struct{}, additionalTags ...string) ([]byte, error) {
-	tags := append([]string{"linux", "darwin", "windows", "amd64", "arm64"}, additionalTags...)
-
-	listDepsArgs := []string{
-		"list",
-		"-deps",
-		"-f",
-		"{{with .Module}}{{if not .Main}}{{if ne .Path \"github.com/elastic/elastic-agent\"}}{{.Path}}{{end}}{{end}}{{end}}",
-		"-tags",
-		strings.Join(tags, ","),
-	}
-	listDepsCmd := exec.Command("go", listDepsArgs...)
-	listDepsCmd.Dir = goModPath
-
-	fmt.Printf(">> %s: %s\n", filepath.Join(listDepsCmd.Dir, "go.mod"), strings.Join(listDepsCmd.Args, " "))
-	listDepsOutput, err := listDepsCmd.Output()
+	allTags := append([]string{"linux", "darwin", "windows", "amd64", "arm64"}, additionalTags...)
+	found, err := listDependencyModules(goModPath, "", "", allTags)
 	if err != nil {
-		var exitErr *exec.ExitError
-		if errors.As(err, &exitErr) { // double pointer is necessary because Error() is defined on *exec.ExitError receiver
-			fmt.Println(string(exitErr.Stderr))
+		return nil, err
+	}
+	for _, p := range noticePlatforms {
+		platformModules, err := listDependencyModules(goModPath, p.goos, p.goarch, additionalTags)
+		if err != nil {
+			return nil, err
 		}
-		return nil, fmt.Errorf("go list -deps ... failed: %w", err)
+		found = append(found, platformModules...)
 	}
 
-	// Parse out list of modules from command output, while also
-	// deduplicating the list.
+	// Deduplicate the list.
 	modules := []string{}
-	for _, line := range bytes.Split(listDepsOutput, []byte("\n")) {
-		if len(line) > 0 {
-			module := string(line)
-			if _, ok := alreadyListedModulesMap[module]; !ok {
-				alreadyListedModulesMap[module] = struct{}{}
-				modules = append(modules, module)
-			}
+	slices.Sort(found)
+	for _, module := range slices.Compact(found) {
+		if _, ok := alreadyListedModulesMap[module]; !ok {
+			alreadyListedModulesMap[module] = struct{}{}
+			modules = append(modules, module)
 		}
 	}
-	slices.Sort(modules)
 
 	listJSONArgs := []string{
 		"list",
@@ -201,10 +205,10 @@ func getDependentModules(goModPath string, alreadyListedModulesMap map[string]st
 		"-json",
 	}
 	listJSONArgs = append(listJSONArgs, modules...)
-	listJSONCmd := exec.Command("go", listJSONArgs...)
+	listJSONCmd := exec.CommandContext(context.Background(), "go", listJSONArgs...)
 	listJSONCmd.Dir = goModPath
 
-	fmt.Printf(">> %s: %s\n", filepath.Join(listDepsCmd.Dir, "go.mod"), strings.Join(listJSONCmd.Args, " "))
+	fmt.Printf(">> %s: %s\n", filepath.Join(goModPath, "go.mod"), strings.Join(listJSONCmd.Args, " "))
 	listJSONBytes, err := listJSONCmd.Output()
 	if err != nil {
 		var exitErr *exec.ExitError
@@ -215,4 +219,44 @@ func getDependentModules(goModPath string, alreadyListedModulesMap map[string]st
 	}
 
 	return listJSONBytes, err
+}
+
+// listDependencyModules returns the paths of the modules that the packages of
+// the module in goModPath depend on, other than the main module, when they
+// are built with the given tags. If goos and goarch are not empty they set
+// the target platform. Cgo is enabled so that the files that need it are
+// included when cross-compiling.
+func listDependencyModules(goModPath, goos, goarch string, tags []string) ([]string, error) {
+	listDepsArgs := []string{
+		"list",
+		"-deps",
+		"-f",
+		"{{with .Module}}{{if not .Main}}{{if ne .Path \"github.com/elastic/elastic-agent\"}}{{.Path}}{{end}}{{end}}{{end}}",
+	}
+	if len(tags) != 0 {
+		listDepsArgs = append(listDepsArgs, "-tags", strings.Join(tags, ","))
+	}
+	listDepsCmd := exec.CommandContext(context.Background(), "go", listDepsArgs...)
+	listDepsCmd.Dir = goModPath
+	if goos != "" {
+		listDepsCmd.Env = append(os.Environ(), "GOOS="+goos, "GOARCH="+goarch, "CGO_ENABLED=1")
+	}
+
+	fmt.Printf(">> %s: GOOS=%s GOARCH=%s %s\n", filepath.Join(listDepsCmd.Dir, "go.mod"), goos, goarch, strings.Join(listDepsCmd.Args, " "))
+	listDepsOutput, err := listDepsCmd.Output()
+	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) { // double pointer is necessary because Error() is defined on *exec.ExitError receiver
+			fmt.Println(string(exitErr.Stderr))
+		}
+		return nil, fmt.Errorf("go list -deps ... failed: %w", err)
+	}
+
+	var modules []string
+	for _, line := range bytes.Split(listDepsOutput, []byte("\n")) {
+		if len(line) > 0 {
+			modules = append(modules, string(line))
+		}
+	}
+	return modules, nil
 }

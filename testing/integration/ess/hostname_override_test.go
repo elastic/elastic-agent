@@ -119,8 +119,9 @@ func TestHostnameEnvOverride(t *testing.T) {
 				},
 			}
 
-			require.NoError(t, fleettools.UpdateESOutputPreset(ctx, info.KibanaClient, fleettools.DefaultFleetOutputID, fleettools.OutputPresetLatency))
 			since := time.Now().UTC().Format(time.RFC3339)
+			require.NoError(t, fleettools.AssignOutputLikeDefault(ctx, info.KibanaClient, &createPolicyReq, fleettools.ElasticsearchOutputSettings{Preset: fleettools.OutputPresetLatency}))
+
 			policy, agentID, err := tools.InstallAgentWithPolicy(ctx, t, installOpts, agentFixture, info.KibanaClient, createPolicyReq)
 			require.NoError(t, err)
 
@@ -143,7 +144,9 @@ func TestHostnameEnvOverride(t *testing.T) {
 			verifyAgentName(ctx, t, agentID, customHostname, info.KibanaClient)
 
 			t.Log("Verify that the System integration is running on the expected runtime")
-			assertComponentRuntime(ctx, t, agentFixture, "system/metrics-default", tc.runtime)
+			// The component ID ends with the key of its output in the policy, which is
+			// "default" only for the default output.
+			assertComponentRuntime(ctx, t, agentFixture, "system/metrics-"+createPolicyReq.DataOutputID, tc.runtime)
 
 			t.Log("Verify that host.name in beats-collected system metrics matches ELASTIC_AGENT_HOSTNAME")
 			verifyHostNameInIndices(t, "metrics-system.*-*", customHostname, since, systemPackage.Item.Namespace, info.ESClient, 5*time.Minute)

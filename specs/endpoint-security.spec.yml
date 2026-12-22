@@ -1,6 +1,9 @@
 version: 2
 component_files:
  - endpoint-security-resources.zip
+ - fips.dll
+ - fipsmodule.cnf
+ - fips.dylib
 inputs:
   - name: endpoint
     description: "Endpoint Security"
