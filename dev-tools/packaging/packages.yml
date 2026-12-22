@@ -877,9 +877,9 @@ shared:
     <<: [*elastic_agent_fips_components, *common_fips]
     files:
       <<: [*agent_windows_otel_scripts_samples, *metricbeat_lightweight_module, *agent_otel_collector_binary_spec, *agent_unpacked_windows_components_files, *agent_binary_files]
-    NOTICE.txt:
-      source: '{{ repo.RootDir }}/NOTICE-fips.txt'
-      mode: 0644
+      NOTICE.txt:
+        source: '{{ repo.RootDir }}/NOTICE-fips.txt'
+        mode: 0644
 
   # Binary package spec (tar.gz for linux) for the EDR flavor.
   - &agent_binary_spec_edr
