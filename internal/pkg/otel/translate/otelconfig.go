@@ -5,6 +5,9 @@
 package translate
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -265,6 +268,16 @@ func getPipelineID(comp *component.Component) (pipeline.ID, error) {
 	return pipeline.NewIDWithName(signal, pipelineName), nil
 }
 
+// GetControlProtocolReceiverID returns the ID of the single receiver of a component
+// whose units are delivered over the control protocol.
+func GetControlProtocolReceiverID(comp *component.Component) (otelcomponent.ID, error) {
+	receiverType, err := getReceiverTypeForComponent(comp)
+	if err != nil {
+		return otelcomponent.ID{}, err
+	}
+	return GetReceiverID(receiverType, EncodeNameSegment(comp.ID)+"/"+SingleReceiverStreamID), nil
+}
+
 // GetReceiverID returns the receiver id for the given unit and exporter type.
 func GetReceiverID(receiverType otelcomponent.Type, unitID string) otelcomponent.ID {
 	receiverName := fmt.Sprintf("%s%s", OtelNamePrefix, unitID)
@@ -316,13 +329,24 @@ func GetExporterID(exporterType otelcomponent.Type, outputName string) otelcompo
 	return otelcomponent.NewIDWithName(exporterType, exporterName)
 }
 
-// GetProcessorID returns the beat processor id for the given name. Each pipeline
-// gets its own processor, since default processors can differ by beat; the
-// beatsprocessor implementation shares state internally between instances that
-// end up with identical configuration.
-func GetProcessorID(name string) otelcomponent.ID {
-	processorName := fmt.Sprintf("%s%s", OtelNamePrefix, EncodeNameSegment(name))
-	return otelcomponent.NewIDWithName(otelcomponent.MustNewType("beat"), processorName)
+// BeatProcessor returns the ID and config of the beat processor that runs the given
+// default processors.
+//
+// The beat processor shares state, such as add_cloud_metadata lookups and
+// add_kubernetes_metadata watchers, only between pipelines that reference the same
+// processor ID. The ID is therefore derived from the processor's final config:
+// pipelines share one processor exactly when their configs are identical, however
+// that config was produced. Callers must use the returned config unmodified.
+func BeatProcessor(processors []map[string]any) (otelcomponent.ID, map[string]any, error) {
+	cfg := map[string]any{"processors": processors}
+	// encoding/json sorts map keys, so equal configs always produce equal bytes.
+	encoded, err := json.Marshal(cfg)
+	if err != nil {
+		return otelcomponent.ID{}, nil, fmt.Errorf("could not encode beat processor config: %w", err)
+	}
+	sum := sha256.Sum256(encoded)
+	processorName := OtelNamePrefix + "defaults-" + hex.EncodeToString(sum[:8])
+	return otelcomponent.NewIDWithName(otelcomponent.MustNewType("beat"), processorName), cfg, nil
 }
 
 // getCollectorConfigForComponent returns the Otel collector config required to run the given component.
@@ -366,15 +390,20 @@ func getCollectorConfigForComponent(
 		"receivers": receiverKeys,
 	}
 
-	// Build the pipeline processors list: this component's own default beat processor
-	// first (if enabled and its beat has any default processors), then per-output
+	// Build the pipeline processors list: the default beat processor first (if enabled
+	// and this component's beat has any default processors), then per-output
 	// processors from config, then any other processors from processorConfig (e.g. Kafka transform).
-	// Each pipeline gets its own default-processor definition (scoped by comp.ID) rather
-	// than sharing one across all pipelines, since different beats can have different
-	// default processors.
-	beatProcessorID := GetProcessorID(comp.ID).String()
+	// The beat processor is named after its config, so all pipelines with the same
+	// default processors share one instance and its metadata lookups.
 	var pipelineProcessors []string
+	var beatProcessorID string
+	var beatProcessorConfig map[string]any
 	if len(effectiveDefaultProcessors) > 0 {
+		id, cfg, err := BeatProcessor(effectiveDefaultProcessors)
+		if err != nil {
+			return nil, err
+		}
+		beatProcessorID, beatProcessorConfig = id.String(), cfg
 		pipelineProcessors = append(pipelineProcessors, beatProcessorID)
 	}
 
@@ -432,10 +461,8 @@ func getCollectorConfigForComponent(
 
 	allProcessorsConfig := map[string]any{}
 	maps.Copy(allProcessorsConfig, processorConfig)
-	if len(effectiveDefaultProcessors) > 0 {
-		allProcessorsConfig[beatProcessorID] = map[string]any{
-			"processors": effectiveDefaultProcessors,
-		}
+	if beatProcessorConfig != nil {
+		allProcessorsConfig[beatProcessorID] = beatProcessorConfig
 	}
 	if len(allProcessorsConfig) > 0 {
 		fullConfig["processors"] = allProcessorsConfig
@@ -468,6 +495,10 @@ func getReceiversConfigForComponent(
 	// get inputs for all the units
 	var inputs []receiverInput
 	for _, unit := range comp.Units {
+		if comp.UsesControlProtocolUnits() {
+			// the receiver gets its inputs over the control protocol
+			break
+		}
 		if unit.Type == client.UnitTypeInput && unit.Config != nil {
 			unitInputs, err := getInputsForUnit(unit, defaultDataStreamType, comp, effectiveDefaultProcessors)
 			if err != nil {
@@ -482,7 +513,9 @@ func getReceiversConfigForComponent(
 	// fall back to a no-op receiver: the component stays OTel-managed and healthy, just
 	// collecting no data. The receiver is named after the component so it is unique, and
 	// getComponentState reports the status of every input unit itself.
-	if len(inputs) == 0 {
+	// A component with control protocol units has no inputs here, but its receiver
+	// gets them over the control protocol, so it doesn't need the fallback.
+	if len(inputs) == 0 && !comp.UsesControlProtocolUnits() {
 		receiverID := GetReceiverID(otelcomponent.MustNewType(NoEnabledStreamsReceiverType), EncodeNameSegment(comp.ID))
 		return map[string]any{receiverID.String(): map[string]any{}}, nil
 	}

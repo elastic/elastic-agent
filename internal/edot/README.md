@@ -72,7 +72,6 @@ This section provides a summary of components included in the Elastic Distributi
 | [prometheusscrapereceiver](https://github.com/elastic/opentelemetry-collector-components/blob/receiver/prometheusscrapereceiver/v0.83.0/receiver/prometheusscrapereceiver/README.md) | v0.83.0 |
 | [rabbitmqreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/rabbitmqreceiver/v0.166.0/receiver/rabbitmqreceiver/README.md) | v0.166.0 |
 | [receivercreator](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/receivercreator/v0.166.0/receiver/receivercreator/README.md) | v0.166.0 |
-| [receivertest](https://github.com/open-telemetry/opentelemetry-collector/blob/receiver/receivertest/v0.166.0/receiver/receivertest/README.md) | v0.166.0 |
 | [redisreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/redisreceiver/v0.166.0/receiver/redisreceiver/README.md) | v0.166.0 |
 | [snmpreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/snmpreceiver/v0.166.0/receiver/snmpreceiver/README.md) | v0.166.0 |
 | [sqlserverreceiver](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/receiver/sqlserverreceiver/v0.166.0/receiver/sqlserverreceiver/README.md) | v0.166.0 |
@@ -195,7 +194,7 @@ If you remove the `create_directory: true` option, you'll need to manually creat
 By default, when running Elastic Distribution for OpenTelemetry Collector in Docker, checkpoints are stored in `/usr/share/elastic-agent/otel_registry` by default. To ensure data persists across container restarts, you can use the following command:
 
 ```bash
-docker run --rm -ti --entrypoint="elastic-agent" --mount type=bind,source=/path/on/host,target=/usr/share/elastic-agent/otel_registry  docker.elastic.co/elastic-agent/elastic-agent:9.0.0-SNAPSHOT otel
+docker run --rm -ti --entrypoint="elastic-agent" --mount type=bind,source=/path/on/host,target=/usr/share/elastic-agent/otel_registry  docker.elastic.co/elastic-agent/elastic-agent:9.7.0-SNAPSHOT otel
 ```
 
 ### Known issues:

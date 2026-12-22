@@ -7,8 +7,10 @@
 package manager
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -25,8 +27,10 @@ import (
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/info"
 	componentmonitoring "github.com/elastic/elastic-agent/internal/pkg/agent/application/monitoring/component"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
+	agentconfig "github.com/elastic/elastic-agent/internal/pkg/config"
 	"github.com/elastic/elastic-agent/internal/pkg/core/monitoring/config"
 	"github.com/elastic/elastic-agent/pkg/component"
+	"github.com/elastic/elastic-agent/pkg/features"
 )
 
 // mergeAppendGate is the confmap feature gate the agent turns on at startup. It changes how
@@ -64,11 +68,11 @@ func setTestTopPath(t testing.TB) {
 }
 
 // buildTestMergedConfig builds the merged config for update, with the agent log level at warn.
-func buildTestMergedConfig(t *testing.T, update configUpdate) *confmap.Conf {
+func buildTestMergedConfig(t *testing.T, update ConfigUpdate) *confmap.Conf {
 	t.Helper()
-	update.agentLogLevel = logp.WarnLevel
-	m := &OTelManager{healthCheckExtComponentID: "healthcheckv2/test", collectorMetricsPort: 8888, hostInfo: testHostInfo}
-	got, err := m.buildMergedConfig(t.Context(), update, &info.AgentInfo{}, logp.NewNopLogger())
+	update.AgentLogLevel = logp.WarnLevel
+	m := &OTelManager{healthCheckExtComponentID: "healthcheckv2/test", collectorMetricsPort: 8888}
+	got, err := m.buildMergedConfig(update, &info.AgentInfo{}, logp.NewNopLogger())
 	require.NoError(t, err)
 	require.NotNil(t, got)
 	return got
@@ -84,9 +88,9 @@ func TestBuildMergedConfigExtensions(t *testing.T) {
 	}
 
 	forEachMergeAppendGate(t, func(t *testing.T, gateEnabled bool) {
-		got := buildTestMergedConfig(t, configUpdate{
-			components: []component.Component{testComponent("default-output")},
-			collectorCfg: confmap.NewFromStringMap(map[string]any{
+		got := buildTestMergedConfig(t, ConfigUpdate{
+			Components: []component.Component{testComponent("default-output")},
+			CollectorConfig: confmap.NewFromStringMap(map[string]any{
 				"extensions": map[string]any{"zpages": map[string]any{}},
 				"service":    map[string]any{"extensions": []any{"zpages", "beatsauth/_agent-component/"}},
 			}),
@@ -100,9 +104,9 @@ func TestBuildMergedConfigKeepsCollectorAndComponentConfigs(t *testing.T) {
 	setTestTopPath(t)
 
 	forEachMergeAppendGate(t, func(t *testing.T, _ bool) {
-		got := buildTestMergedConfig(t, configUpdate{
-			components:   []component.Component{testComponent("default-output")},
-			collectorCfg: confmap.NewFromStringMap(testConfig),
+		got := buildTestMergedConfig(t, ConfigUpdate{
+			Components:      []component.Component{testComponent("default-output")},
+			CollectorConfig: confmap.NewFromStringMap(testConfig),
 		})
 
 		receivers, ok := got.Get("receivers").(map[string]any)
@@ -130,9 +134,9 @@ func TestBuildMergedConfigCollectorTelemetry(t *testing.T) {
 	}}}}
 
 	t.Run("the log level and readers of the collector config are kept", func(t *testing.T) {
-		got := buildTestMergedConfig(t, configUpdate{
-			components: components,
-			collectorCfg: confmap.NewFromStringMap(map[string]any{"service": map[string]any{"telemetry": map[string]any{
+		got := buildTestMergedConfig(t, ConfigUpdate{
+			Components: components,
+			CollectorConfig: confmap.NewFromStringMap(map[string]any{"service": map[string]any{"telemetry": map[string]any{
 				"logs":    map[string]any{"level": "debug"},
 				"metrics": map[string]any{"readers": []any{consoleReader}},
 			}}}),
@@ -143,7 +147,7 @@ func TestBuildMergedConfigCollectorTelemetry(t *testing.T) {
 	})
 
 	t.Run("the agent log level and a reader are added otherwise", func(t *testing.T) {
-		got := buildTestMergedConfig(t, configUpdate{components: components})
+		got := buildTestMergedConfig(t, ConfigUpdate{Components: components})
 
 		assert.Equal(t, "WARN", got.Get("service::telemetry::logs::level"))
 		assert.Equal(t, []any{prometheusReader}, got.Get("service::telemetry::metrics::readers"))
@@ -166,9 +170,9 @@ func TestBuildMergedConfigMonitoringReceiver(t *testing.T) {
 	monitoringOutputComp.OutputName = componentmonitoring.MonitoringOutput
 
 	t.Run("without a monitoring exporter the metrics only go to a file", func(t *testing.T) {
-		got := buildTestMergedConfig(t, configUpdate{
-			components:    []component.Component{defaultOutputComp},
-			monitoringCfg: monitoring,
+		got := buildTestMergedConfig(t, ConfigUpdate{
+			Components:       []component.Component{defaultOutputComp},
+			MonitoringConfig: monitoring,
 		})
 
 		assert.ElementsMatch(t, []string{fileExporter}, got.Get(metricsPipeline+"::exporters"))
@@ -176,9 +180,9 @@ func TestBuildMergedConfigMonitoringReceiver(t *testing.T) {
 	})
 
 	t.Run("with a monitoring exporter the metrics also go to it", func(t *testing.T) {
-		got := buildTestMergedConfig(t, configUpdate{
-			components:    []component.Component{defaultOutputComp, monitoringOutputComp},
-			monitoringCfg: monitoring,
+		got := buildTestMergedConfig(t, ConfigUpdate{
+			Components:       []component.Component{defaultOutputComp, monitoringOutputComp},
+			MonitoringConfig: monitoring,
 		})
 
 		assert.ElementsMatch(t, []string{fileExporter, connector}, got.Get(metricsPipeline+"::exporters"))
@@ -205,9 +209,9 @@ func TestBuildMergedConfigElasticsearchStorageAuthenticator(t *testing.T) {
 
 	forEachMergeAppendGate(t, func(t *testing.T, _ bool) {
 		t.Run("the storage uses the elasticsearchauth extension of the collector config", func(t *testing.T) {
-			got := buildTestMergedConfig(t, configUpdate{
-				components:   components,
-				collectorCfg: collectorCfg(map[string]any{esAuth: esAuthCfg}),
+			got := buildTestMergedConfig(t, ConfigUpdate{
+				Components:      components,
+				CollectorConfig: collectorCfg(map[string]any{esAuth: esAuthCfg}),
 			})
 
 			assert.Equal(t, esAuth, got.Get(authenticatorKey))
@@ -217,18 +221,18 @@ func TestBuildMergedConfigElasticsearchStorageAuthenticator(t *testing.T) {
 		})
 
 		t.Run("without an elasticsearchauth extension the storage uses beatsauth", func(t *testing.T) {
-			got := buildTestMergedConfig(t, configUpdate{
-				components:   components,
-				collectorCfg: collectorCfg(map[string]any{"zpages": map[string]any{}}),
+			got := buildTestMergedConfig(t, ConfigUpdate{
+				Components:      components,
+				CollectorConfig: collectorCfg(map[string]any{"zpages": map[string]any{}}),
 			})
 
 			assert.Equal(t, beatsAuth, got.Get(authenticatorKey))
 		})
 
 		t.Run("with more than one elasticsearchauth extension the storage uses beatsauth", func(t *testing.T) {
-			got := buildTestMergedConfig(t, configUpdate{
-				components:   components,
-				collectorCfg: collectorCfg(map[string]any{esAuth: esAuthCfg, "elasticsearchauth/other": esAuthCfg}),
+			got := buildTestMergedConfig(t, ConfigUpdate{
+				Components:      components,
+				CollectorConfig: collectorCfg(map[string]any{esAuth: esAuthCfg, "elasticsearchauth/other": esAuthCfg}),
 			})
 
 			assert.Equal(t, beatsAuth, got.Get(authenticatorKey))
@@ -241,9 +245,9 @@ func TestBuildMergedConfigElasticsearchStorageAuthenticator(t *testing.T) {
 		t.Setenv("AGENTLESS_ELASTICSEARCH_STATE_STORE_INPUT_TYPES", "")
 		fbfeatures.ReinitForTest()
 
-		got := buildTestMergedConfig(t, configUpdate{
-			components:   components,
-			collectorCfg: collectorCfg(map[string]any{esAuth: esAuthCfg}),
+		got := buildTestMergedConfig(t, ConfigUpdate{
+			Components:      components,
+			CollectorConfig: collectorCfg(map[string]any{esAuth: esAuthCfg}),
 		})
 
 		assert.False(t, got.IsSet("extensions::elasticsearch_storage"))
@@ -286,21 +290,121 @@ func BenchmarkBuildMergedConfig(b *testing.B) {
 
 	const inputs = 10_000
 	comp := testComponentWithInputs("bench", inputs)
-	m := &OTelManager{healthCheckExtComponentID: "healthcheckv2/test", collectorMetricsPort: 8888, hostInfo: testHostInfo}
+	m := &OTelManager{healthCheckExtComponentID: "healthcheckv2/test", collectorMetricsPort: 8888}
 	agentInfo := &info.AgentInfo{}
 	logger := logp.NewNopLogger()
 
 	b.Run(fmt.Sprintf("inputs=%d", inputs), func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			update := configUpdate{
-				collectorCfg:  confmap.NewFromStringMap(testConfig),
-				components:    []component.Component{comp},
-				agentLogLevel: logp.InfoLevel,
+			update := ConfigUpdate{
+				CollectorConfig: confmap.NewFromStringMap(testConfig),
+				Components:      []component.Component{comp},
+				AgentLogLevel:   logp.InfoLevel,
 			}
-			if _, err := m.buildMergedConfig(b.Context(), update, agentInfo, logger); err != nil {
+			if _, err := m.buildMergedConfig(update, agentInfo, logger); err != nil {
 				b.Fatal(err)
 			}
 		}
 	})
+}
+
+// TestBuildMergedConfigAgentMetadataProcessor verifies that the agent metadata processor is added to logs pipelines
+// from the collector config, but not to the pipelines of beat receivers, which set the agent metadata themselves.
+func TestBuildMergedConfigAgentMetadataProcessor(t *testing.T) {
+	pathstest.SetTop(t, t.TempDir())
+
+	forEachMergeAppendGate(t, func(t *testing.T, _ bool) {
+		m := &OTelManager{
+			healthCheckExtComponentID: "healthcheckv2/test",
+		}
+		cfgUpdate := ConfigUpdate{
+			CollectorConfig: confmap.NewFromStringMap(map[string]any{
+				"receivers":  map[string]any{"nop": map[string]any{}},
+				"processors": map[string]any{"batch": map[string]any{}},
+				"exporters":  map[string]any{"nop": map[string]any{}},
+				"service": map[string]any{
+					"pipelines": map[string]any{
+						"logs/user": map[string]any{
+							"receivers":  []any{"nop"},
+							"processors": []any{"batch"},
+							"exporters":  []any{"nop"},
+						},
+					},
+				},
+			}),
+			Components: []component.Component{testComponent("test-component")},
+			Hostname:   "Test-Host",
+			AgentTags:  []string{"test-tag"},
+		}
+
+		result, err := m.buildMergedConfig(cfgUpdate, &info.AgentInfo{}, logp.NewNopLogger())
+		require.NoError(t, err)
+
+		pipelines, ok := result.Get("service::pipelines").(map[string]any)
+		require.True(t, ok)
+		require.Greater(t, len(pipelines), 1, "expected component pipelines in the merged config")
+		for id := range pipelines {
+			processors := fmt.Sprint(result.Get("service::pipelines::" + id + "::processors"))
+			if id == "logs/user" {
+				assert.Equal(t, fmt.Sprint([]any{"batch", agentMetadataProcessorID}), processors)
+			} else {
+				assert.NotContains(t, processors, agentMetadataProcessorID, "pipeline %s", id)
+			}
+		}
+		assert.True(t, result.IsSet("processors::batch"))
+		assert.True(t, result.IsSet("processors::"+agentMetadataProcessorID))
+		processorCfg := fmt.Sprint(result.Get("processors::" + agentMetadataProcessorID))
+		assert.Contains(t, processorCfg, "Test-Host", "agent.name must be the hostname from the update")
+		assert.Contains(t, processorCfg, "test-tag", "tags must be the tags from the update")
+	})
+}
+
+// TestBuildMergedConfigAgentTagsRace verifies that building the config doesn't read the agent tags from the agent
+// info, which the coordinator changes concurrently. It only fails when run with -race.
+func TestBuildMergedConfigAgentTagsRace(t *testing.T) {
+	pathstest.SetTop(t, t.TempDir())
+	originalValue := features.IncludeTagsInEvents()
+	t.Cleanup(func() {
+		require.NoError(t, features.Apply(agentconfig.MustNewConfigFrom(map[string]any{
+			"agent.features.include_tags_in_events.enabled": originalValue,
+		})))
+	})
+	require.NoError(t, features.Apply(agentconfig.MustNewConfigFrom(map[string]any{
+		"agent.features.include_tags_in_events.enabled": true,
+	})))
+
+	agentInfo := &info.AgentInfo{}
+	m := &OTelManager{healthCheckExtComponentID: "healthcheckv2/test"}
+	update := ConfigUpdate{
+		CollectorConfig: confmap.NewFromStringMap(map[string]any{
+			"receivers": map[string]any{"nop": map[string]any{}},
+			"exporters": map[string]any{"nop": map[string]any{}},
+			"service": map[string]any{
+				"pipelines": map[string]any{
+					"logs": map[string]any{
+						"receivers": []any{"nop"},
+						"exporters": []any{"nop"},
+					},
+				},
+			},
+		}),
+		Hostname:  "Test-Host",
+		AgentTags: []string{"test-tag"},
+	}
+
+	// Like the coordinator applying a policy that changes the tags.
+	ctx, cancel := context.WithCancel(t.Context())
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for ctx.Err() == nil {
+			agentInfo.SetTags([]string{"policy-tag"})
+		}
+	})
+	for range 20 {
+		_, err := m.buildMergedConfig(update, agentInfo, logp.NewNopLogger())
+		require.NoError(t, err)
+	}
+	cancel()
+	wg.Wait()
 }

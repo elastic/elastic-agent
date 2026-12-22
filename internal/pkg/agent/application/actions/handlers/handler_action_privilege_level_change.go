@@ -133,7 +133,7 @@ func (h *PrivilegeLevelChange) handleChange(ctx context.Context, a fleetapi.Acti
 	}
 
 	// apply empty config to stop processing
-	stopComponents(ctx, h.ch, a, acker, nil)
+	stopComponents(ctx, h.ch, a, acker)
 
 	// fix permissions
 	topPath := paths.Top()

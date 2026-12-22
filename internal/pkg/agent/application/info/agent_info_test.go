@@ -21,6 +21,7 @@ func TestNewAgentInfoWithLog(t *testing.T) {
 		name                string
 		levelFromConfig     string
 		isStandalone        bool
+		runningFleetServer  bool
 		persistentAgentInfo *persistentAgentInfo
 		expected            *AgentInfo
 	}{
@@ -80,14 +81,34 @@ func TestNewAgentInfoWithLog(t *testing.T) {
 				isStandalone:     false,
 			},
 		},
+		{
+			name:               "fleet managed agent running its own Fleet Server",
+			levelFromConfig:    "debug",
+			isStandalone:       false,
+			runningFleetServer: true,
+			persistentAgentInfo: &persistentAgentInfo{
+				ID:             "testID",
+				Headers:        nil,
+				LogLevel:       "info",
+				MonitoringHTTP: nil,
+			},
+			expected: &AgentInfo{
+				agentID:            "testID",
+				logLevelPolicy:     "info",
+				unprivileged:       !hasRoot,
+				esHeaders:          nil,
+				isStandalone:       false,
+				runningFleetServer: true,
+			},
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			prevDoLoadAgentInfoWithBackoff := doLoadAgentInfoWithBackoff
 			defer func() {
 				doLoadAgentInfoWithBackoff = prevDoLoadAgentInfoWithBackoff
 			}()
-			doLoadAgentInfoWithBackoff = func(ctx context.Context, forceUpdate bool, logLevel string, createAgentID bool) (*persistentAgentInfo, bool, error) {
-				return tc.persistentAgentInfo, tc.isStandalone, nil
+			doLoadAgentInfoWithBackoff = func(ctx context.Context, forceUpdate bool, logLevel string, createAgentID bool) (*persistentAgentInfo, *fleetModeInfo, error) {
+				return tc.persistentAgentInfo, &fleetModeInfo{standalone: tc.isStandalone, runningFleetServer: tc.runningFleetServer}, nil
 			}
 
 			ai, err := NewAgentInfoWithLog(context.Background(), tc.levelFromConfig, true)

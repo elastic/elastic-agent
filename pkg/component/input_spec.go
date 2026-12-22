@@ -28,6 +28,11 @@ type InputSpec struct {
 	// (e.g. osqueryd) cannot tolerate multiple independently-launched receiver instances sharing
 	// the same working directory.
 	SingleReceiver bool `config:"single_receiver,omitempty" yaml:"single_receiver,omitempty"`
+	// ControlProtocolUnits makes the OTel runtime send this input's units to its receiver over
+	// the control protocol, as for a process, instead of through the collector config. Changing
+	// the units then doesn't recreate the receiver. Requires SingleReceiver and a receiver that
+	// supports it.
+	ControlProtocolUnits bool `config:"control_protocol_units,omitempty" yaml:"control_protocol_units,omitempty"`
 	// AckActionData limits the INPUT_ACTION data the agent echoes back in action acks.
 	// When unset, the full action data is echoed.
 	AckActionData *AckActionDataSpec `config:"ack_action_data,omitempty" yaml:"ack_action_data,omitempty"`
@@ -43,6 +48,9 @@ type AckActionDataSpec struct {
 func (s *InputSpec) Validate() error {
 	if s.Command == nil && s.Service == nil {
 		return fmt.Errorf("input '%s' must define either command or service", s.Name)
+	}
+	if s.ControlProtocolUnits && !s.SingleReceiver {
+		return fmt.Errorf("input '%s' must set single_receiver to set control_protocol_units", s.Name)
 	}
 	for i, a := range s.Platforms {
 		if !GlobalPlatforms.Exists(a) {

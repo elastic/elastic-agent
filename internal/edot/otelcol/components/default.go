@@ -16,7 +16,6 @@ import (
 	"go.opentelemetry.io/collector/otelcol"
 	"go.opentelemetry.io/collector/processor"
 	"go.opentelemetry.io/collector/receiver"
-	"go.opentelemetry.io/collector/service/telemetry/otelconftelemetry"
 
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
 
@@ -160,11 +159,10 @@ func Default(extensionFactories ...extension.Factory) func() (otelcol.Factories,
 	return func() (otelcol.Factories, error) {
 		var err error
 		factories := otelcol.Factories{
-			Telemetry: otelconftelemetry.NewFactory(),
+			// Wraps the default telemetry factory so the
+			// elasticmonitoringreceiver can read the Collector's internal telemetry.
+			Telemetry: internaltelemetry.NewFactory(),
 		}
-
-		// Internal telemetry monitoring
-		factories.Telemetry = internaltelemetry.NewFactory()
 
 		// Receivers
 		receivers := []receiver.Factory{

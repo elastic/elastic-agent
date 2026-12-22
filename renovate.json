@@ -21,7 +21,6 @@
     "main",
     "9.6",
     "9.5",
-    "9.4",
     "8.19"
   ],
   "labels": [
@@ -304,6 +303,16 @@
         "on sunday"
       ],
       "prConcurrentLimit": 5
+    },
+    {
+      "description": "Disabled: custom.regex deps outside .buildkite shell scripts. Enabling custom.regex also activates the regex managers inherited from the org-wide elastic/renovate-config preset (docker.elastic.co images in Markdown and Buildkite YAML, apk packages in Dockerfiles), which would otherwise land in the buildkite-plugins group. Only the plugin pins from this repo's own custom manager are wanted.",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchFileNames": [
+        "!/^\\.buildkite/.+\\.sh$/"
+      ],
+      "enabled": false
     },
     {
       "description": "Disabled: elastic/gcp-secret-manager is pinned to the v1.3.0-elastic fork tag, which has no upstream successor and is not comparable as semver",
