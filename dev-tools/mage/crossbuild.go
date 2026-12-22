@@ -196,10 +196,6 @@ func CrossBuildImage(cfg *Settings, platform string) (string, error) {
 
 	goVersion := cfg.GoVersion()
 
-	if cfg.Build.FIPSBuild {
-		tagSuffix += "-fips"
-	}
-
 	return BeatsCrossBuildImage + ":" + goVersion + "-" + tagSuffix, nil
 }
 

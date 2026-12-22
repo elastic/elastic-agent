@@ -22,14 +22,14 @@ env:
 
   # The following images are defined here and their values will be updated by updatecli
   # Please do not change them manually.
-  IMAGE_UBUNTU_2204_X86_64: "platform-ingest-elastic-agent-ubuntu-2204-1794704524"
-  IMAGE_UBUNTU_2204_ARM_64: "platform-ingest-elastic-agent-ubuntu-2204-aarch64-1794704524"
-  IMAGE_WIN_2016: "platform-ingest-elastic-agent-windows-2016-1794704524"
-  IMAGE_WIN_2022: "platform-ingest-elastic-agent-windows-2022-1794704524"
+  IMAGE_UBUNTU_2204_X86_64: "platform-ingest-elastic-agent-ubuntu-2204-1797296505"
+  IMAGE_UBUNTU_2204_ARM_64: "platform-ingest-elastic-agent-ubuntu-2204-aarch64-1797296505"
+  IMAGE_WIN_2016: "platform-ingest-elastic-agent-windows-2016-1797296505"
+  IMAGE_WIN_2022: "platform-ingest-elastic-agent-windows-2022-1797296505"
   IMAGE_WIN_10: "platform-ingest-elastic-agent-windows-10-pro"
   IMAGE_WIN_11: "platform-ingest-elastic-agent-windows-11-pro"
-  IMAGE_WIN_10_VERSION: "1.0.1794704524"
-  IMAGE_WIN_11_VERSION: "1.0.1794704524"
+  IMAGE_WIN_10_VERSION: "1.0.1797296505"
+  IMAGE_WIN_11_VERSION: "1.0.1797296505"
 
 steps:
 
@@ -271,31 +271,6 @@ steps:
         plugins:
           - *google_oidc_plugin
 
-      # Runs only on main and release branches, like "Unit tests - macOS 13".
-      # Skipped like "Unit tests - macOS 13" due to Orka provider slowness,
-      # see https://github.com/elastic/elastic-agent/pull/17290
-      - label: "EDOT unit tests - macOS 13"
-        key: "edot-unit-tests-macos13"
-        skip: "Orka slowness, see github.com/elastic/elastic-agent/pull/17290"
-        command: ".buildkite/scripts/steps/unit-tests.sh"
-        branches: "main 8.* 9.*"
-        env:
-          GO_MODULE_DIR: "internal/edot"
-        artifact_paths:
-          - "build/TEST-*.html"
-          - "build/TEST-*.xml"
-          - "build/diagnostics/*"
-        agents:
-          provider: orka
-          imagePrefix: generic-13-ventura-x64
-        retry:
-          automatic:
-            limit: 1
-          manual:
-            allowed: true
-        plugins:
-          - *google_oidc_plugin
-
   - group: "Desktop Windows tests"
     key: "extended-windows"
     steps:
@@ -387,6 +362,10 @@ steps:
         agents:
           provider: "gcp"
           image: "${IMAGE_UBUNTU_2204_X86_64}"
+          # The CI VM's Auditbeat exhausts root's inotify watches, which kind nodes
+          # share, and the cluster never comes up.
+          # https://github.com/elastic/platform-engineering-productivity/issues/2121
+          disableAuditbeat: true
         matrix:
           setup:
             k8s_version:

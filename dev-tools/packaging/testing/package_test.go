@@ -743,12 +743,7 @@ func checkFIPS(t *testing.T, agentPackageRootDir string) {
 			require.NoError(t, err)
 
 			foundTags := false
-			// foundFIPS is set by any of the accepted signals: the microsoft/go toolchain
-			// (microsoft_systemcrypto, or GOEXPERIMENT=systemcrypto on toolchains older than
-			// go1.27) or the Go FIPS 140 module (GOFIPS140). On 8.19 both toolchains coexist
-			// across components.
 			foundFIPS := false
-			foundGOFIPS140 := false
 			foundFIPSDefault := false
 			for _, setting := range info.Settings {
 				switch setting.Key {
@@ -757,24 +752,13 @@ func checkFIPS(t *testing.T, agentPackageRootDir string) {
 					require.Contains(t, setting.Value, "requirefips")
 					continue
 				case "microsoft_systemcrypto":
-					// microsoft/go toolchain: the system crypto backend is recorded in its own
-					// build setting. This is the signal that survives the go1.27 bump, where the
-					// toolchain stopped recording GOEXPERIMENT=systemcrypto.
-					if setting.Value == "1" {
-						foundFIPS = true
-					}
-					continue
-				case "GOEXPERIMENT":
-					// microsoft/go toolchains older than go1.27 additionally signal FIPS via
-					// GOEXPERIMENT=systemcrypto.
-					if strings.Contains(setting.Value, "systemcrypto") {
-						foundFIPS = true
-					}
+					// microsoft/go builds hand crypto to the host's OpenSSL FIPS provider, which
+					// FIPS artifacts must no longer depend on.
+					require.NotEqual(t, "1", setting.Value, "binary was built with the microsoft/go system crypto backend instead of the Go FIPS 140 module")
 					continue
 				case "GOFIPS140":
-					// New Go FIPS module: Go embeds a commit hash suffix (e.g. v1.0.0-c2097c7c),
-					// so check by prefix.
-					foundGOFIPS140 = true
+					foundFIPS = true
+					// Go embeds a commit hash suffix (e.g. v1.0.0-c2097c7c), so check by prefix.
 					require.True(t, strings.HasPrefix(setting.Value, "v1.0.0"), "GOFIPS140 must reference the certified module version v1.0.0, got: %s", setting.Value)
 					continue
 				case "DefaultGODEBUG":
@@ -790,14 +774,9 @@ func checkFIPS(t *testing.T, agentPackageRootDir string) {
 				}
 			}
 
-			if foundGOFIPS140 {
-				// New toolchain: also require DefaultGODEBUG to enforce FIPS mode at runtime.
-				require.True(t, foundFIPSDefault, "Did not find fips140=on or fips140=only in DefaultGODEBUG — binary will not enforce FIPS mode at runtime")
-				foundFIPS = true
-			}
-
 			require.True(t, foundTags, "Did not find -tags within binary version information")
-			require.True(t, foundFIPS, "Did not find FIPS build signals (microsoft_systemcrypto, GOEXPERIMENT=systemcrypto or GOFIPS140) within binary version information")
+			require.True(t, foundFIPS, "Did not find GOFIPS140 within binary version information")
+			require.True(t, foundFIPSDefault, "Did not find fips140=on or fips140=only in DefaultGODEBUG — binary will not enforce FIPS mode at runtime")
 		})
 	}
 }
