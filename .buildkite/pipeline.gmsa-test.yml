@@ -3,6 +3,6 @@
 # file from the branch being built. See https://github.com/elastic/elastic-agent/pull/18701
 steps:
   - label: "gMSA test: not available on this branch yet"
-    command: "echo 'Build a branch that has the gMSA test pipeline, see https://github.com/elastic/elastic-agent/pull/18701'"
+    command: "echo 'Build a branch that has the gMSA test pipeline, see https://github.com/elastic/elastic-agent/pull/18701' && exit 1"
     agents:
       provider: "gcp"
