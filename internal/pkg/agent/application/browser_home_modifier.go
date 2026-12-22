@@ -4,14 +4,12 @@
 
 package application
 
-import (
-	"github.com/elastic/elastic-agent/pkg/component"
-	"github.com/elastic/elastic-agent/pkg/core/logger"
-)
+import "github.com/elastic/elastic-agent/pkg/component"
 
-// browserHomeModifier keeps the browser and CA importer on the same home without
-// affecting Agent or other components. The coordinator reapplies it on policy updates.
-func browserHomeModifier(log *logger.Logger, home string) component.ComponentsModifier {
+// browserHomeModifier keeps process-runtime browsers and the CA importer on the same
+// home; the collector gets it through its environment. Agent's HOME is unchanged.
+// The coordinator reapplies this on policy updates.
+func browserHomeModifier(home string) component.ComponentsModifier {
 	return func(comps []component.Component, _ map[string]interface{}) ([]component.Component, error) {
 		for i, comp := range comps {
 			if home == "" || comp.InputSpec == nil || comp.InputSpec.InputType != "synthetics/browser" || comp.InputSpec.Spec.Command == nil {
@@ -29,11 +27,6 @@ func browserHomeModifier(log *logger.Logger, home string) component.ComponentsMo
 			command.Env = append(command.Env, component.CommandEnvSpec{Name: "HOME", Value: home})
 			spec.Spec.Command = &command
 			comps[i].InputSpec = &spec
-			// The collector shares Agent's environment, so only a process gets this HOME.
-			if comp.RuntimeManager == component.OtelRuntimeManager {
-				log.Warnf("Component %s needs its own HOME for custom browser CAs, switching to process runtime", comp.ID)
-			}
-			comps[i].RuntimeManager = component.ProcessRuntimeManager
 		}
 		return comps, nil
 	}

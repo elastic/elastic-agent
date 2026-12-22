@@ -153,8 +153,9 @@ func New(
 	if synthetics := cfg.Settings.Synthetics; synthetics != nil {
 		browserCAs = synthetics.Browser
 	}
-	if home := browserca.Start(ctx, log.Named("browserca"), browserCAs); home != "" {
-		compModifiers = append(compModifiers, browserHomeModifier(log, home))
+	browserHome := browserca.Start(ctx, log.Named("browserca"), browserCAs)
+	if browserHome != "" {
+		compModifiers = append(compModifiers, browserHomeModifier(browserHome))
 	}
 	var composableManaged bool
 	var isManaged bool
@@ -282,6 +283,7 @@ func New(
 		otelmanager.CollectorStopTimeout,
 		nil,
 		cfg.Settings.Internal.Runtime.OtelPartialConfigReload,
+		otelmanager.WithCollectorHome(browserHome),
 	)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("failed to create otel manager: %w", err)

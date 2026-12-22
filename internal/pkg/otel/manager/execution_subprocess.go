@@ -92,6 +92,7 @@ type subprocessExecution struct {
 	healthCheckExtensionID   string
 	collectorHealthCheckPort int                                                    // user-configured port; 0 means pick a random port per-start
 	reportErrFn              func(ctx context.Context, errCh chan error, err error) // required for testing
+	home                     string                                                 // overrides HOME when set
 }
 
 // startCollector starts a supervised collector and monitors its health. Process exit errors are sent to the
@@ -137,6 +138,9 @@ func (r *subprocessExecution) startCollector(
 	stdErr := runtimeLogger.NewLogWriterWithDefaults(stdErrLast, zapcore.Level(collectorLevel))
 
 	env := os.Environ()
+	if r.home != "" {
+		env = append(env, "HOME="+r.home) // the last value wins
+	}
 
 	// set collector args and add --config flag with the stdingob:stdin URI
 	collectorArgs := append(r.collectorArgs, fmt.Sprintf("--%s=%s", OtelSupervisedLoggingLevelFlagName, collectorLevel))

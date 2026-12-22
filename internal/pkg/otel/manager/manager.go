@@ -152,6 +152,18 @@ type OTelManager struct {
 	unitServerStarted bool
 }
 
+// Option customizes an OTelManager.
+type Option func(*OTelManager)
+
+// WithCollectorHome overrides HOME for the collector subprocess only.
+func WithCollectorHome(home string) Option {
+	return func(m *OTelManager) {
+		if execution, ok := m.execution.(*subprocessExecution); ok {
+			execution.home = home
+		}
+	}
+}
+
 // NewOTelManager returns a OTelManager.
 // If execFactory is nil, the default subprocess execution is used.
 func NewOTelManager(
@@ -164,6 +176,7 @@ func NewOTelManager(
 	stopTimeout time.Duration,
 	execFactory ExecutionFactory,
 	enablePartialReload bool,
+	opts ...Option,
 ) (*OTelManager, error) {
 	var exec collectorExecution
 	var recoveryTimer collectorRecoveryTimer
@@ -222,7 +235,7 @@ func NewOTelManager(
 		return nil, fmt.Errorf("failed to create execution: %w", err)
 	}
 
-	return &OTelManager{
+	m := &OTelManager{
 		managerLogger:             managerLogger,
 		collectorLogger:           collectorLogger,
 		agentInfo:                 agentInfo,
@@ -241,7 +254,11 @@ func NewOTelManager(
 		stopTimeout:       stopTimeout,
 		collectorLogLevel: collectorLogLevel,
 		unitServer:        unitServer,
-	}, nil
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m, nil
 }
 
 // Run runs the lifecycle of the manager.
