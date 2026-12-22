@@ -54,12 +54,13 @@ func TestPerformActionExt(t *testing.T) {
 	t.Run("successful action round-trips result", func(t *testing.T) {
 		startMockActionsServer(t, func(req elasticdiagnostics.ActionRequest) (int, elasticdiagnostics.ActionResponse) {
 			require.Equal(t, "osquery-default", req.ComponentID)
+			require.Equal(t, []string{"receiver-a"}, req.Receivers)
 			require.Equal(t, "osquery", req.Name)
 			require.Equal(t, map[string]interface{}{"id": "abc"}, req.Params)
 			return http.StatusOK, elasticdiagnostics.ActionResponse{Result: map[string]interface{}{"count": float64(1)}}
 		})
 
-		res, err := PerformActionExt(context.Background(), "osquery-default", "osquery", map[string]interface{}{"id": "abc"})
+		res, err := PerformActionExt(context.Background(), "osquery-default", []string{"receiver-a"}, "osquery", map[string]interface{}{"id": "abc"})
 		require.NoError(t, err)
 		require.Equal(t, map[string]interface{}{"count": float64(1)}, res)
 	})
@@ -69,7 +70,7 @@ func TestPerformActionExt(t *testing.T) {
 			return http.StatusOK, elasticdiagnostics.ActionResponse{Error: "query failed"}
 		})
 
-		res, err := PerformActionExt(context.Background(), "osquery-default", "osquery", nil)
+		res, err := PerformActionExt(context.Background(), "osquery-default", nil, "osquery", nil)
 		require.Error(t, err)
 		require.EqualError(t, err, "query failed")
 		require.Nil(t, res)
@@ -80,14 +81,14 @@ func TestPerformActionExt(t *testing.T) {
 			return http.StatusNotFound, elasticdiagnostics.ActionResponse{Error: "no action handler registered for component \"osquery-default\""}
 		})
 
-		_, err := PerformActionExt(context.Background(), "osquery-default", "osquery", nil)
+		_, err := PerformActionExt(context.Background(), "osquery-default", nil, "osquery", nil)
 		require.Error(t, err)
 	})
 
 	t.Run("collector not running", func(t *testing.T) {
 		shrinkActionDialRetryMaxTime(t, 100*time.Millisecond)
 		pathstest.SetDiagnosticsExtensionSocket(t, paths.SocketFromPath(runtime.GOOS, t.TempDir(), "does-not-exist.sock"))
-		_, err := PerformActionExt(context.Background(), "osquery-default", "osquery", nil)
+		_, err := PerformActionExt(context.Background(), "osquery-default", nil, "osquery", nil)
 		require.Error(t, err)
 	})
 
@@ -111,7 +112,7 @@ func TestPerformActionExt(t *testing.T) {
 			})
 		}()
 
-		res, err := PerformActionExt(context.Background(), "osquery-default", "osquery", nil)
+		res, err := PerformActionExt(context.Background(), "osquery-default", nil, "osquery", nil)
 		require.NoError(t, err)
 		require.Equal(t, map[string]interface{}{"recovered": true}, res)
 	})
