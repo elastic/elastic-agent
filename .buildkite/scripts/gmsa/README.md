@@ -48,6 +48,9 @@ the repository root before creating the machines. Files it puts in `<payload-dir
 #!/usr/bin/env bash
 set -euo pipefail
 
+# The job agent has no Go; this go wrapper installs the repository's version first.
+source .buildkite/scripts/common.sh
+
 GOOS=windows GOARCH=amd64 go test -c -o "$1/gmsa.test.exe" ./path/to/package
 ```
 

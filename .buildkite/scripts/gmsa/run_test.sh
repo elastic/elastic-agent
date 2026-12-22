@@ -58,6 +58,8 @@ setup() {
   CASE_DIR="${TMP}/${name// /-}"
   mkdir -p "${CASE_DIR}/scripts" "${CASE_DIR}/build/distributions"
   cp "${SOURCE_DIR}"/*.ps1 "${SOURCE_DIR}/run.sh" "${CASE_DIR}/scripts/" 2>/dev/null || true
+  # A real packaging step also produces the core zip, which must not be picked up.
+  echo core >"${CASE_DIR}/build/distributions/elastic-agent-core-1-windows-x86_64.zip"
   for ((i = 1; i <= zips; i++)); do
     echo zip > "${CASE_DIR}/build/distributions/elastic-agent-${i}-windows-x86_64.zip"
   done

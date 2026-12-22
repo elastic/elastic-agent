@@ -54,6 +54,8 @@ function Invoke-WithRetry($what, [scriptblock]$action) {
 function Copy-Gcs($source, $destination) {
     # gcloud reports progress on stderr, which must not be treated as a failure.
     $ErrorActionPreference = "Continue"
+    # Composite uploads need delete rights, which this VM does not have.
+    $env:CLOUDSDK_STORAGE_PARALLEL_COMPOSITE_UPLOAD_ENABLED = "False"
     & gcloud.cmd storage cp --recursive $source $destination
     if ($LASTEXITCODE -ne 0) { throw "gcloud storage cp $source $destination failed with exit code $LASTEXITCODE" }
 }

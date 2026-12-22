@@ -30,13 +30,17 @@ MEMBER_NAME="gmsa-mb-${RUN_ID}"
 GCS_PREFIX="gs://${BUCKET}/${BUILDKITE_BUILD_ID:-manual}-${RUN_ID}"
 
 shopt -s nullglob
-ZIPS=("${PACKAGE_DIR}"/*windows-x86_64.zip)
+# [0-9] skips elastic-agent-core-*, which the same packaging step produces.
+ZIPS=("${PACKAGE_DIR}"/elastic-agent-[0-9]*windows-x86_64.zip)
 shopt -u nullglob
 if [[ "${#ZIPS[@]}" -ne 1 ]]; then
   echo "^^^ +++"
-  echo "Expected one *windows-x86_64.zip in ${PACKAGE_DIR}, found ${#ZIPS[@]}: ${ZIPS[*]}" >&2
+  echo "Expected one elastic-agent windows-x86_64.zip in ${PACKAGE_DIR}, found ${#ZIPS[@]}: ${ZIPS[*]}" >&2
   exit 1
 fi
+
+# Composite uploads need delete and bucket read rights that these identities don't have.
+export CLOUDSDK_STORAGE_PARALLEL_COMPOSITE_UPLOAD_ENABLED=False
 
 SECRETS_DIR="$(mktemp -d)"
 PAYLOAD_DIR="$(mktemp -d)"
@@ -171,7 +175,7 @@ create_vm "${MEMBER_NAME}" e2-standard-2 member-startup.ps1 "dc-ip=${DC_IP},gcs-
 
 echo "--- Waiting for the member to run gmsa-test.ps1"
 result=0
-if ! wait_for_status "${MEMBER_NAME}" "test ok" 65; then
+if ! wait_for_status "${MEMBER_NAME}" "test ok" 80; then
   result=1
   serial_log "${DC_NAME}"
 fi
