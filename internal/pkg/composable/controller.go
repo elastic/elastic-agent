@@ -822,9 +822,6 @@ func (c *dynamicProviderState) AddOrUpdate(id string, priority int, mapping map[
 	} else {
 		c.metrics.onAdd(now, len(c.mappings))
 	}
-	if c.logger != nil {
-		c.logger.Debugf("dynamic provider mapping %q changed (added=%t, mappings=%d)", id, !ok, len(c.mappings))
-	}
 
 	select {
 	case c.signal <- true:
@@ -842,9 +839,6 @@ func (c *dynamicProviderState) Remove(id string) {
 		// existed; remove and signal
 		delete(c.mappings, id)
 		c.metrics.onRemove(time.Now().UnixMilli(), len(c.mappings))
-		if c.logger != nil {
-			c.logger.Debugf("dynamic provider mapping %q removed (mappings=%d)", id, len(c.mappings))
-		}
 
 		select {
 		case c.signal <- true:
