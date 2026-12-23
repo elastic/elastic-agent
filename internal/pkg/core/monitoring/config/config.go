@@ -10,6 +10,8 @@ import (
 	"time"
 
 	c "github.com/elastic/beats/v7/pkg/config"
+
+	"github.com/elastic/elastic-agent/internal/pkg/release"
 )
 
 const (
@@ -123,10 +125,13 @@ type BufferConfig struct {
 // DefaultConfig creates a config with pre-set default values.
 func DefaultConfig() *MonitoringConfig {
 	monRuntimeManager := DefaultRuntimeManager
-	monRuntimeEnv := os.Getenv("AGENT_MONITORING_RUNTIME_EXPERIMENTAL")
-	switch monRuntimeEnv {
-	case ProcessRuntimeManager, OtelRuntimeManager:
-		monRuntimeManager = monRuntimeEnv
+	// The EDR flavor only runs in the otel runtime, so the runtime is not taken from the environment.
+	if !release.IsEDRFlavor() {
+		monRuntimeEnv := os.Getenv("AGENT_MONITORING_RUNTIME_EXPERIMENTAL")
+		switch monRuntimeEnv {
+		case ProcessRuntimeManager, OtelRuntimeManager:
+			monRuntimeManager = monRuntimeEnv
+		}
 	}
 
 	defaultFailureThreshold := DefaultMetricsStreamFailureThreshold
