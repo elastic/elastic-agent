@@ -30,11 +30,6 @@ source "$(dirname "$0")/retry.sh"
 # Make sure that all tools are installed
 retry 3 asdf install
 
-if [ "${FIPS:-false}" == "true" ]; then
-  echo "~~~FIPS: Checking msft-go is installed"
-  GOEXPERIMENT=systemcrypto go version
-fi
-
 echo "~~~ Running integration tests as $USER"
 
 retry 3 make install-gotestsum

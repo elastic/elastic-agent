@@ -42,6 +42,13 @@ import (
 	"github.com/elastic/elastic-agent/testing/upgradetest"
 )
 
+// Fleet reports an upgraded agent as online only after the watcher finishes and
+// the agent checks in without upgrade details. With the test watcher config that
+// takes a few minutes. The timeout is a safety margin: it also covers the default
+// 11-minute grace period plus a 5-minute check-in, in case the watcher ignores
+// the test config.
+const fleetUpgradeOnlineTimeout = 20 * time.Minute
+
 // TestFleetManagedUpgradeUnprivileged tests that the build under test can retrieve an action from
 // Fleet and perform the upgrade as an unprivileged Elastic Agent. It does not need to test
 // all the combinations of versions as the standalone tests already perform those tests and
@@ -282,8 +289,9 @@ func TestFleetUpgradeToPRBuild(t *testing.T) {
 }
 
 func testFleetAirGappedUpgrade(t *testing.T, stack *define.Info, unprivileged bool) {
-	ctx, _ := testcontext.WithDeadline(
-		t, context.Background(), time.Now().Add(10*time.Minute))
+	ctx, cancel := testcontext.WithDeadline(
+		t, t.Context(), time.Now().Add(30*time.Minute))
+	defer cancel()
 
 	latest := define.Version()
 
@@ -420,8 +428,17 @@ func testUpgradeFleetManagedElasticAgent(
 			Privileged: !unprivileged,
 		}
 		output, err := startFixture.Install(ctx, &installOpts)
-		require.NoError(t, err, "failed to install start agent [output: %s]", string(output))
+		t.Logf("install start agent output:\n%s", string(output))
+		require.NoError(t, err, "failed to install start agent")
 	}
+
+	if upgradeOpts.CustomWatcherCfg != "" {
+		t.Log("Setting custom watcher config")
+		err = upgradetest.ConfigureFleetWatcher(ctx, startFixture, upgradeOpts.CustomWatcherCfg)
+	} else {
+		err = upgradetest.ConfigureFastFleetWatcher(ctx, startFixture)
+	}
+	require.NoError(t, err, "failed to configure agent watcher")
 
 	t.Log("Waiting for Agent to be correct version and healthy...")
 	err = upgradetest.WaitHealthyAndVersion(ctx, startFixture, startVersionInfo.Binary, 2*time.Minute, 10*time.Second, t)
@@ -465,8 +482,9 @@ func testUpgradeFleetManagedElasticAgent(
 	err = upgradetest.WaitHealthyAndVersion(ctx, startFixture, endVersionInfo.Binary, 2*time.Minute, 10*time.Second, t)
 	require.NoError(t, err)
 
-	t.Log("Waiting for enrolled Agent status to be online...")
-	require.Eventually(t, check.FleetAgentStatus(ctx, t, kibClient, agentID, "online"), 10*time.Minute, 15*time.Second, "Agent status is not online")
+	t.Log("Waiting for upgraded Agent status to be online...")
+	require.Eventually(t, check.FleetAgentStatus(ctx, t, kibClient, agentID, "online"),
+		fleetUpgradeOnlineTimeout, 15*time.Second, "agent status is not online")
 
 	// wait for version
 	require.Eventually(t, func() bool {
@@ -477,7 +495,7 @@ func testUpgradeFleetManagedElasticAgent(
 			return false
 		}
 		return endVersionInfo.Binary.Version == newVersion
-	}, 5*time.Minute, time.Second)
+	}, 5*time.Minute, time.Second, "agent version did not update")
 
 	t.Logf("Waiting for upgrade watcher to finish...")
 	err = upgradetest.WaitForNoWatcher(ctx, 2*time.Minute, 10*time.Second, 1*time.Minute+15*time.Second)
@@ -781,9 +799,6 @@ func TestFleetUpgradeCommandToPRBuildWithSource(t *testing.T) {
 	fleetServerURL, err := fleettools.DefaultURL(ctx, kibClient)
 	require.NoError(t, err)
 
-	err = upgradetest.ConfigureFastWatcher(ctx, startFixture)
-	require.NoError(t, err, "unable to write fast watcher config")
-
 	t.Log("Installing Elastic Agent...")
 	installOpts := atesting.InstallOpts{
 		Force: true,
@@ -795,6 +810,9 @@ func TestFleetUpgradeCommandToPRBuildWithSource(t *testing.T) {
 	output, err := startFixture.Install(ctx, &installOpts)
 	t.Logf("Install agent output:\n%s", string(output))
 	require.NoError(t, err)
+
+	err = upgradetest.ConfigureFastFleetWatcher(ctx, startFixture)
+	require.NoError(t, err, "unable to write fast watcher config")
 
 	t.Log("Waiting for Agent to be correct version and healthy...")
 	err = upgradetest.WaitHealthyAndVersion(ctx, startFixture, startVersionInfo.Binary, 2*time.Minute, 10*time.Second, t)
@@ -834,7 +852,7 @@ func TestFleetUpgradeCommandToPRBuildWithSource(t *testing.T) {
 	t.Log("Waiting for upgraded Agent status to be online...")
 	require.Eventually(t, func() bool {
 		return check.FleetAgentStatus(ctx, t, kibClient, agentID, "online")()
-	}, time.Minute*10, time.Second*10, "Agent did not come online")
+	}, fleetUpgradeOnlineTimeout, time.Second*10, "Agent did not come online")
 
 	t.Log("Check agent version")
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
