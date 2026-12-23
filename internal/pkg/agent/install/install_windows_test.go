@@ -12,32 +12,6 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-func TestIsWindowsUsername(t *testing.T) {
-	testCases := []struct {
-		username string
-		expected bool
-	}{
-		{``, false},
-		{`user`, false},
-		{`domain\user`, true},
-		{`domain/user`, false},
-		{`domain/domain\user`, false},
-		{`domain\subdomain\user`, false},
-		{`dom,ain\user`, false},
-		{`doma~in\user`, false},
-		{`domai:n\user`, false},
-		{`dom.ain\user`, true},
-		{`dom.ain\.user`, true},
-		{`domain\usér`, false},
-	}
-
-	for _, tc := range testCases {
-		result, err := isWindowsDomainUsername(tc.username)
-		assert.NoError(t, err)
-		assert.Equal(t, tc.expected, result)
-	}
-}
-
 func TestWithServiceOption(t *testing.T) {
 	testCases := []struct {
 		name                string
@@ -47,9 +21,15 @@ func TestWithServiceOption(t *testing.T) {
 		expectedError       string
 	}{
 		{"", "", "", []serviceOpt{}, ""},
-		{"nonDomainUsername", "", "changeme", []serviceOpt{}, "username is not in proper format 'domain\\username', contains illegal character"},
+		{"nonDomainUsername", "", "changeme", []serviceOpt{}, `is not in the DOMAIN\name format`},
 		{`domain\username`, "", "changeme", []serviceOpt{withUserGroup(`domain\username`, ""), withPassword("changeme")}, ""},
 		{`domain\username`, "group", "changeme", []serviceOpt{withUserGroup(`domain\username`, "group"), withPassword("changeme")}, ""},
+		// characters the old regex rejected: `_` in the account, `-` in the domain
+		{`CORP\svc_elastic`, "", "changeme", []serviceOpt{withUserGroup(`CORP\svc_elastic`, ""), withPassword("changeme")}, ""},
+		{`corp-ad\user`, "group", "changeme", []serviceOpt{withUserGroup(`corp-ad\user`, "group"), withPassword("changeme")}, ""},
+		// gMSA: a domain account without a password keeps its name (no `.\` prefix) and sets no password
+		{`CORP\gmsa$`, "", "", []serviceOpt{withUserGroup(`CORP\gmsa$`, "")}, ""},
+		{`CORP\gmsa$`, "group", "", []serviceOpt{withUserGroup(`CORP\gmsa$`, "group")}, ""},
 	}
 
 	for i, tc := range testCases {

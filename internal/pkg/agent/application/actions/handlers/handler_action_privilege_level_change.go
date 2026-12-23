@@ -19,6 +19,9 @@ import (
 	"github.com/elastic/elastic-agent/pkg/utils"
 )
 
+// Replaced in tests.
+var validateServiceUser = install.ValidateServiceUser
+
 type reexecCoordinator interface {
 	ReExec(callback reexec.ShutdownCallbackFn, argOverrides ...string)
 }
@@ -125,8 +128,14 @@ func (h *PrivilegeLevelChange) handleChange(ctx context.Context, a fleetapi.Acti
 		return fmt.Errorf("can change privilege level only when running as root/Administrator")
 	}
 
+	// reject an unusable user before the components are stopped
+	err := validateServiceUser(username, password)
+	if err != nil {
+		return err
+	}
+
 	// ensure no component issues
-	err := componentvalidation.EnsureNoServiceComponentIssues()
+	err = componentvalidation.EnsureNoServiceComponentIssues()
 	if err != nil {
 		h.log.Debugf("handlerPrivilegeLevelChange: found issues with components: %v", err)
 		return err

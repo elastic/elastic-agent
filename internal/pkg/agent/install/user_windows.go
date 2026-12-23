@@ -52,6 +52,10 @@ var (
 	//   If the function fails, the return value is non-zero.
 	//   Doesn't set last error.
 	procNetUserSetInfo = modnetapi32.NewProc("NetUserSetInfo")
+	// procNetIsServiceAccount (https://learn.microsoft.com/en-us/windows/win32/api/lmaccess/nf-lmaccess-netisserviceaccount)
+	//   Returns an NTSTATUS (zero is success), not a NET_API_STATUS.
+	//   Doesn't set last error.
+	procNetIsServiceAccount = modnetapi32.NewProc("NetIsServiceAccount")
 )
 
 const (
@@ -117,6 +121,25 @@ func FindUID(name string) (string, error) {
 		return "", fmt.Errorf("invalid SID type for user %s; should be user account type, not %d", name, t)
 	}
 	return sid.String(), nil
+}
+
+// IsServiceAccount reports whether account is a managed service account (such as a gMSA) that this machine can use.
+// An account that does not exist, is not a service account, or that this machine may not retrieve gives false and no error.
+func IsServiceAccount(account string) (bool, error) {
+	accountPtr, err := syscall.UTF16PtrFromString(account)
+	if err != nil {
+		return false, fmt.Errorf("failed to encode account name %s to UTF16: %w", account, err)
+	}
+	var result int32
+	ret, _, _ := procNetIsServiceAccount.Call(
+		uintptr(0),
+		uintptr(unsafe.Pointer(accountPtr)),
+		uintptr(unsafe.Pointer(&result)),
+	)
+	if ret != 0 {
+		return false, fmt.Errorf("call to NetIsServiceAccount failed: NTSTATUS=0x%08x", uint32(ret)) //nolint:gosec // G115 NTSTATUS fits in 32 bits
+	}
+	return result != 0, nil
 }
 
 // CreateUser creates a user on the machine.

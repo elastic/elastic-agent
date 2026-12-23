@@ -6,12 +6,14 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"os/user"
 	"testing"
 
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/elastic/elastic-agent/internal/pkg/agent/application/coordinator"
 	"github.com/elastic/elastic-agent/pkg/core/logger"
 	"github.com/elastic/elastic-agent/pkg/fleetapi"
 )
@@ -104,6 +106,38 @@ func TestAckerIsInvokedForSameUser(t *testing.T) {
 	require.NoError(t, err)
 	acker.IsMethodCallable(t, "Ack")
 	acker.IsMethodCallable(t, "Commit")
+}
+
+// A rejected user fails the action without stopping the components.
+func TestRejectedUserDoesNotStopComponents(t *testing.T) {
+	log, _ := logger.New("", false)
+	ch := make(chan coordinator.ConfigChange, 1)
+	h := NewPrivilegeLevelChange(log, nil, ch)
+
+	rejected := errors.New("user is not usable")
+	var validatedUsername, validatedPassword string
+	prev := validateServiceUser
+	validateServiceUser = func(username, password string) error {
+		validatedUsername, validatedPassword = username, password
+		return rejected
+	}
+	t.Cleanup(func() { validateServiceUser = prev })
+
+	action := &fleetapi.ActionPrivilegeLevelChange{
+		ActionID:   "id",
+		ActionType: "PRIVILEGE_LEVEL_CHANGE",
+		Data: fleetapi.ActionPrivilegeLevelChangeData{
+			Unprivileged: true,
+			UserInfo:     &fleetapi.UserInfo{Username: `DOMAIN\svc$`, Groupname: "group"},
+		},
+	}
+
+	err := h.handleChange(context.Background(), action, &mockAcker{}, action, true)
+
+	require.ErrorIs(t, err, rejected)
+	require.Equal(t, `DOMAIN\svc$`, validatedUsername)
+	require.Empty(t, validatedPassword)
+	require.Empty(t, ch, "components must not be stopped for a rejected user")
 }
 
 type mockAcker struct {
