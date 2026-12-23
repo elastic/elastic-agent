@@ -30,12 +30,25 @@ steps:
       machineType: "n2-standard-8"
       image: "${IMAGE_UBUNTU_2204_X86_64}"
 
+  - label: ":go: gMSA integration test binary"
+    key: "gmsa-test-binary"
+    command: ".buildkite/scripts/gmsa/build-test-binary.sh"
+    artifact_paths:
+      - build/gmsa/integration.tar
+    agents:
+      provider: "gcp"
+      machineType: "n2-standard-8"
+      image: "${IMAGE_UBUNTU_2204_X86_64}"
+
   - label: ":windows: gMSA test"
     key: "gmsa-test"
-    depends_on: "gmsa-package"
+    depends_on:
+      - "gmsa-package"
+      - "gmsa-test-binary"
     timeout_in_minutes: 120
     command: |
       buildkite-agent artifact download "build/distributions/*windows-x86_64.zip" . --step gmsa-package
+      buildkite-agent artifact download "build/gmsa/integration.tar" . --step gmsa-test-binary
       .buildkite/scripts/gmsa/run.sh
     artifact_paths:
       - build/gmsa-out/**

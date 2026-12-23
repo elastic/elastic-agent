@@ -38,30 +38,25 @@ after `Test-ADServiceAccount` returns true.
 - Keep the file ASCII: PowerShell 5.1 misreads UTF-8 without a byte order mark.
 - The machine is disposable, but the output is not private: do not print secrets.
 
-## `prepare.sh`
+## `prepare.sh` and the integration tests
 
-Optional. If `prepare.sh` exists in this folder, the job runs `bash prepare.sh <payload-dir>` from
+If `prepare.sh` exists in this folder, the job runs `bash prepare.sh <payload-dir>` from
 the repository root before creating the machines. Files it puts in `<payload-dir>` are in
-`-PayloadDir` on the member. For example, to run Go tests there:
+`-PayloadDir` on the member. If `prepare.sh` fails, the build fails.
 
-```bash
-#!/usr/bin/env bash
-set -euo pipefail
+The shipped `prepare.sh` adds `integration.tar`, which the `gmsa-test-binary` step builds with
+`build-test-binary.sh`: the Windows binary of the integration tests in
+[`install_gmsa_windows_test.go`](../../../testing/integration/ess/install_gmsa_windows_test.go)
+and the files it reads at run time. It is built in its own step because compiling it needs a
+large machine.
 
-# The job agent has no Go; this go wrapper installs the repository's version first.
-source .buildkite/scripts/common.sh
+`gmsa-test.ps1` checks the gMSA, then runs those tests as the pipeline's integration tests do:
+it puts the package in `AGENT_BUILD_DIR` with its checksum and passes the accounts in
+`TEST_GMSA_ACCOUNT`, `TEST_GMSA_DENIED_ACCOUNT`, `TEST_DOMAIN_ACCOUNT` and
+`TEST_DOMAIN_ACCOUNT_PASSWORD`. A test that skips itself fails the build. The test output is in
+`integration-tests.log`.
 
-GOOS=windows GOARCH=amd64 go test -c -o "$1/gmsa.test.exe" ./path/to/package
-```
-
-and in `gmsa-test.ps1`:
-
-```powershell
-& "$PayloadDir\gmsa.test.exe" "-test.v"
-if ($LASTEXITCODE -ne 0) { throw "tests failed" }
-```
-
-If `prepare.sh` fails, the build fails.
+To run other Go tests there, build them in `build-test-binary.sh` the same way.
 
 ## Changing the environment
 
