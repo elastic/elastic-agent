@@ -549,9 +549,6 @@ type Coordinator struct {
 	componentPIDTicker         *time.Ticker
 	componentPidRequiresUpdate *atomic.Bool
 
-	// Abstraction for diagnostics AddSecretMarkers function for testability
-	secretMarkerFunc func(*logger.Logger, *config.Config) error
-
 	// migrationProgressWg is used to block processing of incoming policies after enroll is done
 	// incomming policies are blocked until we reboot so components receiving proxied MIGRATE action
 	// are not confused
@@ -681,9 +678,8 @@ func New(
 		componentPIDTicker:         time.NewTicker(time.Second * 30),
 		componentPidRequiresUpdate: &atomic.Bool{},
 
-		fleetAcker:       fleetAcker,
-		secretMarkerFunc: diagnostics.AddSecretMarkers,
-		canRestart:       reexec.CanRestart,
+		fleetAcker: fleetAcker,
+		canRestart: reexec.CanRestart,
 
 		renderCache:         transpiler.NewRenderCache(),
 		expectedConfigCache: component.NewExpectedConfigCache(),
@@ -2133,10 +2129,6 @@ func (c *Coordinator) processConfig(ctx context.Context, cfg *config.Config) (er
 
 	if err = info.InjectAgentConfig(cfg); err != nil {
 		return err
-	}
-
-	if err = c.secretMarkerFunc(c.logger, cfg); err != nil {
-		c.logger.Errorf("failed to add secret markers: %v", err)
 	}
 
 	// override retrieved config from Fleet with persisted config from AgentConfig file
