@@ -333,18 +333,16 @@ func GolangCrossBuild(ctx context.Context) error {
 	params := devtools.DefaultGolangCrossBuildArgs(cfg)
 	params.OutputDir = "build/golang-crossbuild"
 	params.Package = "github.com/elastic/elastic-agent"
-	params.ExtraFlags = append(params.ExtraFlags, "-tags=grpcnotrace")
 	injectBuildVars(cfg, params.Vars)
 
-	// The elastic-agent binary only requires cgo on darwin (Keychain access
-	// in internal/pkg/agent/vault and host/process stats). On every other
-	// platform CGO_ENABLED=1 forces external/dynamic linking against glibc,
-	// which pulls in the cgo runtime support and NSS resolver as opaque C
-	// objects that bypass the Go linker's dead code elimination entirely
-	// and produces a dynamically linked binary instead of a static one.
-	if cfg.Platform().GOOS != "darwin" {
-		params.CGO = false
-	}
+	// The elastic-agent binary is built without cgo on every platform. The
+	// darwin Keychain access in internal/pkg/agent/vault uses purego, and
+	// CGO_ENABLED=1 elsewhere would force external/dynamic linking against
+	// glibc, which pulls in the cgo runtime support and NSS resolver as opaque
+	// C objects that bypass the Go linker's dead code elimination entirely and
+	// produces a dynamically linked binary instead of a static one.
+	params.CGO = false
+	params.ExtraFlags = append(params.ExtraFlags, "-tags="+grpcNoTraceTag)
 
 	if err := devtools.GolangCrossBuild(ctx, cfg, params); err != nil {
 		return err
@@ -365,11 +363,10 @@ func GolangCrossBuildEDR(ctx context.Context) error {
 	params.Package = "github.com/elastic/elastic-agent"
 	injectBuildVars(cfg, params.Vars)
 	params.Vars["github.com/elastic/elastic-agent/internal/pkg/release.flavor"] = "edr"
-	params.ExtraFlags = append(params.ExtraFlags, "-tags=edr,grpcnotrace")
+	params.ExtraFlags = append(params.ExtraFlags, "-tags=edr,"+grpcNoTraceTag)
 
-	if cfg.Platform().GOOS != "darwin" {
-		params.CGO = false
-	}
+	// Like the standard flavor, the EDR binary is built without cgo on every platform.
+	params.CGO = false
 
 	if err := devtools.GolangCrossBuild(ctx, cfg, params); err != nil {
 		return err
@@ -385,7 +382,9 @@ func (Build) Binary(ctx context.Context) error {
 	cfg := devtools.SettingsFromContext(ctx)
 	buildArgs := devtools.DefaultBuildArgs(cfg)
 	buildArgs.OutputDir = buildDir
-	buildArgs.ExtraFlags = append(buildArgs.ExtraFlags, "-tags=grpcnotrace")
+	// The elastic-agent binary does not use cgo.
+	buildArgs.CGO = false
+	buildArgs.ExtraFlags = append(buildArgs.ExtraFlags, "-tags="+grpcNoTraceTag)
 	injectBuildVars(cfg, buildArgs.Vars)
 
 	return devtools.Build(ctx, cfg, buildArgs)
@@ -480,6 +479,8 @@ func getIntegrationTestBinariesPath() ([]string, error) {
 	return testBinaryPkgs, nil
 }
 
+// buildTestBinaries builds the given test fixture binaries. They never need cgo, so they are always
+// built with CGO_ENABLED=0, whatever the environment says.
 func buildTestBinaries(testBinaryPkgs []string) error {
 	wd, err := os.Getwd()
 	if err != nil {
@@ -527,7 +528,7 @@ func buildTestBinaries(testBinaryPkgs []string) error {
 			finalArgs = append(finalArgs, "-o", outputName, pkg)
 		}
 
-		if err = RunGo(finalArgs...); err != nil {
+		if err = sh.RunWithV(map[string]string{"CGO_ENABLED": "0"}, mg.GoCmd(), finalArgs...); err != nil {
 			return err
 		}
 		if err = os.Chmod(outputName, 0o755); err != nil {
@@ -537,9 +538,48 @@ func buildTestBinaries(testBinaryPkgs []string) error {
 	return nil
 }
 
+// grpcNoTraceTag removes grpc's dependency on golang.org/x/net/trace, which executes html/template and so
+// makes reflect.Value.MethodByName reachable. That disables the linker's method dead code elimination for
+// the whole binary and costs many megabytes. Used for the elastic-agent and elastic-otel-collector builds.
+// See Check.DeadCode.
+const grpcNoTraceTag = "grpcnotrace"
+
+// DeadCode verifies the elastic-agent binary does not link anything that disables the Go linker's method
+// dead code elimination (a reachable reflect.Value.MethodByName / reflect.Type.Method call with a
+// non-constant argument). When one is reachable the linker keeps every exported method of every reachable
+// type. The check links the binary with -ldflags=-dumpdep and fails if any symbol is marked <ReflectMethod>.
+func (Check) DeadCode(ctx context.Context) error {
+	for _, tags := range []string{grpcNoTraceTag, "edr," + grpcNoTraceTag} {
+		fmt.Printf(">> check:deadcode: linking with -tags=%s\n", tags)
+		var out bytes.Buffer
+		err := devtools.Run(ctx, map[string]string{"CGO_ENABLED": "0"}, io.Discard, &out, "go", "",
+			"build", "-tags="+tags, "-ldflags=-dumpdep", "-o", os.DevNull, ".")
+		if err != nil {
+			return fmt.Errorf("go build failed: %w\n%s", err, out.String())
+		}
+		offenders := map[string]struct{}{}
+		for _, line := range strings.Split(out.String(), "\n") {
+			if i := strings.Index(line, " <ReflectMethod>"); i > 0 {
+				offenders[line[:i]] = struct{}{}
+			}
+		}
+		if len(offenders) > 0 {
+			names := make([]string, 0, len(offenders))
+			for n := range offenders {
+				names = append(names, n)
+			}
+			sort.Strings(names)
+			return fmt.Errorf("-tags=%s: the linker's method dead code elimination is disabled because these reachable "+
+				"functions call reflect Method/MethodByName; find what imports them (go build -ldflags=-dumpdep) "+
+				"and remove or avoid the dependency:\n  %s", tags, strings.Join(names, "\n  "))
+		}
+	}
+	return nil
+}
+
 // All run all the code and docs checks.
 func (Check) All() {
-	mg.SerialDeps(Check.License, Integration.Check, Check.DocsFiles)
+	mg.SerialDeps(Check.License, Integration.Check, Check.DocsFiles, Check.DeadCode)
 }
 
 // Lint downloads golangci-lint and runs the linter on current changes only.
@@ -624,6 +664,28 @@ func (Test) Unit(ctx context.Context) error {
 	mg.Deps(Prepare.Env, Build.UnitTestBinaries)
 	cfg := devtools.SettingsFromContext(ctx)
 	params := devtools.DefaultGoTestUnitArgs(cfg)
+	return devtools.GoTest(ctx, params)
+}
+
+// UnitNoCGO runs the unit tests of the root Go module with CGO_ENABLED=0, the
+// way the elastic-agent binary itself is built. It guards against code that
+// quietly depends on cgo (for example a file without a pure-Go fallback). The
+// race detector is always off because it requires cgo. Results are written to
+// build/TEST-go-unit_nocgo.*. internal/edot's own tests are not covered: the
+// EDOT Collector needs cgo.
+func (Test) UnitNoCGO(ctx context.Context) error {
+	mg.Deps(Prepare.Env, Build.UnitTestBinaries)
+	cfg := devtools.SettingsFromContext(ctx)
+	params := devtools.DefaultGoTestUnitArgs(cfg)
+	params.LogName = "Unit NoCGO"
+	fileName := "build/TEST-go-unit_nocgo"
+	params.OutputFile = fileName + ".out"
+	params.JUnitReportFile = fileName + ".xml"
+	if params.CoverageProfileFile != "" {
+		params.CoverageProfileFile = fileName + ".cov"
+	}
+	params.Race = false
+	params.Env["CGO_ENABLED"] = "0"
 	return devtools.GoTest(ctx, params)
 }
 
@@ -4082,7 +4144,7 @@ func (Otel) GolangCrossBuild(ctx context.Context) error {
 	params.OutputDir = "build/golang-crossbuild"
 	params.WorkDir = "internal/edot"
 	params.Package = "."
-	params.ExtraFlags = append(params.ExtraFlags, "-tags=agentbeat,grpcnotrace")
+	params.ExtraFlags = append(params.ExtraFlags, "-tags=agentbeat,"+grpcNoTraceTag)
 	injectBuildVars(cfg, params.Vars)
 
 	// Workaround for https://github.com/golang/go/issues/75077: the Go PE linker assigns
@@ -4193,7 +4255,7 @@ func (Otel) GolangCrossBuildEDR(ctx context.Context) error {
 	params.OutputDir = "build/golang-crossbuild"
 	params.WorkDir = "internal/edot"
 	params.Package = "."
-	params.ExtraFlags = append(params.ExtraFlags, "-tags=agentbeat,edr,grpcnotrace")
+	params.ExtraFlags = append(params.ExtraFlags, "-tags=agentbeat,edr,"+grpcNoTraceTag)
 	injectBuildVars(cfg, params.Vars)
 
 	if cfg.Build.DevBuild && cfg.Build.GOOS == "windows" {

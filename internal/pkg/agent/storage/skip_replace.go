@@ -5,9 +5,8 @@
 package storage
 
 import (
-	"strings"
+	"reflect"
 
-	"github.com/google/go-cmp/cmp"
 	"gopkg.in/yaml.v3"
 )
 
@@ -28,11 +27,42 @@ func shouldSkipReplace(original []byte, replacement []byte) bool {
 		return false
 	}
 
-	diff := cmp.Diff(replacementYaml, originalYaml)
-	if strings.HasPrefix(diff, "-") || strings.Contains(diff, "\n-") {
-		// Lines starting with - represent values in the replacement that are not present in the original
-		return false
-	}
+	return containsValue(originalYaml, replacementYaml)
+}
 
-	return true
+// containsValue returns true when every value in replacement is present in original: maps are compared
+// key by key (original may have extra keys), lists must appear in the original in the same order
+// (original may have extra elements), and any other value must be equal.
+//
+// This intentionally does not use github.com/google/go-cmp: it calls reflect.Type.Method, which makes the
+// Go linker keep every exported method of every reachable type and noticeably increases the binary size.
+func containsValue(original, replacement interface{}) bool {
+	switch r := replacement.(type) {
+	case map[string]interface{}:
+		o, ok := original.(map[string]interface{})
+		if !ok {
+			return false
+		}
+		for k, rv := range r {
+			ov, found := o[k]
+			if !found || !containsValue(ov, rv) {
+				return false
+			}
+		}
+		return true
+	case []interface{}:
+		o, ok := original.([]interface{})
+		if !ok {
+			return false
+		}
+		i := 0
+		for _, ov := range o {
+			if i < len(r) && containsValue(ov, r[i]) {
+				i++
+			}
+		}
+		return i == len(r)
+	default:
+		return reflect.DeepEqual(original, replacement)
+	}
 }

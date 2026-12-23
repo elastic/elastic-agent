@@ -14,7 +14,13 @@ switch ($goModuleDir) {
   "internal/edot" { $mageTarget = "test:unitEdot"; $testName = "unit_edot" }
   default { Write-Error "unsupported GO_MODULE_DIR: $goModuleDir"; exit 1 }
 }
-Write-Host "--- Unit tests ($goModuleDir)"
+# NO_CGO=true runs the root module with CGO_ENABLED=0 (the race detector needs cgo, so it stays off).
+$noCgo = $env:NO_CGO -eq "true"
+if ($noCgo) {
+  if ($goModuleDir -ne ".") { Write-Error "NO_CGO only supports the root module"; exit 1 }
+  $mageTarget = "test:unitNoCGO"; $testName = "unit_nocgo"
+}
+Write-Host "--- Unit tests ($goModuleDir, $mageTarget)"
 
 $env:TEST_COVERAGE = $true
 # The race detector is disabled on:
@@ -24,7 +30,7 @@ $env:TEST_COVERAGE = $true
 #     corruption crash that is specific to this platform. The tests are otherwise
 #     healthy, so we keep them running without -race rather than skipping them.
 #     See https://github.com/elastic/elastic-agent/issues/14248
-if ($env:PROCESSOR_ARCHITECTURE -ne "ARM64" -and $env:DISABLE_RACE_DETECTOR -ne "true") {
+if (-not $noCgo -and $env:PROCESSOR_ARCHITECTURE -ne "ARM64" -and $env:DISABLE_RACE_DETECTOR -ne "true") {
   $env:RACE_DETECTOR = $true
 }
 mage $mageTarget
