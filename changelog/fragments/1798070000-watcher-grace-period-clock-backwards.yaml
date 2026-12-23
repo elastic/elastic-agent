@@ -1,0 +1,7 @@
+kind: bug-fix
+summary: Keep the upgrade watcher monitoring when the system clock moves backwards after the upgrade marker is written
+description: >
+  The watcher treated a negative elapsed time since the upgrade marker was written as being
+  outside the grace period, so it exited and cleaned up without monitoring the new version.
+  A negative elapsed time is now treated as no time having elapsed.
+component: elastic-agent

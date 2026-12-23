@@ -794,3 +794,47 @@ func isProcessRunning(t *testing.T, cmd *exec.Cmd) (bool, error) {
 
 	return isProcessLive(cmd.Process)
 }
+
+func Test_gracePeriod(t *testing.T) {
+	const grace = 5 * time.Minute
+
+	tests := []struct {
+		name          string
+		updatedOn     time.Time
+		wantInGrace   bool
+		wantRemaining func(t *testing.T, remaining time.Duration)
+	}{
+		{
+			name:        "marker updated recently",
+			updatedOn:   time.Now().Add(-1 * time.Minute),
+			wantInGrace: true,
+			wantRemaining: func(t *testing.T, remaining time.Duration) {
+				assert.InDelta(t, float64(4*time.Minute), float64(remaining), float64(10*time.Second))
+			},
+		},
+		{
+			name:        "marker updated before grace period",
+			updatedOn:   time.Now().Add(-10 * time.Minute),
+			wantInGrace: false,
+			wantRemaining: func(t *testing.T, remaining time.Duration) {
+				assert.Equal(t, grace, remaining)
+			},
+		},
+		{
+			// the system clock was moved backwards after the marker was written
+			name:        "marker updated in the future",
+			updatedOn:   time.Now().Add(2 * time.Minute),
+			wantInGrace: true,
+			wantRemaining: func(t *testing.T, remaining time.Duration) {
+				assert.Equal(t, grace, remaining)
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			inGrace, remaining := gracePeriod(&upgrade.UpdateMarker{UpdatedOn: tc.updatedOn}, grace)
+			assert.Equal(t, tc.wantInGrace, inGrace)
+			tc.wantRemaining(t, remaining)
+		})
+	}
+}

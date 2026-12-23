@@ -355,11 +355,18 @@ func isWindows() bool {
 }
 
 // gracePeriod returns true if it is within grace period and time until grace period ends.
-// otherwise it returns false and 0
+// otherwise it returns false and the grace period duration.
+//
+// If the system clock was moved backwards after the marker was written, the elapsed time
+// is negative. In that case no time is considered to have elapsed, so the watcher keeps
+// monitoring instead of treating the grace period as already over.
 func gracePeriod(marker *upgrade.UpdateMarker, gracePeriodDuration time.Duration) (bool, time.Duration) {
 	sinceUpdate := time.Since(marker.UpdatedOn)
+	if sinceUpdate < 0 {
+		sinceUpdate = 0
+	}
 
-	if 0 < sinceUpdate && sinceUpdate < gracePeriodDuration {
+	if sinceUpdate < gracePeriodDuration {
 		return true, gracePeriodDuration - sinceUpdate
 	}
 
