@@ -4086,7 +4086,12 @@ func (Otel) OsquerybeatFetchOsqueryDistros(ctx context.Context) error {
 
 	// crossBuild container is used to strip the osqueryd binary (strip needs to be built for the specific
 	// os/architecture for it to work properly)
-	opts := []devtools.CrossBuildOption{devtools.WithName("strip-osqueryd"), devtools.WithTarget("otel:stripOsquerydGolangCrossBuild"), devtools.ForPlatforms("linux darwin")}
+	// osquerybeat has no FIPS build for darwin, so there is nothing to strip there.
+	stripPlatforms := "linux darwin"
+	if cfg.Build.FIPSBuild {
+		stripPlatforms = "linux"
+	}
+	opts := []devtools.CrossBuildOption{devtools.WithName("strip-osqueryd"), devtools.WithTarget("otel:stripOsquerydGolangCrossBuild"), devtools.ForPlatforms(stripPlatforms)}
 	return devtools.CrossBuild(ctx, cfg, opts...)
 }
 
@@ -4247,7 +4252,13 @@ func (Otel) OsquerybeatCrossBuildExt(ctx context.Context) error {
 	// PLATFORMS it would rebuild the osquery extension for every default
 	// platform, not the host-only set our own magefile computed.
 	cfg := devtools.SettingsFromContext(ctx)
+	//
+	// BEAT_NAME must be set for the same reason. The package pipelines export
+	// BEAT_NAME=elastic-agent, which the child would inherit. Under FIPS, beats
+	// skips the cross-build, without a message, for any beat that is not in its
+	// FIPS list, so no extension would be built.
 	env := map[string]string{
+		"BEAT_NAME": "osquerybeat",
 		"PLATFORMS": strings.Join(cfg.GetPlatforms().Names(), " "),
 	}
 	if _, err := sh.Exec(env, os.Stdout, os.Stderr, "mage", "-d", osquerybeatDir, "crossBuildExt"); err != nil {
@@ -4257,13 +4268,7 @@ func (Otel) OsquerybeatCrossBuildExt(ctx context.Context) error {
 }
 
 func (Otel) Prepare(ctx context.Context) {
-	cfg := devtools.SettingsFromContext(ctx)
-	deps := []interface{}{Otel.MetricbeatPrepareLightModules}
-	if !cfg.Build.FIPSBuild {
-		// fips build doesn't embed osquerybeat
-		deps = append(deps, Otel.OsquerybeatFetchOsqueryDistros, Otel.OsquerybeatCrossBuildExt)
-	}
-	mg.Deps(deps...)
+	mg.Deps(Otel.MetricbeatPrepareLightModules, Otel.OsquerybeatFetchOsqueryDistros, Otel.OsquerybeatCrossBuildExt)
 }
 
 type Helm mg.Namespace

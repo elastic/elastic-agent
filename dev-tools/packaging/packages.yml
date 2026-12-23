@@ -565,6 +565,50 @@ shared:
       source: '{{ repo.RootDir }}/beats/x-pack/osquerybeat/ext/osquery-extension/build/golang-crossbuild/osquery-extension-{{.GOOS}}-{{.Platform.Arch}}{{.BinaryExt}}'
       mode: 0755
 
+  # Optional variants of the osquery files that come from the core archive, used
+  # by the FIPS agent packages only.
+  #
+  # The elastic-agent-package CI steps that take the core from a manifest use the
+  # core published from main. That core was built before the FIPS agent contained
+  # osquery, so it has no osquery files and the package build fails on the first
+  # missing file. Marking the files optional lets those builds pass until a
+  # published core has them.
+  #
+  # The cost: a FIPS package built from a core without osquery silently has no
+  # osquery. Packages built from a core compiled in the same checkout always have
+  # it, and checkFIPS in dev-tools/packaging/testing/package_test.go fails if a
+  # package built that way lacks the extension. Once the published cores contain
+  # the files, replace these with the required entries above.
+  - &osquerybeat_osquery_certs_optional
+    'data/{{.BeatName}}-{{ core_commit_short }}/components/certs/certs.pem':
+      source: '{{ repo.RootDir }}/build/core/extracted/{{.GOOS}}-{{.Platform.Arch}}/components/certs/certs.pem'
+      mode: 0640
+      skip_on_missing: true
+
+  - &osquerybeat_osquery_lenses_optional
+    'data/{{.BeatName}}-{{ core_commit_short }}/components/lenses':
+      source: '{{ repo.RootDir }}/build/core/extracted/{{.GOOS}}-{{.Platform.Arch}}/components/lenses'
+      preserve_mode: true
+      skip_on_missing: true
+
+  - &osquerybeat_osqueryd_optional
+    'data/{{.BeatName}}-{{ core_commit_short }}/components/osqueryd{{.BinaryExt}}':
+      source: '{{ repo.RootDir }}/build/core/extracted/{{.GOOS}}-{{.Platform.Arch}}/components/osqueryd{{.BinaryExt}}'
+      mode: 0755
+      skip_on_missing: true
+
+  - &osquerybeat_extension_optional
+    'data/{{.BeatName}}-{{ core_commit_short }}/components/osquery-extension.ext':
+      source: '{{ repo.RootDir }}/build/core/extracted/{{.GOOS}}-{{.Platform.Arch}}/components/osquery-extension.ext'
+      mode: 0755
+      skip_on_missing: true
+
+  - &osquerybeat_extension_windows_optional
+    'data/{{.BeatName}}-{{ core_commit_short }}/components/osquery-extension{{.BinaryExt}}':
+      source: '{{ repo.RootDir }}/build/core/extracted/{{.GOOS}}-{{.Platform.Arch}}/components/osquery-extension{{.BinaryExt}}'
+      mode: 0755
+      skip_on_missing: true
+
   # Binary package spec (tar.gz for linux) for community beats.
   - &agent_binary_spec_no_component_files
     <<: *common
@@ -582,6 +626,15 @@ shared:
       <<: [*metricbeat_lightweight_module, *agent_otel_collector_binary_spec, *agent_unpacked_components_files, *linux_otel_files, *agent_binary_files]
 
   - &agent_binary_fips_spec
+    <<: [*elastic_agent_fips_components, *common_fips]
+    files:
+      <<: [*osquerybeat_extension_optional, *osquerybeat_osqueryd_optional, *osquerybeat_osquery_lenses_optional, *osquerybeat_osquery_certs_optional, *metricbeat_lightweight_module, *agent_otel_collector_binary_spec, *agent_unpacked_components_files, *agent_binary_files]
+      NOTICE.txt:
+        source: '{{ repo.RootDir }}/NOTICE-fips.txt'
+        mode: 0644
+
+  # The cloud images do not contain osquery, in the FIPS and the non-FIPS builds.
+  - &agent_cloud_binary_fips_spec
     <<: [*elastic_agent_fips_components, *common_fips]
     files:
       <<: [*metricbeat_lightweight_module, *agent_otel_collector_binary_spec, *agent_unpacked_components_files, *agent_binary_files]
@@ -612,7 +665,7 @@ shared:
   - &agent_windows_binary_fips_spec
     <<: [*elastic_agent_fips_components, *common_fips]
     files:
-      <<: [*agent_windows_otel_scripts_samples, *metricbeat_lightweight_module, *agent_otel_collector_binary_spec, *agent_unpacked_windows_components_files, *agent_binary_files]
+      <<: [*agent_windows_otel_scripts_samples, *osquerybeat_extension_windows_optional, *osquerybeat_osqueryd_optional, *osquerybeat_osquery_certs_optional, *metricbeat_lightweight_module, *agent_otel_collector_binary_spec, *agent_unpacked_windows_components_files, *agent_binary_files]
     NOTICE.txt:
       source: '{{ repo.RootDir }}/NOTICE-fips.txt'
       mode: 0644
@@ -706,6 +759,27 @@ shared:
 
   - &agent_docker_fips_spec
     <<: *agent_binary_fips_spec
+    extra_vars:
+      dockerfile: 'Dockerfile.elastic-agent.tmpl'
+      docker_entrypoint: 'docker-entrypoint.elastic-agent.tmpl'
+      user: '{{ .BeatName }}'
+      linux_capabilities: ''
+      beats_install_path: "install"
+    files:
+      'elastic-agent.yml':
+        source: 'elastic-agent.docker.yml'
+        mode: 0600
+        config: true
+      '.elastic-agent.active.commit':
+        content: >
+          {{ core_commit }}
+        mode: 0644
+      'hints.inputs.d':
+        source: '{{ repo.RootDir }}/deploy/kubernetes/elastic-agent-standalone/templates.d'
+        mode: 0755
+
+  - &agent_cloud_docker_fips_spec
+    <<: *agent_cloud_binary_fips_spec
     extra_vars:
       dockerfile: 'Dockerfile.elastic-agent.tmpl'
       docker_entrypoint: 'docker-entrypoint.elastic-agent.tmpl'
@@ -1133,7 +1207,7 @@ specs:
       arch: amd64
       types: [ docker ]
       spec:
-        <<: [*elastic_license_for_binaries, *agent_docker_cloud_fips_spec, *docker_builder_spec, *agent_docker_fips_spec, *docker_fips_spec]
+        <<: [*elastic_license_for_binaries, *agent_docker_cloud_fips_spec, *docker_builder_spec, *agent_cloud_docker_fips_spec, *docker_fips_spec]
         # The cloud image is always based on Wolfi
         name: "elastic-agent-cloud-fips"
         docker_image_name_template: "{{.BeatName}}-cloud-fips"
@@ -1142,7 +1216,7 @@ specs:
       arch: arm64
       types: [ docker ]
       spec:
-        <<: [*elastic_license_for_binaries, *agent_docker_cloud_fips_spec, *docker_builder_arm_spec, *agent_docker_fips_spec, *docker_fips_spec]
+        <<: [*elastic_license_for_binaries, *agent_docker_cloud_fips_spec, *docker_builder_arm_spec, *agent_cloud_docker_fips_spec, *docker_fips_spec]
         # The cloud image is always based on Wolfi
         name: "elastic-agent-cloud-fips"
         docker_image_name_template: "{{.BeatName}}-cloud-fips"
@@ -1244,7 +1318,7 @@ specs:
         files:
           '{{.BeatName}}{{.BinaryExt}}':
             source: ./build/golang-crossbuild/{{.BeatName}}-{{.GOOS}}-{{.Platform.Arch}}{{.BinaryExt}}
-          <<: [*metricbeat_lightweight_module_core, *agent_otel_collector_binary_spec_core]
+          <<: [*osquerybeat_extension_core, *osquerybeat_osqueryd_core, *osquerybeat_osquery_lenses_core, *osquerybeat_osquery_certs_core, *metricbeat_lightweight_module_core, *agent_otel_collector_binary_spec_core]
 
     - os: darwin
       types: [tgz]
@@ -1270,5 +1344,5 @@ specs:
             source: ./build/golang-crossbuild/{{.BeatName}}-{{.GOOS}}-{{.Platform.Arch}}{{.BinaryExt}}
           'elastic-agent-archive-root.exe':
             source: ./build/windows-{{.Platform.Arch}}-archive-root-binary/elastic-agent-archive-root.exe
-          <<: [*metricbeat_lightweight_module_core, *agent_otel_collector_binary_spec_core]
+          <<: [*osquerybeat_extension_windows_core, *osquerybeat_osqueryd_core, *osquerybeat_osquery_certs_core, *metricbeat_lightweight_module_core, *agent_otel_collector_binary_spec_core]
     ######## End FIPS Specs ########
