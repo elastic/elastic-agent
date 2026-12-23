@@ -27,7 +27,7 @@ import (
 // These tests need a Windows host joined to an Active Directory domain. The accounts come from the
 // environment, and a test is skipped when an account it needs is not set:
 //
-//   - TEST_GMSA_ACCOUNT: a gMSA (DOMAIN\name$) that this host may retrieve and has installed
+//   - TEST_GMSA_ACCOUNT: a gMSA (DOMAIN\name$) that this host may retrieve
 //   - TEST_GMSA_DENIED_ACCOUNT: a gMSA (DOMAIN\name$) that this host may not retrieve
 //   - TEST_DOMAIN_ACCOUNT and TEST_DOMAIN_ACCOUNT_PASSWORD: a domain user (DOMAIN\name) and its password
 const (

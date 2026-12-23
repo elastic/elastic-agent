@@ -123,8 +123,8 @@ func FindUID(name string) (string, error) {
 	return sid.String(), nil
 }
 
-// IsServiceAccount reports whether account is a managed service account (such as a gMSA) installed on this machine.
-// An account that does not exist, is not a service account, or is not installed here gives false and no error.
+// IsServiceAccount reports whether account is a managed service account (such as a gMSA) that this machine can use.
+// An account that does not exist, is not a service account, or that this machine may not retrieve gives false and no error.
 func IsServiceAccount(account string) (bool, error) {
 	accountPtr, err := syscall.UTF16PtrFromString(account)
 	if err != nil {

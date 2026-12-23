@@ -22,7 +22,7 @@ var (
 // before anything is changed.
 //
 // A domain account is accepted with a password, or without one when it is a group managed service account (gMSA)
-// installed on this host. Whether the characters of a name are valid is left to the account lookup.
+// this host can use. Whether the characters of a name are valid is left to the account lookup.
 func ValidateServiceUser(username string, password string) error {
 	if username == "" {
 		return nil
@@ -56,7 +56,7 @@ func ValidateServiceUser(username string, password string) error {
 		return fmt.Errorf("failed to check if user %s is a managed service account: %w", username, err)
 	}
 	if !gmsa {
-		return fmt.Errorf("user %s needs --password, because it is not a group managed service account (gMSA) installed on this host (see Install-ADServiceAccount)", username)
+		return fmt.Errorf("user %s needs --password, because it is not a group managed service account (gMSA) that this host is allowed to use", username)
 	}
 	return nil
 }
