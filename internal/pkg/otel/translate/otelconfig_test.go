@@ -4371,7 +4371,7 @@ func TestOutputNameDerivedIDsAreEncoded(t *testing.T) {
 			GetExporterID(otelcomponent.MustNewType("elasticsearch"), outputName),
 			getBeatsAuthExtensionID(outputName),
 			getOauth2ClientExtensionID(outputName),
-			getTransformProcessorID(outputName),
+			GetTransformProcessorID(outputName),
 			getKafkaPartitionerExtensionID(outputName),
 		}
 	}
