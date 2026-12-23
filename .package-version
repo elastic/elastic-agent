@@ -1,9 +1,9 @@
 {
   "version": "9.6.1-SNAPSHOT",
-  "build_id": "9.6.1-9cfe914c",
-  "manifest_url": "https://snapshots.elastic.co/9.6.1-9cfe914c/manifest-9.6.1-SNAPSHOT.json",
-  "summary_url": "https://snapshots.elastic.co/9.6.1-9cfe914c/summary-9.6.1-SNAPSHOT.html",
+  "build_id": "9.6.1-ed59456a",
+  "manifest_url": "https://snapshots.elastic.co/9.6.1-ed59456a/manifest-9.6.1-SNAPSHOT.json",
+  "summary_url": "https://snapshots.elastic.co/9.6.1-ed59456a/summary-9.6.1-SNAPSHOT.html",
   "core_version": "9.6.1",
   "stack_version": "9.6.1-SNAPSHOT",
-  "stack_build_id": "9.6.1-9cfe914c-SNAPSHOT"
+  "stack_build_id": "9.6.1-ed59456a-SNAPSHOT"
 }
