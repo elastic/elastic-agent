@@ -757,7 +757,7 @@ Contents of probable licence file $GOMODCACHE/github.com/dolmen-go/contextio@v1.
 
 --------------------------------------------------------------------------------
 Dependency : github.com/elastic/beats/v7
-Version: v7.0.0-alpha2.0.20261221154620-8a19294b000b
+Version: v7.0.0-alpha2.0.20261223182310-9673e4c6988c
 Licence type (autodetected): Elastic
 --------------------------------------------------------------------------------
 
