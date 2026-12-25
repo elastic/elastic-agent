@@ -19,7 +19,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/iam v1.72.2
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.2
 	github.com/aws/smithy-go v1.31.2
-	github.com/elastic/beats/v7 v7.0.0-alpha2.0.20261222203935-42ab619427a9
+	github.com/elastic/beats/v7 v7.0.0-alpha2.0.20261224173534-b6e69eff8e80
 	github.com/elastic/elastic-agent v0.0.0-00010101000000-000000000000
 	github.com/elastic/elastic-agent-client/v7 v7.20.0
 	github.com/elastic/mock-es v0.0.0-20260210135402-3276c233eeeb
