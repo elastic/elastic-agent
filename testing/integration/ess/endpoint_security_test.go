@@ -449,6 +449,7 @@ func TestInstallAndCLIUninstallWithEndpointSecurity(t *testing.T) {
 		Sudo:  true,  // requires Agent installation
 		OS: []define.OS{
 			{Type: define.Linux},
+			{Type: define.Windows},
 		},
 	})
 
@@ -476,6 +477,7 @@ func TestInstallAndUnenrollWithEndpointSecurity(t *testing.T) {
 		Sudo:  true,  // requires Agent installation
 		OS: []define.OS{
 			{Type: define.Linux},
+			{Type: define.Windows},
 		},
 	})
 
@@ -504,6 +506,7 @@ func TestInstallWithEndpointSecurityAndRemoveEndpointIntegration(t *testing.T) {
 		Sudo:  true,  // requires Agent installation
 		OS: []define.OS{
 			{Type: define.Linux},
+			{Type: define.Windows},
 		},
 	})
 
@@ -986,6 +989,7 @@ func TestEndpointLogsAreCollectedInDiagnostics(t *testing.T) {
 		Sudo:  true,  // requires Agent installation
 		OS: []define.OS{
 			{Type: define.Linux},
+			{Type: define.Windows},
 		},
 	})
 
@@ -1203,6 +1207,7 @@ func TestForceInstallOverProtectedPolicy(t *testing.T) {
 		Sudo:  true,  // requires Agent installation
 		OS: []define.OS{
 			{Type: define.Linux},
+			{Type: define.Windows},
 		},
 	})
 

@@ -123,7 +123,7 @@ func TestZip(t *testing.T) {
 			if strings.Contains(zip, "-core-") {
 				t.Skip("core package is not checked")
 			}
-			checkZip(t, zip)
+			checkZip(t, zip, strings.Contains(zip, "-fips-"))
 		})
 	}
 }
@@ -269,7 +269,7 @@ func checkTar(t *testing.T, file string, fipsCheck bool) {
 	}
 }
 
-func checkZip(t *testing.T, file string) {
+func checkZip(t *testing.T, file string, fipsCheck bool) {
 	p, err := readZip(t, file, checkNpcapNotices)
 	if err != nil {
 		t.Error(err)
@@ -292,7 +292,7 @@ func checkZip(t *testing.T, file string) {
 	require.NoErrorf(t, err, "error extracting archive %q", file)
 
 	t.Run("check_manifest_file", testManifestFile(tempExtractionPath, false))
-	t.Run("check_notice_file", testNoticeFile(tempExtractionPath, false))
+	t.Run("check_notice_file", testNoticeFile(tempExtractionPath, fipsCheck))
 
 	checkSha512PackageHash(t, file)
 }
