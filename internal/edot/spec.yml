@@ -120,6 +120,12 @@ inputs:
     platforms: *platforms
     outputs: *outputs
     command: *filebeat_command
+    # Action params are request data; acks keep only identifiers.
+    ack_action_data:
+      fields:
+        - space_id
+        - input_id
+        - action
   - name: cloudfoundry
     description: "PCF Cloudfoundry"
     platforms: *platforms

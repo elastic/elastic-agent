@@ -33,6 +33,15 @@ type InputSpec struct {
 	// the units then doesn't recreate the receiver. Requires SingleReceiver and a receiver that
 	// supports it.
 	ControlProtocolUnits bool `config:"control_protocol_units,omitempty" yaml:"control_protocol_units,omitempty"`
+	// AckActionData limits the INPUT_ACTION data the agent echoes back in action acks.
+	// When unset, the full action data is echoed.
+	AckActionData *AckActionDataSpec `config:"ack_action_data,omitempty" yaml:"ack_action_data,omitempty"`
+}
+
+// AckActionDataSpec lists the top-level action data fields that are safe to
+// store in Fleet action results. All other fields are dropped from the ack.
+type AckActionDataSpec struct {
+	Fields []string `config:"fields" yaml:"fields"`
 }
 
 // Validate ensures correctness of input specification.

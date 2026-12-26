@@ -278,37 +278,54 @@ func TestExtension_Actions(t *testing.T) {
 	// A component's input normally runs as one OTel receiver per stream.
 	// If such a multi-receiver component's beat ever registered a custom action, every stream's
 	// receiver would register under the same elastic-agent component ID.
-	// There is no per-stream targeting info in a Fleet action, so this must be
-	// treated as an error rather than silently routing to whichever receiver
-	// registered last.
+	// Without the receivers of the target input, this must be treated as an
+	// error rather than silently routing to whichever receiver registered last.
 	t.Run("multiple receivers for one component is ambiguous", func(t *testing.T) {
-		// The first receiver to register is unaffected: nothing is ambiguous yet.
 		err := diagExt.RegisterActionHandler("filebeatreceiver/_agent-component/filestream-default/stream-1",
 			func(ctx context.Context, params map[string]any) (map[string]any, error) {
 				return map[string]any{"stream": "1"}, nil
 			})
 		require.NoError(t, err)
 
-		// The second, conflicting receiver must be told immediately — via its
-		// own RegisterActionHandler call, i.e. at registration time on the
-		// beat side — not only the next time Fleet dispatches an action.
+		// Registering is fine: the receivers can belong to different inputs.
 		err = diagExt.RegisterActionHandler("filebeatreceiver/_agent-component/filestream-default/stream-2",
 			func(ctx context.Context, params map[string]any) (map[string]any, error) {
 				return map[string]any{"stream": "2"}, nil
 			})
-		require.Error(t, err)
-		assert.ErrorIs(t, err, errAmbiguousActionRouting)
-		assert.Contains(t, err.Error(), "filestream-default")
-		assert.Contains(t, err.Error(), "single_receiver: true")
+		require.NoError(t, err)
 
-		// The same ambiguity must independently be caught at action-processing
-		// time too, in case a future caller of RegisterActionHandler ignores
-		// its returned error.
 		status, resp := postAction(t, ActionRequest{ComponentID: "filestream-default", Name: "some-action"})
 		assert.Equal(t, http.StatusConflict, status)
 		assert.Contains(t, resp.Error, "ambiguous action routing")
 		assert.Contains(t, resp.Error, "filestream-default")
 		assert.Contains(t, resp.Error, "single_receiver: true")
+
+		t.Run("both receivers run the target input", func(t *testing.T) {
+			status, resp := postAction(t, ActionRequest{ComponentID: "filestream-default", Name: "some-action", Receivers: []string{
+				"filebeatreceiver/_agent-component/filestream-default/stream-1",
+				"filebeatreceiver/_agent-component/filestream-default/stream-2",
+			}})
+			assert.Equal(t, http.StatusConflict, status)
+			assert.Contains(t, resp.Error, "ambiguous action routing")
+		})
+
+		t.Run("the target input's receiver is picked", func(t *testing.T) {
+			for _, stream := range []string{"1", "2"} {
+				status, resp := postAction(t, ActionRequest{ComponentID: "filestream-default", Name: "some-action", Receivers: []string{
+					"filebeatreceiver/_agent-component/filestream-default/stream-" + stream,
+				}})
+				assert.Equal(t, http.StatusOK, status)
+				assert.Equal(t, map[string]any{"stream": stream}, resp.Result)
+			}
+		})
+
+		t.Run("another input's receiver is not used instead", func(t *testing.T) {
+			status, resp := postAction(t, ActionRequest{ComponentID: "filestream-default", Name: "some-action", Receivers: []string{
+				"filebeatreceiver/_agent-component/filestream-default/stream-3",
+			}})
+			assert.Equal(t, http.StatusNotFound, status)
+			assert.Contains(t, resp.Error, "stream-3")
+		})
 
 		t.Run("unregistering one receiver resolves the ambiguity", func(t *testing.T) {
 			diagExt.UnregisterActionHandler("filebeatreceiver/_agent-component/filestream-default/stream-1")

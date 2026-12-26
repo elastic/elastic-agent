@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net"
 	"net/http"
 	"runtime/pprof"
@@ -80,10 +79,10 @@ type diagnosticsExtension struct {
 	// map is keyed by the full OTel receiver name, because a single component
 	// can be split across multiple receivers — one per input stream, unless
 	// the component's spec sets single_receiver: true.
-	// Routing an action requires exactly one receiver registered for the
-	// target component; more than one is treated as ambiguous (see
-	// serveAction) rather than guessing, since there is no per-stream
-	// targeting information in a Fleet action today.
+	// Routing an action requires exactly one registered receiver among those
+	// that run the target input; more than one is treated as ambiguous (see
+	// resolveActionHandler) rather than guessing, since there is no
+	// per-stream targeting information in a Fleet action today.
 	actionHandlers map[string]map[string]actionHandler
 
 	mx         sync.Mutex
@@ -256,11 +255,9 @@ func (d *diagnosticsExtension) Changed(source *componentstatus.InstanceID, event
 // RegisterActionHandler API exposes the ability for beat receivers to register a
 // handler for Fleet actions routed to them. componentName is the OTel receiver
 // name (e.g. "osquerybeatreceiver/_agent-component/osquery-default/stream"). It
-// returns an error if this registration makes routing for the component
-// ambiguous (see ambiguousActionRoutingError); the handler is still recorded so
-// that action requests keep failing loudly via resolveActionHandler, but the
-// caller should log this error since it is otherwise only surfaced the next
-// time Fleet dispatches an action to this component.
+// returns an error if the name has no component ID. Several receivers of one
+// component can register, since they can run different inputs; whether an
+// action is ambiguous depends on its input, so resolveActionHandler checks it.
 // NOTE: Changing the function signature will require changes to libbeat and beatreceivers. Proceed with caution.
 func (d *diagnosticsExtension) RegisterActionHandler(componentName string, handler func(ctx context.Context, params map[string]any) (map[string]any, error)) error {
 	compID, ok := translate.ComponentIDFromReceiverName(componentName)
@@ -273,7 +270,7 @@ func (d *diagnosticsExtension) RegisterActionHandler(componentName string, handl
 		d.actionHandlers[compID] = make(map[string]actionHandler)
 	}
 	d.actionHandlers[compID][componentName] = handler
-	return ambiguityError(compID, d.actionHandlers[compID])
+	return nil
 }
 
 // UnregisterActionHandler removes a previously registered action handler.
@@ -291,45 +288,38 @@ func (d *diagnosticsExtension) UnregisterActionHandler(componentName string) {
 	}
 }
 
-// resolveActionHandler returns the sole action handler registered for
-// componentID. If more than one receiver has registered a handler for this
-// component (possible when a component's input runs as multiple per-stream
-// receivers, see actionHandlers), routing is ambiguous: there is no
-// per-stream targeting information in a Fleet action to pick the right one,
-// so this returns an error naming the conflicting receivers rather than
-// guessing. Components whose inputs register custom actions must set
-// single_receiver: true in their spec to avoid this.
-func (d *diagnosticsExtension) resolveActionHandler(componentID string) (actionHandler, error) {
+// resolveActionHandler returns the sole action handler registered by one of
+// receivers, which run the input an action is for, or by any receiver of the
+// component if receivers is empty. If more than one of them has registered a
+// handler (possible when an input runs as multiple per-stream receivers, see
+// actionHandlers), routing is ambiguous: there is no per-stream targeting
+// information in a Fleet action to pick the right one, so this returns an error
+// naming the conflicting receivers rather than guessing. Inputs that serve
+// actions from more than one stream must set single_receiver: true in their
+// spec to avoid this.
+func (d *diagnosticsExtension) resolveActionHandler(componentID string, receivers []string) (actionHandler, error) {
 	d.actionsMtx.Lock()
 	defer d.actionsMtx.Unlock()
-	handlers := d.actionHandlers[componentID]
-	if len(handlers) == 0 {
+	var names []string
+	for name := range d.actionHandlers[componentID] {
+		if len(receivers) == 0 || slices.Contains(receivers, name) {
+			names = append(names, name)
+		}
+	}
+	switch len(names) {
+	case 0:
+		if len(receivers) != 0 {
+			return nil, fmt.Errorf("no action handler registered for component %q by receivers %s", componentID, strings.Join(receivers, ", "))
+		}
 		return nil, fmt.Errorf("no action handler registered for component %q", componentID)
+	case 1:
+		return d.actionHandlers[componentID][names[0]], nil
+	default:
+		slices.Sort(names)
+		return nil, fmt.Errorf("%w for component %q: %d receivers registered actions (%s); "+
+			"an input that serves actions from more than one stream must set single_receiver: true in its component spec",
+			errAmbiguousActionRouting, componentID, len(names), strings.Join(names, ", "))
 	}
-	if err := ambiguityError(componentID, handlers); err != nil {
-		return nil, err
-	}
-	for _, handler := range handlers {
-		return handler, nil
-	}
-	// Unreachable in practice: len(handlers) is checked above (0 handled,
-	// >1 handled by ambiguityError), so exactly one iteration of the loop
-	// above always runs.
-	return nil, fmt.Errorf("no action handler registered for component %q", componentID)
-}
-
-// ambiguityError returns a non-nil error if more than one receiver has
-// registered an action handler for componentID. Callers must not invoke any
-// of these handlers in that case, since there is no per-stream targeting
-// information in a Fleet action to pick the right one.
-func ambiguityError(componentID string, handlers map[string]actionHandler) error {
-	if len(handlers) <= 1 {
-		return nil
-	}
-	receiverNames := slices.Sorted(maps.Keys(handlers))
-	return fmt.Errorf("%w for component %q: %d receivers registered actions (%s); "+
-		"this input must set single_receiver: true in its component spec to support actions",
-		errAmbiguousActionRouting, componentID, len(receiverNames), strings.Join(receiverNames, ", "))
 }
 
 // errAmbiguousActionRouting identifies the resolveActionHandler failure mode
@@ -353,7 +343,7 @@ func (d *diagnosticsExtension) serveAction(w http.ResponseWriter, req *http.Requ
 		return
 	}
 
-	handler, err := d.resolveActionHandler(actionReq.ComponentID)
+	handler, err := d.resolveActionHandler(actionReq.ComponentID, actionReq.Receivers)
 	if err != nil {
 		status := http.StatusNotFound
 		if errors.Is(err, errAmbiguousActionRouting) {
