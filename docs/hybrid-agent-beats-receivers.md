@@ -36,9 +36,9 @@ agent.monitoring:
 ### Beat Receivers for Data Collection
 
 The runtime is selected on a per Beat and per input type basis. By default, the Filebeat, Metricbeat, Auditbeat,
-Osquerybeat and Packetbeat inputs run as beats receivers (`otel`). Heartbeat has no Beat-level default, so its inputs
-use the global default, which is `process`. See `DefaultRuntimeConfig` in `pkg/component/component.go`. Inputs that
-the `otel` runtime cannot handle (for example because of unsupported output options) fall back to the `process` runtime.
+Heartbeat, Osquerybeat and Packetbeat inputs run as beats receivers (`otel`). Other components use the global default,
+which is `process`. See `DefaultRuntimeConfig` in `pkg/component/component.go`. Inputs that the `otel` runtime cannot
+handle (for example because of unsupported output options) fall back to the `process` runtime.
 
 With the changes in https://github.com/elastic/elastic-agent/pull/11186 a new `agent.internal.runtime` section allows controlling
 the default runtime where `otel` indicates the input should run as a receiver. The default can be controlled on a per Beat and per
