@@ -7,6 +7,8 @@ package upgrade
 import (
 	"context"
 
+	"github.com/elastic/beats/v7/pkg/transport/httpcommon"
+
 	"github.com/elastic/elastic-agent/pkg/core/logger"
 	"github.com/elastic/elastic-agent/pkg/fleetapi"
 )
@@ -20,6 +22,19 @@ type upgradeOptions struct {
 	// notified to drop tamper protection, since at this point the upgrade is
 	// committed to completing.
 	preSymlinkCallback func(ctx context.Context, log *logger.Logger, action *fleetapi.ActionUpgrade) error
+
+	// proxyURL, when set, replaces the configured download proxy for this
+	// upgrade only.
+	proxyURL *httpcommon.ProxyURI
+}
+
+// WithProxyURL makes the artifact and signature downloads of a single upgrade
+// go through the given proxy instead of the one in the agent.download
+// configuration. The stored configuration is not modified.
+func WithProxyURL(proxyURL *httpcommon.ProxyURI) Option {
+	return func(o *upgradeOptions) {
+		o.proxyURL = proxyURL
+	}
 }
 
 // WithPreSymlinkCallback registers a callback to be called just before the
