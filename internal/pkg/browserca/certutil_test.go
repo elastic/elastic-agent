@@ -8,6 +8,7 @@ package browserca
 
 import (
 	"context"
+	"encoding/pem"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -45,6 +46,38 @@ func TestSyncWithRealCertutil(t *testing.T) {
 	require.NoError(t, os.Remove(filepath.Join(dir, "bundle.pem")), "removing the bundle")
 	require.NoError(t, m.reconcile(t.Context()), "removing the certificates")
 	assert.Equal(t, 0, countManaged(list()), "removed certificates must leave the database:\n%s", list())
+}
+
+// NSS looks a nickname up by subject, so a rotated CA shares that lookup with the one
+// it replaces: deleting the old nickname must leave exactly the new certificate.
+func TestRotateSameSubjectCAWithRealCertutil(t *testing.T) {
+	certutil, err := exec.LookPath("certutil")
+	if err != nil {
+		t.Skip("certutil not installed")
+	}
+	dir, home := t.TempDir(), t.TempDir()
+	m := &manager{paths: []string{dir}, home: home, certs: execRunner(certutil, nil), log: &testLog{}}
+	db := "sql:" + filepath.Join(home, ".pki", "nssdb")
+	trusted := func() []string {
+		out, err := m.certs(t.Context(), nil, "-L", "-d", db)
+		require.NoError(t, err, "listing the database")
+		var certs []string
+		for nick := range managedCertificates(out) {
+			rest, err := m.certs(t.Context(), nil, "-L", "-d", db, "-n", nick, "-a")
+			require.NoError(t, err, "exporting %s", nick)
+			for block, rest := pem.Decode(rest); block != nil; block, rest = pem.Decode(rest) {
+				certs = append(certs, string(pem.EncodeToMemory(block)))
+			}
+		}
+		return certs
+	}
+
+	first, second := newCA(t, "Corp CA"), newCA(t, "Corp CA")
+	for _, ca := range []string{first, second, first} {
+		write(t, dir, "ca.pem", ca)
+		require.NoError(t, m.reconcile(t.Context()))
+		assert.Equal(t, []string{ca}, trusted())
+	}
 }
 
 func countManaged(listing string) int {
@@ -220,4 +253,109 @@ func TestSyncAsRootDoesNotFollowASymlinkedDatabase(t *testing.T) {
 	info, err := os.Stat(target)
 	require.NoError(t, err, "stat the symlink target")
 	assert.Zero(t, info.Sys().(*syscall.Stat_t).Uid, "the symlink target must still belong to root")
+}
+
+func TestRootOwnershipRepairLeavesUnrelatedFilesAlone(t *testing.T) {
+	certutil, o := rootTestOwner(t)
+	home := rootTestHome(t, o)
+	m := &manager{home: home, certs: execRunner(certutil, nil), log: &testLog{}}
+	// Simulate a database created by root before ownership repair.
+	require.NoError(t, os.MkdirAll(m.dbDir(), 0o700))
+	_, err := m.certs(t.Context(), nil, "-N", "-d", "sql:"+m.dbDir(), "--empty-password")
+	require.NoError(t, err)
+	unrelated := []string{filepath.Join(home, ".pki", "other.pem"), filepath.Join(m.dbDir(), "other.db")}
+	for _, path := range unrelated {
+		require.NoError(t, os.WriteFile(path, []byte("untouched"), 0o600))
+	}
+	m.owner, m.certs = o, execRunner(certutil, o)
+	m.paths = []string{t.TempDir()}
+	write(t, m.paths[0], "ca.pem", newCA(t, "ca"))
+	require.NoError(t, m.reconcile(t.Context()))
+	for _, path := range unrelated {
+		info, err := os.Stat(path)
+		require.NoError(t, err)
+		assert.Zero(t, info.Sys().(*syscall.Stat_t).Uid)
+		content, err := os.ReadFile(path)
+		require.NoError(t, err)
+		assert.Equal(t, "untouched", string(content))
+	}
+	for _, name := range []string{"cert9.db", "key4.db", "pkcs11.txt"} {
+		info, err := os.Stat(filepath.Join(m.dbDir(), name))
+		require.NoError(t, err)
+		assert.Equal(t, o.uid, info.Sys().(*syscall.Stat_t).Uid)
+	}
+}
+
+func TestRootOwnershipRepairRejectsLinkedDatabaseFile(t *testing.T) {
+	_, o := rootTestOwner(t)
+	for _, link := range []string{"symlink", "hardlink"} {
+		t.Run(link, func(t *testing.T) {
+			m := &manager{home: rootTestHome(t, o), owner: o}
+			require.NoError(t, os.MkdirAll(m.dbDir(), 0o700))
+			target := filepath.Join(t.TempDir(), "target")
+			require.NoError(t, os.WriteFile(target, []byte("untouched"), 0o600))
+			path := filepath.Join(m.dbDir(), "cert9.db")
+			if link == "symlink" {
+				require.NoError(t, os.Symlink(target, path))
+			} else {
+				require.NoError(t, os.Link(target, path))
+			}
+			require.Error(t, m.prepareDBDir())
+			info, err := os.Stat(target)
+			require.NoError(t, err)
+			assert.Zero(t, info.Sys().(*syscall.Stat_t).Uid)
+		})
+	}
+}
+
+func TestRootCleanupLeavesUnmanagedStoreUntouched(t *testing.T) {
+	certutil, o := rootTestOwner(t)
+	home := rootTestHome(t, o)
+	m := &manager{home: home, certs: execRunner(certutil, o), owner: o, log: &testLog{}}
+	require.NoError(t, os.MkdirAll(m.dbDir(), 0o700))
+	// Set the store up as the browser user's own tools would, here as root.
+	setup := execRunner(certutil, nil)
+	_, err := setup(t.Context(), nil, "-N", "-d", "sql:"+m.dbDir(), "--empty-password")
+	require.NoError(t, err)
+	_, err = setup(t.Context(), []byte(newCA(t, "unmanaged")), "-A", "-d", "sql:"+m.dbDir(), "-n", "user-ca", "-t", "C,,", "-a")
+	require.NoError(t, err)
+	path := filepath.Join(m.dbDir(), "cert9.db")
+	before, err := os.ReadFile(path)
+	require.NoError(t, err)
+
+	// Without the marker, no CA configured means no certutil, as root or otherwise.
+	assert.False(t, managedStore(home), "an unrelated store must not be treated as managed")
+
+	after, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, before, after)
+}
+
+// Only the marker makes a store Agent's. A certificate that merely looks like one of
+// ours, whatever its nickname or subject, must never lead Agent to touch the store.
+func TestStartLeavesUnrelatedStoreAlone(t *testing.T) {
+	certutil, err := exec.LookPath("certutil")
+	if err != nil || runtime.GOOS != "linux" {
+		t.Skip("needs certutil on Linux")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv(browserUserEnv, "")
+	m := &manager{home: home, certs: execRunner(certutil, nil), log: &testLog{}}
+	require.NoError(t, os.MkdirAll(m.dbDir(), 0o700))
+	_, err = m.certs(t.Context(), nil, "-N", "-d", "sql:"+m.dbDir(), "--empty-password")
+	require.NoError(t, err)
+	_, err = m.certs(t.Context(), []byte(newCA(t, "custom-ca-lookalike")), "-A", "-d", "sql:"+m.dbDir(), "-n", "Corporate CA", "-t", "C,,", "-a")
+	require.NoError(t, err)
+	before, err := os.ReadFile(filepath.Join(m.dbDir(), "cert9.db"))
+	require.NoError(t, err)
+
+	log, logs := loggertest.New(t.Name())
+	Start(t.Context(), log, Config{})
+
+	after, err := os.ReadFile(filepath.Join(m.dbDir(), "cert9.db"))
+	require.NoError(t, err)
+	assert.Equal(t, before, after, "an unrelated store must not be modified")
+	assert.NoFileExists(t, filepath.Join(m.dbDir(), managedMarker))
+	assert.Zero(t, logs.Len())
 }
