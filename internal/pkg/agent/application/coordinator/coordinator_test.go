@@ -46,6 +46,7 @@ import (
 	"github.com/elastic/elastic-agent/internal/pkg/agent/transpiler"
 	"github.com/elastic/elastic-agent/internal/pkg/capabilities"
 	"github.com/elastic/elastic-agent/internal/pkg/config"
+	"github.com/elastic/elastic-agent/internal/pkg/diagnostics"
 	"github.com/elastic/elastic-agent/internal/pkg/fleetapi/acker"
 	otelmanager "github.com/elastic/elastic-agent/internal/pkg/otel/manager"
 	"github.com/elastic/elastic-agent/internal/pkg/release"
@@ -1498,15 +1499,14 @@ exporters:
 
 			// Set up minimal Coordinator for processConfig
 			coord := &Coordinator{
-				logger:           logp.NewLogger("testing"),
-				agentInfo:        &info.AgentInfo{},
-				vars:             emptyVars(t),
-				ast:              emptyAST(t),
-				caps:             fakeCaps,
-				runtimeMgr:       &fakeRuntimeManager{},
-				otelMgr:          fakeOTel,
-				secretMarkerFunc: testSecretMarkerFunc,
-				specs:            specs,
+				logger:     logp.NewLogger("testing"),
+				agentInfo:  &info.AgentInfo{},
+				vars:       emptyVars(t),
+				ast:        emptyAST(t),
+				caps:       fakeCaps,
+				runtimeMgr: &fakeRuntimeManager{},
+				otelMgr:    fakeOTel,
+				specs:      specs,
 			}
 
 			// Call processConfig - this triggers the entire flow
@@ -1548,9 +1548,8 @@ func TestProcessConfig_TagsAreApplied(t *testing.T) {
 			mockAgent.EXPECT().GetTags().Return([]string{"tag1", "tag2"}).Once()
 
 			coord := &Coordinator{
-				logger:           logp.NewLogger("testing"),
-				agentInfo:        mockAgent,
-				secretMarkerFunc: testSecretMarkerFunc,
+				logger:    logp.NewLogger("testing"),
+				agentInfo: mockAgent,
 			}
 
 			cfg := config.MustNewConfigFrom(map[string]interface{}{
@@ -1564,6 +1563,77 @@ func TestProcessConfig_TagsAreApplied(t *testing.T) {
 			assert.Equal(t, []string{"tag1", "tag2"}, coord.agentInfo.GetTags())
 		})
 	}
+}
+
+func TestProcessConfig_SecretPathsDoNotMutateLiveConfig(t *testing.T) {
+	coord := &Coordinator{
+		logger:     logp.NewLogger("testing"),
+		agentInfo:  &info.AgentInfo{},
+		vars:       emptyVars(t),
+		ast:        emptyAST(t),
+		runtimeMgr: &fakeRuntimeManager{},
+		otelMgr:    &fakeOTelManager{},
+		specs:      component.RuntimeSpecs{},
+	}
+
+	cfg := config.MustNewConfigFrom(map[string]any{
+		"secret_paths": []any{
+			"inputs.0.streams.0.check.response.headers.X-Verify-Token",
+			"inputs.0.streams.0.check.response.body.positive.0",
+			"inputs.0.streams.0.params.subdomain.example.com",
+		},
+		"outputs": map[string]any{
+			"default": map[string]any{
+				"type":  "elasticsearch",
+				"hosts": []any{"https://localhost:9200"},
+			},
+		},
+		"inputs": []any{
+			map[string]any{
+				"id":         "synthetics-http-1",
+				"type":       "synthetics/http",
+				"use_output": "default",
+				"streams": []any{
+					map[string]any{
+						"id": "synthetics/http-stream-1",
+						"check": map[string]any{
+							"response": map[string]any{
+								"headers": map[string]any{
+									"X-Verify-Token": "verify-secret",
+								},
+								"body": map[string]any{
+									"positive": []any{"ACK_TOKEN_55"},
+								},
+							},
+						},
+						"params": map[string]any{
+							"subdomain.example.com": "dotted-secret",
+						},
+					},
+				},
+			},
+		},
+	})
+
+	require.NoError(t, coord.processConfig(t.Context(), cfg))
+	require.NotNil(t, coord.derivedConfig)
+
+	inputs, ok := coord.derivedConfig["inputs"].([]any)
+	require.True(t, ok)
+	require.Len(t, inputs, 1)
+	stream := inputs[0].(map[string]any)["streams"].([]any)[0].(map[string]any)
+	check := stream["check"].(map[string]any)["response"].(map[string]any)
+
+	// Dynamic maps must not receive __mark_redact_* sibling keys.
+	assert.Equal(t, map[string]any{
+		"X-Verify-Token": "verify-secret",
+	}, check["headers"])
+
+	// Primitive arrays must remain slices (not be converted into maps).
+	assert.Equal(t, []any{"ACK_TOKEN_55"}, check["body"].(map[string]any)["positive"])
+
+	// Params must contain no __mark_redact_* marker keys.
+	assert.NotContains(t, fmt.Sprint(stream["params"]), diagnostics.RedactionMarkerPrefix)
 }
 
 // fakeCapabilities implements the capabilities.Capabilities interface for testing
