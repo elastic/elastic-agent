@@ -18,6 +18,7 @@ import (
 	"github.com/cespare/xxhash/v2"
 
 	"github.com/elastic/beats/v7/pkg/mapstr"
+	"github.com/elastic/beats/v7/pkg/monitoring"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/errors"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/transpiler"
 	"github.com/elastic/elastic-agent/internal/pkg/config"
@@ -454,6 +455,7 @@ func (c *controller) startContextProvider(ctx context.Context, wg *sync.WaitGrou
 		signal:    stateChangedChan,
 		logger:    l,
 		canceller: cancel,
+		metrics:   newContextProviderMetrics(monitoring.GetNamespace("stats").GetRegistry(), name),
 	}
 	go func() {
 		defer wg.Done()
@@ -463,6 +465,7 @@ func (c *controller) startContextProvider(ctx context.Context, wg *sync.WaitGrou
 			provider, err := info.builder(l, info.cfg, c.managed)
 			if err != nil {
 				l.Errorf("provider %q failed to build (will retry in %s): %s", name, c.restartInterval.String(), err)
+				state.metrics.onRestart()
 				select {
 				case <-ctx.Done():
 					return
@@ -493,6 +496,7 @@ func (c *controller) startContextProvider(ctx context.Context, wg *sync.WaitGrou
 				cause = fmt.Sprintf(": %v", err)
 			}
 			l.Errorf("provider %q failed to run (will retry in %s)%s", name, c.restartInterval.String(), cause)
+			state.metrics.onRestart()
 			if fpok {
 				// turn off fetch provider
 				sendFetchProvider(ctx, fetchCh, name, nil)
@@ -526,6 +530,7 @@ func (c *controller) startDynamicProvider(ctx context.Context, wg *sync.WaitGrou
 		signal:    stateChangedChan,
 		logger:    l,
 		canceller: cancel,
+		metrics:   newDynamicProviderMetrics(monitoring.GetNamespace("stats").GetRegistry(), name),
 	}
 	go func() {
 		defer wg.Done()
@@ -535,6 +540,7 @@ func (c *controller) startDynamicProvider(ctx context.Context, wg *sync.WaitGrou
 			provider, err := info.builder(l, info.cfg, c.managed)
 			if err != nil {
 				l.Errorf("provider %q failed to build (will retry in %s): %s", name, c.restartInterval.String(), err)
+				state.metrics.onRestart()
 				select {
 				case <-ctx.Done():
 					return
@@ -555,6 +561,7 @@ func (c *controller) startDynamicProvider(ctx context.Context, wg *sync.WaitGrou
 				cause = fmt.Sprintf(": %v", err)
 			}
 			l.Errorf("provider %q failed to run (will restart in %s)%s", name, c.restartInterval.String(), cause)
+			state.metrics.onRestart()
 			select {
 			case <-ctx.Done():
 				return
@@ -679,6 +686,8 @@ type contextProviderState struct {
 
 	logger    *logger.Logger
 	canceller context.CancelFunc
+	// metrics is optional and may be nil.
+	metrics *contextProviderMetrics
 }
 
 // Signal signals that something has changed in the provider.
@@ -686,6 +695,12 @@ type contextProviderState struct {
 // Note: This should only be used by fetch context providers, standard context
 // providers should use Set to update the overall state.
 func (c *contextProviderState) Signal() {
+	c.metrics.onSignal(time.Now().UnixMilli())
+	c.notify()
+}
+
+// notify notifies the controller Run loop without recording a metric.
+func (c *contextProviderState) notify() {
 	// Notify the controller Run loop that a state has changed. The notification
 	// channel has buffer size 1 so this ensures that an update will always
 	// happen after this change, while coalescing multiple simultaneous changes
@@ -710,12 +725,14 @@ func (c *contextProviderState) Set(mapping map[string]interface{}) error {
 
 	if c.mapping != nil && c.hash == hash && c.mapping.Equal(ast) {
 		// same mapping; no need to update and signal
+		c.metrics.onUnchanged()
 		return nil
 	}
 	c.mapping = ast
 	c.hash = hash
 	c.generation = nextMappingGeneration()
-	c.Signal()
+	c.metrics.onUpdate(time.Now().UnixMilli())
+	c.notify()
 	return nil
 }
 
@@ -752,6 +769,8 @@ type dynamicProviderState struct {
 
 	logger    *logger.Logger
 	canceller context.CancelFunc
+	// metrics is optional and may be nil.
+	metrics *dynamicProviderMetrics
 }
 
 // AddOrUpdate adds or updates the current mapping for the dynamic provider.
@@ -781,6 +800,7 @@ func (c *dynamicProviderState) AddOrUpdate(id string, priority int, mapping map[
 	curr, ok := c.mappings[id]
 	if ok && curr.hash == hash && curr.processorsHash == processorsHash {
 		// same mapping; no need to update and signal
+		c.metrics.onUnchanged()
 		return nil
 	}
 	processors, err = unmarshalMapArray(processors, processorsJSON)
@@ -795,6 +815,12 @@ func (c *dynamicProviderState) AddOrUpdate(id string, priority int, mapping map[
 		hash:           hash,
 		processorsHash: processorsHash,
 		generation:     nextMappingGeneration(),
+	}
+	now := time.Now().UnixMilli()
+	if ok {
+		c.metrics.onUpdate(now)
+	} else {
+		c.metrics.onAdd(now, len(c.mappings))
 	}
 
 	select {
@@ -812,6 +838,7 @@ func (c *dynamicProviderState) Remove(id string) {
 	if exists {
 		// existed; remove and signal
 		delete(c.mappings, id)
+		c.metrics.onRemove(time.Now().UnixMilli(), len(c.mappings))
 
 		select {
 		case c.signal <- true:
