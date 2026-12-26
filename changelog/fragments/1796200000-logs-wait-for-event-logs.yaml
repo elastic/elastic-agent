@@ -1,0 +1,4 @@
+kind: bug-fix
+summary: elastic-agent logs waits for the event logs, prints them after the Agent logs and follows an events directory created later
+component: elastic-agent
+issue: https://github.com/elastic/elastic-agent/issues/18028
