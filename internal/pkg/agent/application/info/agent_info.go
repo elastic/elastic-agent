@@ -80,7 +80,7 @@ type AgentInfo struct {
 }
 
 // for unit testing
-var doLoadAgentInfoWithBackoff = loadAgentInfoWithBackoff
+var doLoadAgentInfoWithBackoff = loadAgentInfoWithDefaultBackoff
 
 // NewAgentInfoWithLog creates a new agent information.
 // In case when agent ID was already created it returns,
