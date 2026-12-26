@@ -471,7 +471,7 @@ For more information, check [Issue #8778](https://github.com/elastic/elastic-age
 
 **Workaround**
 
-Call the [Upgrade an agent](https://www.elastic.co/docs/api/doc/kibana/operation/operation-post-fleet-agents-agentid-upgrade) endpoint of the Kibana Fleet API with the `force` parameter set to `true` to force-upgrade the {{agent}}:
+Call the [Upgrade an agent](https://www.elastic.co/docs/api/kibana/operation/operation-post-fleet-agents-agentid-upgrade) endpoint of the Kibana Fleet API with the `force` parameter set to `true` to force-upgrade the {{agent}}:
 
 ```powershell
 curl --request POST \
@@ -482,7 +482,7 @@ curl --request POST \
   --data '{"version": "<VERSION>","force": true}'
 ```
 
-To force-upgrade multiple {{agents}}, call the [Bulk upgrade agents](https://www.elastic.co/docs/api/doc/kibana/operation/operation-post-fleet-agents-bulk-upgrade) endpoint of the Kibana Fleet API with the `force` parameter set to `true`:
+To force-upgrade multiple {{agents}}, call the [Bulk upgrade agents](https://www.elastic.co/docs/api/kibana/operation/operation-post-fleet-agents-bulk-upgrade) endpoint of the Kibana Fleet API with the `force` parameter set to `true`:
 
 ```powershell
 curl --request POST \
