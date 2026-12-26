@@ -1,0 +1,8 @@
+kind: bug-fix
+summary: Ship input, queue and output metrics when the monitoring output is Logstash or Kafka
+description: |
+  With OTel based agent monitoring, the metrics to events connector and the logs pipeline were only
+  added when the monitoring output was Elasticsearch. A Logstash or Kafka monitoring output now gets
+  them as well, so those metrics are no longer left in the local diagnostics file only.
+component: elastic-agent
+issue: https://github.com/elastic/elastic-agent/issues/18239
