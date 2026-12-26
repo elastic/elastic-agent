@@ -39,6 +39,11 @@ type Migrate struct {
 	coord     migrateCoordinator
 
 	tamperProtectionFn func() bool // allows to inject the flag for tests, defaults to features.TamperProtection
+
+	// signatureValidationKeyFn returns the key used to verify the MIGRATE action
+	// signature. It defaults to the live protection key. See
+	// SetSignatureValidationKeyFn.
+	signatureValidationKeyFn func() []byte
 }
 
 // NewMigrate creates a new Migrate handler.
@@ -52,7 +57,18 @@ func NewMigrate(
 		agentInfo:          agentInfo,
 		coord:              coord,
 		tamperProtectionFn: features.TamperProtection,
+		signatureValidationKeyFn: func() []byte {
+			return coord.Protection().SignatureValidationKey
+		},
 	}
+}
+
+// SetSignatureValidationKeyFn overrides the source of the signature validation
+// key used to verify the MIGRATE action. Managed mode uses it to keep verifying
+// with the key captured at unenroll time after a REVERT_UNENROLL, until the
+// coordinator applies a policy.
+func (h *Migrate) SetSignatureValidationKeyFn(fn func() []byte) {
+	h.signatureValidationKeyFn = fn
 }
 
 // Handle handles MIGRATE action.
@@ -71,7 +87,7 @@ func (h *Migrate) Handle(ctx context.Context, a fleetapi.Action, ack acker.Acker
 		return err
 	}
 
-	signatureValidationKey := h.coord.Protection().SignatureValidationKey
+	signatureValidationKey := h.signatureValidationKeyFn()
 	signedData, err := protection.ValidateAction(action, signatureValidationKey, h.agentInfo.AgentID())
 	if len(signatureValidationKey) != 0 && errors.Is(err, protection.ErrNotSigned) {
 		return err

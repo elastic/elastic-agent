@@ -48,6 +48,11 @@ type Restart struct {
 
 	tamperProtectionFn func() bool // allows to inject the flag for tests, defaults to features.TamperProtection
 	nowFn              func() time.Time
+
+	// signatureValidationKeyFn returns the key used to verify the RESTART action
+	// signature. It defaults to the live protection key. See
+	// SetSignatureValidationKeyFn.
+	signatureValidationKeyFn func() []byte
 }
 
 // NewRestart creates a new Restart handler.
@@ -59,7 +64,18 @@ func NewRestart(log *logger.Logger, agentInfo info.Agent, coord restartCoordinat
 		stateStore:         stateStore,
 		tamperProtectionFn: features.TamperProtection,
 		nowFn:              time.Now,
+		signatureValidationKeyFn: func() []byte {
+			return coord.Protection().SignatureValidationKey
+		},
 	}
+}
+
+// SetSignatureValidationKeyFn overrides the source of the signature validation
+// key used to verify the RESTART action. Managed mode uses it to keep verifying
+// with the key captured at unenroll time after a REVERT_UNENROLL, until the
+// coordinator applies a policy.
+func (h *Restart) SetSignatureValidationKeyFn(fn func() []byte) {
+	h.signatureValidationKeyFn = fn
 }
 
 // Handle handles the RESTART action.
@@ -75,7 +91,7 @@ func (h *Restart) Handle(ctx context.Context, a fleetapi.Action, ack acker.Acker
 	// a missing or invalid signature rejects the action so the agent is not
 	// restarted. The error is returned (not acked) so a potentially tampered action
 	// is not acknowledged, mirroring the MIGRATE handler.
-	verified, err := protection.VerifyActionSignature(action, h.coord.Protection().SignatureValidationKey, h.agentInfo.AgentID())
+	verified, err := protection.VerifyActionSignature(action, h.signatureValidationKeyFn(), h.agentInfo.AgentID())
 	if err != nil {
 		return fmt.Errorf("restart action %s rejected: signature verification failed: %w", action.ActionID, err)
 	}

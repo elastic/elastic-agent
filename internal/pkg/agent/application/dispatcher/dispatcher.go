@@ -159,6 +159,12 @@ func (ad *ActionDispatcher) key(a fleetapi.Action) reflect.Type {
 // Dispatch will handle action queue operations, and retries.
 // Any action that implements the ScheduledAction interface may be added/removed from the queue based on StartTime.
 // Any action that implements the RetryableAction interface will be rescheduled if the handler returns an error.
+//
+// The actions are processed in parts that each end with a REVERT_UNENROLL, so
+// the actions received after a revert are gated, scheduled and queued only
+// once the revert has run, and the revert cannot cancel or enable them. Due
+// queued actions are dequeued only in the last part, so they still run after
+// every received action and after every CANCEL in the batch.
 func (ad *ActionDispatcher) Dispatch(ctx context.Context, detailsSetter details.Observer, acker acker.Acker, actions ...fleetapi.Action) {
 	var err error
 	span, ctx := apm.StartSpan(ctx, "dispatch", "app.internal")
@@ -167,6 +173,53 @@ func (ad *ActionDispatcher) Dispatch(ctx context.Context, detailsSetter details.
 		span.End()
 	}()
 
+	dispatched := false
+	var reportedErr error
+	parts := splitAfterRevertUnenroll(actions)
+	for i, part := range parts {
+		partDispatched, partErr, ctxErr := ad.dispatchPart(ctx, detailsSetter, acker, part, i == len(parts)-1)
+		if ctxErr != nil {
+			err = ctxErr
+			ad.errCh <- ctxErr
+			return
+		}
+		if partDispatched {
+			dispatched = true
+			if partErr != nil {
+				reportedErr = partErr
+			}
+		}
+	}
+	err = reportedErr
+
+	if dispatched {
+		ad.errCh <- reportedErr
+	}
+}
+
+// splitAfterRevertUnenroll splits actions into parts that each end with a
+// REVERT_UNENROLL, followed by the actions after the last one. It returns a
+// single empty part when there are no actions, so queued actions still run.
+func splitAfterRevertUnenroll(actions []fleetapi.Action) [][]fleetapi.Action {
+	var parts [][]fleetapi.Action
+	start := 0
+	for i, a := range actions {
+		if a.Type() == fleetapi.ActionTypeRevertUnenroll {
+			parts = append(parts, actions[start:i+1])
+			start = i + 1
+		}
+	}
+	if start < len(actions) || len(parts) == 0 {
+		parts = append(parts, actions[start:])
+	}
+	return parts
+}
+
+// dispatchPart handles one part of a Dispatch call, dequeuing the due queued
+// actions only when dequeue is set. It reports whether any action was
+// dispatched, the error to report for them, and the context error that aborted
+// the dispatch, if any.
+func (ad *ActionDispatcher) dispatchPart(ctx context.Context, detailsSetter details.Observer, acker acker.Acker, actions []fleetapi.Action, dequeue bool) (bool, error, error) {
 	now := time.Now().UTC()
 
 	upgradeDetailsNeedUpdate := false
@@ -196,7 +249,9 @@ func (ad *ActionDispatcher) Dispatch(ctx context.Context, detailsSetter details.
 	actions = ad.dispatchCancelActions(ctx, actions, &upgradeDetailsNeedUpdate, acker)
 
 	// gather queued actions that need to be dispatched and separate expired actions
-	actions = ad.mergeWithQueuedActions(now, actions, &upgradeDetailsNeedUpdate)
+	if dequeue {
+		actions = ad.mergeWithQueuedActions(now, actions, &upgradeDetailsNeedUpdate)
+	}
 
 	if upgradeDetailsNeedUpdate {
 		upgradeDetailsNeedUpdate = false
@@ -214,7 +269,7 @@ func (ad *ActionDispatcher) Dispatch(ctx context.Context, detailsSetter details.
 
 	if len(actions) == 0 {
 		ad.log.Debug("No action to dispatch")
-		return
+		return false, nil, nil
 	}
 
 	ad.log.Debugf(
@@ -224,10 +279,20 @@ func (ad *ActionDispatcher) Dispatch(ctx context.Context, detailsSetter details.
 	)
 
 	var reportedErr error
+	reverted := false
 	for _, action := range actions {
-		if err = ctx.Err(); err != nil {
-			ad.errCh <- err
-			return
+		if err := ctx.Err(); err != nil {
+			return false, nil, err
+		}
+
+		// Dequeued actions follow the received ones, and a part ends with its
+		// received REVERT_UNENROLL, so an UNINSTALL dispatched after a revert was
+		// dequeued from the queue and belongs to the reverted unenroll. The
+		// handler cancels the ones still queued; discard the dequeued ones too, so
+		// a later UNENROLL cannot make them eligible again.
+		if reverted && action.Type() == fleetapi.ActionTypeUninstall {
+			ad.log.Infof("discarding uninstall action %s: the unenroll it belongs to was reverted", action.ID())
+			continue
 		}
 
 		// Re-check uninstall eligibility immediately before dispatching, using the
@@ -235,7 +300,7 @@ func (ad *ActionDispatcher) Dispatch(ctx context.Context, detailsSetter details.
 		// (an UNENROLL earlier in the batch puts the agent into the awaiting-uninstall
 		// state), and an action dequeued from the persisted queue may have become
 		// ineligible since it was queued in an earlier check-in. The receipt-time gate
-		// at the top of Dispatch cannot observe these transitions because it runs
+		// at the top of dispatchPart cannot observe these transitions because it runs
 		// before any handler. On rejection the failure is acked (committed below) and
 		// the action is not dispatched.
 		if rejectErr := ad.uninstallGateError(action); rejectErr != nil {
@@ -247,9 +312,10 @@ func (ad *ActionDispatcher) Dispatch(ctx context.Context, detailsSetter details.
 			continue
 		}
 
+		awaitingUninstall := action.Type() == fleetapi.ActionTypeRevertUnenroll && ad.wasUnenrolled != nil && ad.wasUnenrolled()
 		if err := ad.dispatchAction(ctx, action, acker); err != nil {
 			rAction, ok := action.(fleetapi.RetryableAction)
-			if ok {
+			if ok && !errors.Is(err, fleetapi.ErrNotRetryable) {
 				rAction.SetError(err) // set the retryable action error to what the dispatcher returned
 				ad.scheduleRetry(ctx, rAction, acker, &upgradeDetailsNeedUpdate)
 				continue
@@ -258,10 +324,13 @@ func (ad *ActionDispatcher) Dispatch(ctx context.Context, detailsSetter details.
 			reportedErr = err
 			continue
 		}
+		if awaitingUninstall && !ad.wasUnenrolled() {
+			reverted = true
+		}
 		ad.log.Debugf("Successfully dispatched action: '%+v'", action)
 	}
 
-	if err = acker.Commit(ctx); err != nil {
+	if err := acker.Commit(ctx); err != nil {
 		reportedErr = err
 	}
 
@@ -269,9 +338,7 @@ func (ad *ActionDispatcher) Dispatch(ctx context.Context, detailsSetter details.
 		ad.updateUpgradeDetails(now, detailsSetter)
 	}
 
-	if len(actions) > 0 {
-		ad.errCh <- reportedErr
-	}
+	return true, reportedErr, nil
 }
 
 func (ad *ActionDispatcher) dispatchAction(ctx context.Context, a fleetapi.Action, acker acker.Acker) error {
@@ -289,7 +356,7 @@ var (
 	errUninstallRequiresUnenroll = errors.New("UNINSTALL rejected: the agent must be unenrolled before it can be uninstalled")
 	// errActionWhileAwaitingUninstall is recorded on a disallowed action received
 	// while the agent is awaiting a remote uninstall.
-	errActionWhileAwaitingUninstall = errors.New("action rejected: the unenrolled agent only accepts UNINSTALL, CANCEL, REQUEST_DIAGNOSTICS and a repeated UNENROLL while awaiting uninstall")
+	errActionWhileAwaitingUninstall = errors.New("action rejected: the unenrolled agent only accepts UNINSTALL, CANCEL, REQUEST_DIAGNOSTICS, REVERT_UNENROLL and a repeated UNENROLL while awaiting uninstall")
 	// errUninstallDisabled is recorded on an UNINSTALL received while the remote
 	// uninstall capability is disabled for the agent (via the policy feature flag).
 	errUninstallDisabled = errors.New("UNINSTALL rejected: the remote uninstall capability is disabled for this agent")
@@ -302,9 +369,9 @@ var (
 //     for this agent (agent.features.remote_uninstall.enabled: false), regardless
 //     of the unenroll state;
 //   - while the agent is awaiting a remote uninstall (it has been unenrolled) it
-//     only accepts UNINSTALL, its CANCEL, REQUEST_DIAGNOSTICS, and a redelivered
-//     UNENROLL (see isAllowedWhileAwaitingUninstall); every other action is
-//     rejected;
+//     only accepts UNINSTALL, its CANCEL, REQUEST_DIAGNOSTICS, REVERT_UNENROLL
+//     (which returns it to normal operation), and a redelivered UNENROLL (see
+//     isAllowedWhileAwaitingUninstall); every other action is rejected;
 //   - otherwise an UNINSTALL is rejected because the agent must be unenrolled
 //     first.
 //
@@ -379,6 +446,10 @@ func (ad *ActionDispatcher) uninstallGateError(a fleetapi.Action) error {
 // by an unenrolled agent that is awaiting a remote uninstall. The UNINSTALL
 // itself, its CANCEL, and REQUEST_DIAGNOSTICS are allowed.
 //
+// REVERT_UNENROLL is allowed because it is the action that returns the agent to
+// normal operation: it clears the awaiting-uninstall state so the agent applies
+// the policy Fleet re-sends.
+//
 // A redelivered UNENROLL is also allowed so the agent can recover from a crash
 // between persisting the awaiting-uninstall marker and completing the unenroll
 // (stopping components and publishing the empty policy). Fleet keeps resending
@@ -389,13 +460,14 @@ func (ad *ActionDispatcher) uninstallGateError(a fleetapi.Action) error {
 // POLICY_CHANGE is rejected: a bare policy change is not a reliable signal of an
 // operator's intent to re-enroll (a stray or buggy policy change could otherwise
 // silently take the agent out of the awaiting-uninstall state and abort a pending
-// uninstall). An agent awaiting a remote uninstall leaves that state only when it
-// is uninstalled, the uninstall is cancelled, or it is re-enrolled out of band
-// (for example by re-running the enroll command).
+// uninstall), so reverting the unenroll uses the explicit REVERT_UNENROLL action
+// instead. An agent awaiting a remote uninstall otherwise leaves that state only
+// when it is uninstalled or the uninstall is cancelled.
 func isAllowedWhileAwaitingUninstall(actionType string) bool {
 	switch actionType {
 	case fleetapi.ActionTypeUninstall, fleetapi.ActionTypeCancel,
-		fleetapi.ActionTypeDiagnostics, fleetapi.ActionTypeUnenroll:
+		fleetapi.ActionTypeDiagnostics, fleetapi.ActionTypeUnenroll,
+		fleetapi.ActionTypeRevertUnenroll:
 		return true
 	default:
 		return false
@@ -558,12 +630,14 @@ func (ad *ActionDispatcher) queueScheduledActions(input []fleetapi.Action, upgra
 		}
 
 		_, isUpgradeAction := sAction.(*fleetapi.ActionUpgrade)
+		_, isRevertUnenrollAction := sAction.(*fleetapi.ActionRevertUnenroll)
 
 		start, err := sAction.StartTime()
 		if err != nil {
-			if !isUpgradeAction {
+			if !isUpgradeAction && !isRevertUnenrollAction {
 				// upgrade actions can be both scheduled and immediate actions, so
-				// they can appear without a start time
+				// they can appear without a start time; a REVERT_UNENROLL only gets
+				// a start time when it is retried
 				ad.log.Warnf("Skipping addition to action-queue, issue gathering start time from action id %s: %v", sAction.ID(), err)
 			}
 
@@ -652,6 +726,11 @@ func (ad *ActionDispatcher) mergeWithQueuedActions(ts time.Time, actions []fleet
 				// the uninstall (see the action.Err branch in the UNINSTALL handler).
 				ua.Err = fmt.Errorf("uninstall action expired at %s before it could run", ua.ActionExpiration)
 				ad.log.Warnf("queued uninstall action %s expired before running; acknowledging the failure", ua.ID())
+				actions = append(actions, action)
+			} else if action.Type() == fleetapi.ActionTypeRevertUnenroll {
+				// A REVERT_UNENROLL queued for a retry that expired meanwhile is
+				// routed to its handler, which acknowledges the expiry so Fleet
+				// learns the revert was not applied.
 				actions = append(actions, action)
 			} else {
 				expired = append(expired, action)
@@ -767,6 +846,13 @@ func (ad *ActionDispatcher) scheduleRetry(ctx context.Context, action fleetapi.R
 
 	if action.Type() == fleetapi.ActionTypeUpgrade {
 		*upgradeDetailsNeedUpdate = true
+	}
+
+	// A REVERT_UNENROLL is acknowledged only with its final result: Fleet Server
+	// keeps the first result recorded for an action, so acknowledging a failed
+	// attempt would hide the outcome of a later retry.
+	if action.Type() == fleetapi.ActionTypeRevertUnenroll {
+		return
 	}
 
 	if err := acker.Ack(ctx, action); err != nil {
