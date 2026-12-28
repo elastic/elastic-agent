@@ -83837,11 +83837,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 --------------------------------------------------------------------------------
 Dependency : github.com/google/pprof
-Version: v0.0.0-20261226191747-6a9d7e0fa8d5
+Version: v0.0.0-20261228195408-5a52a5d4ca5e
 Licence type (autodetected): Apache-2.0
 --------------------------------------------------------------------------------
 
-Contents of probable licence file $GOMODCACHE/github.com/google/pprof@v0.0.0-20261226191747-6a9d7e0fa8d5/LICENSE:
+Contents of probable licence file $GOMODCACHE/github.com/google/pprof@v0.0.0-20261228195408-5a52a5d4ca5e/LICENSE:
 
 
                                  Apache License
