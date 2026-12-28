@@ -339,7 +339,7 @@ The gateway uses a different exporter for metrics than for traces and logs:
 
 | Signal | Exporter | {{es}} API |
 |---|---|---|
-| Traces and logs | [`elasticsearch`] | [Bulk API](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-bulk) |
+| Traces and logs | [`elasticsearch`] | [Bulk API](https://www.elastic.co/docs/api/elasticsearch/operation/operation-bulk) |
 | Metrics, including the pre-aggregated APM metrics that the [`elasticapm` connector] produces | [OTLP/HTTP](https://github.com/open-telemetry/opentelemetry-collector/tree/main/exporter/otlphttpexporter) | [OTLP/HTTP endpoint](docs-content://manage-data/ingest/otlp-endpoint.md) (`/_otlp`) |
 
 ```yaml
