@@ -75,20 +75,7 @@ In self-managed and {{ech}} Stack deployment use cases, the main purpose of the 
 
 The Gateway Collector configuration comprises the pipelines for data enrichment of [application telemetry](/reference/edot-collector/config/default-config-standalone.md#application-and-traces-collection-pipeline) and [host metrics](/reference/edot-collector/config/default-config-standalone.md#host-metrics-collection-pipeline). For more details, refer to the linked descriptions of the corresponding standalone use cases.
 
-<<<<<<< HEAD
 The [`routing`] connector separates the infrastructure metrics from other metrics and routes them into the ECS-based pipeline, with ECS-compatibility exporter mode. Other metrics are exported in OTel-native format to {{es}}.
-=======
-| Signal | Exporter | {{es}} API |
-|---|---|---|
-| Traces and logs | [`elasticsearch`] | [Bulk API](https://www.elastic.co/docs/api/elasticsearch/operation/operation-bulk) |
-| Metrics, including the pre-aggregated {{product.apm}} metrics | [OTLP/HTTP](https://github.com/open-telemetry/opentelemetry-collector/tree/main/exporter/otlphttpexporter) | [OTLP/HTTP endpoint](docs-content://manage-data/ingest/otlp-endpoint.md) (`/_otlp`) |
-
-{applies_to}`edot_collector: ga 9.0-9.5` The gateway sends all signals through the [`elasticsearch`] exporter.
-
-For the exporter configuration and the API key privileges, refer to [Data export](/reference/edot-collector/config/default-config-standalone.md#data-export) in the standalone configuration.
-
-The gateway configuration comprises the pipelines for data enrichment of [application telemetry](/reference/edot-collector/config/default-config-standalone.md#application-and-traces-collection-pipeline) and [host metrics](/reference/edot-collector/config/default-config-standalone.md#host-metrics-collection-pipeline). For more details, refer to the linked descriptions of the corresponding standalone use cases.
->>>>>>> e893b63 (docs: link directly to the current API reference pages (#18682))
 
 ### Managed OTLP Endpoint
 
