@@ -8,8 +8,10 @@ package install
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc/mgr"
 
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
@@ -20,25 +22,53 @@ import (
 // on windows it is a no-op
 func GetDesiredUser() (string, string, error) { return "", "", nil }
 
-// GetServiceUsername returns the username configured for the Elastic Agent Windows service.
-// Returns empty string for privileged (LocalSystem) installs.
-func GetServiceUsername() (string, error) {
+func serviceConfig() (mgr.Config, error) {
 	m, err := mgr.Connect()
 	if err != nil {
-		return "", fmt.Errorf("failed to connect to windows service manager: %w", err)
+		return mgr.Config{}, fmt.Errorf("failed to connect to windows service manager: %w", err)
 	}
 	defer func() { _ = m.Disconnect() }()
 
 	serviceName := paths.ServiceName()
 	svc, err := m.OpenService(serviceName)
 	if err != nil {
-		return "", fmt.Errorf("failed to open windows service %q: %w", serviceName, err)
+		return mgr.Config{}, fmt.Errorf("failed to open windows service %q: %w", serviceName, err)
 	}
 	defer svc.Close()
 
 	cfg, err := svc.Config()
 	if err != nil {
-		return "", fmt.Errorf("failed to retrieve service config: %w", err)
+		return mgr.Config{}, fmt.Errorf("failed to retrieve service config: %w", err)
+	}
+
+	return cfg, nil
+}
+
+// UninstallExecutablePath returns the installed executable for the uninstall
+// error, or an empty string if the service path cannot be determined.
+func UninstallExecutablePath() string {
+	// paths.Top() can point to the extracted archive that launched uninstall.
+	cfg, err := serviceConfig()
+	if err != nil {
+		return ""
+	}
+	return serviceExecutablePath(cfg.BinaryPathName)
+}
+
+func serviceExecutablePath(commandLine string) string {
+	args, err := windows.DecomposeCommandLine(commandLine)
+	if err != nil || len(args) == 0 || !filepath.IsAbs(args[0]) || !strings.EqualFold(filepath.Base(args[0]), paths.BinaryName) {
+		return ""
+	}
+	return args[0]
+}
+
+// GetServiceUsername returns the username configured for the Elastic Agent Windows service.
+// Returns empty string for privileged (LocalSystem) installs.
+func GetServiceUsername() (string, error) {
+	cfg, err := serviceConfig()
+	if err != nil {
+		return "", err
 	}
 
 	// strip the ".\" prefix that SCM adds to local accounts to return the raw username

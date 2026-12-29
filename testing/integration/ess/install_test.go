@@ -139,6 +139,13 @@ func TestInstallWithBasePath(t *testing.T) {
 		basePath = filepath.Join(tmpDir, strings.ToLower(randStr(8)))
 	}
 
+	// Prepare this before Install switches the fixture to the installed binary.
+	var archiveUninstall *exec.Cmd
+	if runtime.GOOS == define.Windows {
+		archiveUninstall, err = fixture.PrepareAgentCommand(ctx, []string{"uninstall"})
+		require.NoError(t, err)
+	}
+
 	// Run `elastic-agent install`.  We use `--force` to prevent interactive
 	// execution.
 	opts := atesting.InstallOpts{
@@ -179,6 +186,14 @@ func TestInstallWithBasePath(t *testing.T) {
 				{"pf-elastic-symbolizer", []string{"linux"}},
 				{"pf-elastic-collector", []string{"linux"}},
 			}))
+
+	if archiveUninstall != nil {
+		t.Run("uninstall from archive points to installed executable", func(t *testing.T) {
+			output, err := archiveUninstall.CombinedOutput()
+			require.Error(t, err)
+			require.Contains(t, string(output), "installed Elastic Agent at: "+filepath.Join(topPath, paths.BinaryName))
+		})
+	}
 
 	// Make sure uninstall from within the topPath fails on Windows
 	if runtime.GOOS == "windows" {

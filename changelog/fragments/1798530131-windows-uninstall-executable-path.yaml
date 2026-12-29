@@ -1,0 +1,8 @@
+kind: bug-fix
+summary: Show the installed Elastic Agent path when uninstall runs from a Windows archive
+description: >
+  On Windows, the uninstall error now points to the executable registered with
+  the Elastic Agent service. If the path cannot be determined, the message
+  omits it instead of suggesting the executable from the extracted archive.
+component: elastic-agent
+issue: https://github.com/elastic/elastic-agent/issues/5292

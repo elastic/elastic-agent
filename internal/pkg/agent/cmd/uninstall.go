@@ -5,6 +5,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 
@@ -78,7 +79,11 @@ func uninstallCmd(streams *cli.IOStreams, cmd *cobra.Command) error {
 		return fmt.Errorf("not installed")
 	}
 	if status == install.Installed && !paths.RunningInstalled() {
-		return fmt.Errorf("can only be uninstalled by executing the installed Elastic Agent at: %s", install.ExecutablePath(paths.Top()))
+		const msg = "can only be uninstalled by executing the installed Elastic Agent"
+		if executable := install.UninstallExecutablePath(); executable != "" {
+			return fmt.Errorf("%s at: %s", msg, executable)
+		}
+		return errors.New(msg)
 	}
 
 	force, _ := cmd.Flags().GetBool("force")
