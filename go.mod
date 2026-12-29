@@ -16,7 +16,7 @@ require (
 	github.com/containerd/errdefs v1.0.0
 	github.com/docker/go-units v0.5.0
 	github.com/dolmen-go/contextio v1.0.0
-	github.com/elastic/beats/v7 v7.0.0-alpha2.0.20261227223004-688e46dc0cb1
+	github.com/elastic/beats/v7 v7.0.0-alpha2.0.20261228125639-fcbe9c69e628
 	github.com/elastic/cloud-on-k8s/v3 v3.6.0
 	github.com/elastic/elastic-agent-client/v7 v7.20.0
 	github.com/elastic/elastic-transport-go/v8 v8.11.0
