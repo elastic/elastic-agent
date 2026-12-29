@@ -6,6 +6,7 @@ package configuration
 
 import (
 	"net/url"
+	"strings"
 
 	"github.com/elastic/beats/v7/pkg/transport/tlscommon"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/errors"
@@ -54,21 +55,36 @@ type Elasticsearch struct {
 }
 
 // ElasticsearchFromConnStr returns an Elasticsearch configuration from the connection string.
+// The connection string is either a single URL or a comma separated list of URLs.
+// All URLs in a list must use the same scheme and the same path.
 func ElasticsearchFromConnStr(conn string, serviceToken, serviceTokenPath string, insecure bool) (Elasticsearch, error) {
-	u, err := url.Parse(conn)
-	if err != nil {
-		return Elasticsearch{}, err
-	}
-	if u.Scheme != "http" && u.Scheme != "https" {
-		return Elasticsearch{}, errors.New("invalid connection string: scheme must be http or https")
-	}
-	if u.Host == "" {
-		return Elasticsearch{}, errors.New("invalid connection string: must include a host")
+	var (
+		scheme, path string
+		hosts        []string
+	)
+	for i, entry := range strings.Split(conn, ",") {
+		entry = strings.TrimSpace(entry)
+		u, err := url.Parse(entry)
+		if err != nil {
+			return Elasticsearch{}, err
+		}
+		if u.Scheme != "http" && u.Scheme != "https" {
+			return Elasticsearch{}, errors.New("invalid connection string: scheme must be http or https")
+		}
+		if u.Host == "" {
+			return Elasticsearch{}, errors.New("invalid connection string: must include a host")
+		}
+		if i == 0 {
+			scheme, path = u.Scheme, u.Path
+		} else if u.Scheme != scheme || u.Path != path {
+			return Elasticsearch{}, errors.New("invalid connection string: all hosts must use the same scheme and path")
+		}
+		hosts = append(hosts, u.Host)
 	}
 	cfg := Elasticsearch{
-		Protocol: u.Scheme,
-		Hosts:    []string{u.Host},
-		Path:     u.Path,
+		Protocol: scheme,
+		Hosts:    hosts,
+		Path:     path,
 		TLS:      nil,
 	}
 	if insecure {

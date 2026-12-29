@@ -16,6 +16,15 @@ priority in check-ins with the Fleet Server. The `:8220` port is bound on
 `0.0.0.0` to allow remote connections from external Elastic Agents that wish to
 enroll and communicate.
 
+`--fleet-server-es` accepts a comma separated list of Elasticsearch hosts, for example
+`--fleet-server-es=https://es1:9200,https://es2:9200`. All hosts must use the same
+scheme and path. The same applies to `FLEET_SERVER_ELASTICSEARCH_HOST` when running
+the `container` command. Fleet Server connects to
+these hosts to bootstrap. Once it has its policy it uses the Elasticsearch hosts
+defined in the Fleet output, but it goes back to the bootstrap hosts whenever the
+connection check for that output fails. The bootstrap hosts remain on disk and cannot
+be edited from Fleet, so keep the list current for as long as the Fleet Server runs.
+
 [float]
 [[fleet-server-operating-modes]]
 === Operating Modes
