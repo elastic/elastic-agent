@@ -53,18 +53,6 @@ func requireEnv(t *testing.T, names ...string) []string {
 	return values
 }
 
-func requireWindowsHost(t *testing.T) {
-	t.Helper()
-	define.Require(t, define.Requirements{
-		Group: integration.Default,
-		OS:    []define.OS{{Type: define.Windows}},
-		// `elastic-agent install` needs Administrator, even though the agent runs unprivileged.
-		Sudo: true,
-		// It's not safe to run this test locally as it installs Elastic Agent.
-		Local: false,
-	})
-}
-
 func ensureLocalGroup(t *testing.T, name string) {
 	t.Helper()
 	_, err := install.FindGID(name)
@@ -94,7 +82,14 @@ func requireServiceUser(t *testing.T, want string) {
 }
 
 func TestInstallAsGMSA(t *testing.T) {
-	requireWindowsHost(t)
+	define.Require(t, define.Requirements{
+		Group: integration.Default,
+		OS:    []define.OS{{Type: define.Windows}},
+		// `elastic-agent install` needs Administrator, even though the agent runs unprivileged.
+		Sudo: true,
+		// It's not safe to run this test locally as it installs Elastic Agent.
+		Local: false,
+	})
 	gmsa := requireEnv(t, gmsaAccountEnv)[0]
 	ensureLocalGroup(t, gmsaTestGroup)
 	fixture, ctx := newGMSAFixture(t)
@@ -132,7 +127,14 @@ func TestInstallAsGMSA(t *testing.T) {
 }
 
 func TestInstallAsGMSAHostMayNotRetrieve(t *testing.T) {
-	requireWindowsHost(t)
+	define.Require(t, define.Requirements{
+		Group: integration.Default,
+		OS:    []define.OS{{Type: define.Windows}},
+		// `elastic-agent install` needs Administrator, even though the agent runs unprivileged.
+		Sudo: true,
+		// It's not safe to run this test locally as it installs Elastic Agent.
+		Local: false,
+	})
 	denied := requireEnv(t, gmsaDeniedAccountEnv)[0]
 	ensureLocalGroup(t, gmsaTestGroup)
 	fixture, ctx := newGMSAFixture(t)
@@ -150,7 +152,14 @@ func TestInstallAsGMSAHostMayNotRetrieve(t *testing.T) {
 }
 
 func TestInstallWithDomainAccountPassword(t *testing.T) {
-	requireWindowsHost(t)
+	define.Require(t, define.Requirements{
+		Group: integration.Default,
+		OS:    []define.OS{{Type: define.Windows}},
+		// `elastic-agent install` needs Administrator, even though the agent runs unprivileged.
+		Sudo: true,
+		// It's not safe to run this test locally as it installs Elastic Agent.
+		Local: false,
+	})
 	env := requireEnv(t, domainAccountEnv, domainPasswordEnv)
 	account, password := env[0], env[1]
 	ensureLocalGroup(t, gmsaTestGroup)
@@ -180,7 +189,14 @@ func TestInstallWithDomainAccountPassword(t *testing.T) {
 }
 
 func TestSwitchBetweenGMSAAndOtherUsers(t *testing.T) {
-	requireWindowsHost(t)
+	define.Require(t, define.Requirements{
+		Group: integration.Default,
+		OS:    []define.OS{{Type: define.Windows}},
+		// `elastic-agent install` needs Administrator, even though the agent runs unprivileged.
+		Sudo: true,
+		// It's not safe to run this test locally as it installs Elastic Agent.
+		Local: false,
+	})
 	env := requireEnv(t, gmsaAccountEnv, gmsaDeniedAccountEnv)
 	gmsa, denied := env[0], env[1]
 	ensureLocalGroup(t, gmsaTestGroup)
