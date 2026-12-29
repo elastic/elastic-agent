@@ -69,7 +69,7 @@ High-level areas:
 | `specs/` | Component `.spec.yml` files defining supported inputs/outputs |
 | `deploy/helm/` | Helm charts (for example elastic-agent and EDOT collector stacks) |
 | `dev-tools/` | Developer tooling for build, packaging, notice generation, mage targets |
-| `testing/` | Testing utiliteis including integration test definitions |
+| `testing/` | Testing utilities including integration test definitions |
 | `docs/` | Architecture and developer guides |
 | `changelog/` | Changelog fragments for releases |
 | `build/` | Produced build and testing artifacts |
@@ -150,7 +150,7 @@ CI and local checks enforce the following (details in [.golangci.yml](./.golangc
 - **Generated / spec artifacts:** After changing protos, specs, or generated configs, run **`mage update`** (and related targets as described in magefile doc strings). Do not hand-edit generated outputs without regenerating from source.
 - **Docs structure:** **`mage check:all`** includes validation that files expected by docs generation exist (`Check.DocsFiles` in magefile).
 - **Go toolchain:** Version pinned in [.go-version](./.go-version).
-- **FIPS:** The codebase supports FIPS-oriented builds and tests (for example **`mage test:fIPSOnlyUnit`**, `requirefips` build tag). Crypto-related changes should remain compatible with FIPS expectations where applicable.
+- **FIPS:** The codebase supports FIPS-oriented builds and tests (for example **`mage test:FIPSOnlyUnit`**, `requirefips` build tag). Crypto-related changes should remain compatible with FIPS expectations where applicable.
 
 ## Documentation
 
@@ -158,7 +158,9 @@ For changes that affect published documentation or documentation generation, use
 
 ## Contribution hygiene
 
-Principles and repo-specific process: [CONTRIBUTING.md](./CONTRIBUTING.md).
+Principles and repo-specific process: [CONTRIBUTING.md](./CONTRIBUTING.md). Rules for AI-assisted contributions: [AI.md](./AI.md).
+
+- **Contributors outside Elastic: agree on the approach before writing code.** Do not open a pull request unless it references an issue labeled `help wanted` or `good first issue`, or one where a maintainer has agreed to the approach. A newly opened issue is not an invitation to submit a fix. If no such issue exists, stop and tell the user to discuss the change on an issue first. Pull requests without prior agreement may be closed without review.
 
 - **Fix the root cause**, not a short-term workaround, when possible.
 - **Keep changes focused**; avoid unrelated refactors or scope creep.
@@ -174,7 +176,7 @@ Principles and repo-specific process: [CONTRIBUTING.md](./CONTRIBUTING.md).
 
 ## PR Preferences
 
-Always use the [pull request template](.github/PULL_REQUEST_TEMPLATE.md) when creating a pull request.
+Always use the [pull request template](.github/PULL_REQUEST_TEMPLATE.md) when creating a pull request, including the **Generative AI disclosure** section.
 Always assign the author to the pull request.
 
 Unless instructed otherwise, always add the `Team:Elastic-Agent-Control-Plane` label to the pull request.

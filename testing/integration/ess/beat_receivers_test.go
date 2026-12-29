@@ -12,10 +12,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -2413,4 +2415,145 @@ agent.internal.runtime.filebeat.filestream: otel
 			}
 		})
 	}
+}
+
+// TestBeatsReceiverSharedDefaultProcessors checks that components whose default
+// processors are identical share one instance of them in the OTel runtime, so that
+// expensive processors like add_cloud_metadata run once per configuration instead
+// of once per component. See https://github.com/elastic/elastic-agent/issues/18345.
+func TestBeatsReceiverSharedDefaultProcessors(t *testing.T) {
+	_ = define.Require(t, define.Requirements{
+		Group: integration.Default,
+		Local: true,
+		Sudo:  true,
+		OS: []define.OS{
+			{Type: define.Windows},
+			{Type: define.Linux},
+			{Type: define.Darwin},
+		},
+		Stack: nil,
+	})
+
+	// Five components, one per input type and output, with three distinct sets of
+	// default processors:
+	//   - filebeat's defaults, used by filestream on outputs a and b
+	//   - metricbeat's defaults, used by system/metrics on output a
+	//   - the defaults without add_host_metadata, the only processor in which filebeat
+	//     and metricbeat differ, used by filestream and system/metrics on output c
+	const configTemplate = `agent.logging.level: info
+agent.monitoring.enabled: false
+agent.internal.runtime.filebeat.filestream: otel
+agent.internal.runtime.metricbeat:
+  system/metrics: otel
+inputs:
+{{- range .Outputs }}
+  - type: filestream
+    id: filestream-{{ . }}
+    use_output: {{ . }}
+    streams:
+      - id: filestream-{{ . }}-stream
+        paths:
+          - {{ $.InputPath }}
+{{- end }}
+{{- range .MetricsOutputs }}
+  - type: system/metrics
+    id: system-metrics-{{ . }}
+    use_output: {{ . }}
+    streams:
+      - metricsets:
+        - cpu
+{{- end }}
+outputs:
+{{- range .Outputs }}
+  {{ . }}:
+    type: elasticsearch
+    preset: latency
+    hosts: ["{{ $.OutputURL }}"]
+    api_key: placeholder
+{{- if eq . "c" }}
+    default_processors:
+      add_host_metadata: false
+{{- end }}
+{{- end }}
+# The test counts instances by their log lines, all of which have the same message.
+# The collector logs only the first 10 identical messages per second by default.
+service:
+  telemetry:
+    logs:
+      sampling:
+        enabled: false
+`
+	const wantProcessorInstances = 3
+
+	inputPath := filepath.Join(t.TempDir(), "input.log")
+	require.NoError(t, os.WriteFile(inputPath, []byte("test line\n"), 0o600))
+	var configBuffer bytes.Buffer
+	require.NoError(t, template.Must(template.New("config").Parse(configTemplate)).Execute(&configBuffer, map[string]any{
+		"Outputs":        []string{"a", "b", "c"},
+		"MetricsOutputs": []string{"a", "c"},
+		"InputPath":      inputPath,
+		"OutputURL":      integration.StartMockES(t, 0, 0, 0, 0).String(),
+	}))
+
+	ctx, cancel := testcontext.WithDeadline(t, t.Context(), time.Now().Add(5*time.Minute))
+	defer cancel()
+
+	fixture, err := define.NewFixtureFromLocalBuild(t, define.Version())
+	require.NoError(t, err)
+	require.NoError(t, fixture.Prepare(ctx))
+	require.NoError(t, fixture.Configure(ctx, configBuffer.Bytes()))
+	output, err := fixture.Install(ctx, &atesting.InstallOpts{Privileged: true, Force: true, Develop: true})
+	require.NoError(t, err, "failed to install agent: %s", output)
+
+	require.EventuallyWithT(t, func(collect *assert.CollectT) {
+		status, statusErr := fixture.ExecStatus(ctx)
+		require.NoError(collect, statusErr)
+		require.Len(collect, status.Components, 5)
+		for _, comp := range status.Components {
+			assert.Equal(collect, int(cproto.State_HEALTHY), comp.State, "component %s", comp.ID)
+			assert.Equal(collect, "beats-receiver", comp.VersionInfo.Name, "component %s should run in the otel runtime", comp.ID)
+		}
+	}, 2*time.Minute, 5*time.Second)
+
+	// The beat processor logs "Configured Beat processor" for each processor of an
+	// instance when it creates that instance, with the ID of the OTel processor the
+	// instance belongs to.
+	var instancesByProcessorID map[string]int
+	require.EventuallyWithT(t, func(collect *assert.CollectT) {
+		logs, logsErr := fixture.Exec(ctx, []string{"logs", "-n", "10000", "--exclude-events"})
+		require.NoError(collect, logsErr, "failed to read logs: %s", logs)
+		instancesByProcessorID = addCloudMetadataInstances(string(logs))
+		assert.Len(collect, instancesByProcessorID, wantProcessorInstances,
+			"expected one beat processor per distinct set of default processors, got: %v", instancesByProcessorID)
+	}, 30*time.Second, time.Second)
+
+	// Every OTel processor ID must map to a single instance, however many pipelines
+	// reference it. The collector rebuilds all processors whenever its config changes,
+	// so each ID is logged once per config the collector ran, the same number of times.
+	counts := slices.Collect(maps.Values(instancesByProcessorID))
+	assert.Equal(t, slices.Repeat([]int{counts[0]}, len(counts)), counts,
+		"expected every beat processor to be created as one instance, got: %v", instancesByProcessorID)
+}
+
+// addCloudMetadataInstances counts the add_cloud_metadata instances created in the
+// given agent logs, by the ID of the OTel beat processor that created them.
+func addCloudMetadataInstances(logs string) map[string]int {
+	instances := map[string]int{}
+	for _, line := range strings.Split(logs, "\n") {
+		var record map[string]any
+		if err := json.Unmarshal([]byte(strings.TrimSpace(line)), &record); err != nil {
+			continue
+		}
+		fields := mapstr.M(record).Flatten()
+		processorName, _ := fields["processor_name"].(string)
+		if fields["message"] != "Configured Beat processor" || !strings.HasPrefix(processorName, "add_cloud_metadata") {
+			continue
+		}
+		for key, value := range fields {
+			if strings.HasSuffix(key, "otelcol.component.id") {
+				instances[fmt.Sprint(value)]++
+			}
+		}
+	}
+	return instances
 }

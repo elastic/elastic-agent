@@ -630,6 +630,12 @@ func (m *OTelManager) buildMergedConfig(
 			return nil, fmt.Errorf("failed to merge collector otel config: %w", err)
 		}
 
+		// Beat receivers set the agent metadata themselves, so only pipelines from the collector config need it.
+		meta := newAgentMetadata(agentInfo, cfgUpdate.Hostname, cfgUpdate.AgentTags)
+		if err := injectAgentMetadataProcessor(overlay, cfgUpdate.CollectorConfig, meta); err != nil {
+			return nil, fmt.Errorf("failed to inject agent metadata processor: %w", err)
+		}
+
 		if componentOtelCfg != nil {
 			if err := useElasticsearchAuthForStorage(overlay, componentOtelCfg, cfgUpdate.CollectorConfig, logger); err != nil {
 				return nil, fmt.Errorf("failed to configure the Elasticsearch storage authenticator: %w", err)
@@ -940,7 +946,6 @@ func injectMonitoringReceiver(
 	connectorType := otelcomponent.MustNewType(elasticMonitoringConnectorName)
 	receiverName := "internal-telemetry-monitoring"
 	receiverID := translate.GetReceiverID(receiverType, receiverName).String()
-	processorID := translate.GetProcessorID(receiverName).String()
 
 	diagName := translate.OtelNamePrefix + receiverName
 	connectorID := otelcomponent.NewIDWithName(connectorType, diagName).String()
@@ -1023,10 +1028,14 @@ func injectMonitoringReceiver(
 			return fmt.Errorf("could not get effective default processors for monitoring: %w", err)
 		}
 		if len(defaultProcessors) > 0 {
-			collectorCfg["processors"].(map[string]any)[processorID] = map[string]any{
-				"processors": defaultProcessors,
+			// Named after its config, so it is shared with any component pipeline that
+			// runs the same default processors.
+			processorID, processorCfg, err := translate.BeatProcessor(defaultProcessors)
+			if err != nil {
+				return err
 			}
-			logsPipelineCfg["processors"] = []string{processorID}
+			collectorCfg["processors"].(map[string]any)[processorID.String()] = processorCfg
+			logsPipelineCfg["processors"] = []string{processorID.String()}
 		}
 		collectorCfg["connectors"] = map[string]any{
 			connectorID: map[string]any{
@@ -1093,6 +1102,9 @@ type ConfigUpdate struct {
 	AgentLogLevel    logp.Level
 	Components       []component.Component
 	Hostname         string
+	// AgentTags are the agent tags added to logs from the collector config. The coordinator sets them, as they
+	// change at runtime, and only when the include_tags_in_events feature is enabled.
+	AgentTags []string
 }
 
 // Update sends collector configuration and component updates to the manager's run loop.

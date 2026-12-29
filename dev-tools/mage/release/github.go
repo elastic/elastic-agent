@@ -12,8 +12,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/google/go-github/v93/github"
-	"golang.org/x/oauth2"
+	"github.com/google/go-github/v94/github"
 )
 
 // GitHubClient wraps the GitHub API client.
@@ -41,10 +40,7 @@ func NewGitHubClient(token string) (*GitHubClient, error) {
 	ctx := context.Background()
 	var opts []github.ClientOptionsFunc
 	if token != "" {
-		ts := oauth2.StaticTokenSource(
-			&oauth2.Token{AccessToken: token},
-		)
-		opts = append(opts, github.WithHTTPClient(oauth2.NewClient(ctx, ts)))
+		opts = append(opts, github.WithAuthToken(token))
 	}
 
 	client, err := github.NewClient(opts...)

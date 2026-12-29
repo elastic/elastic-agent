@@ -7,6 +7,7 @@ package configuration
 import (
 	"net"
 	"net/url"
+	"strings"
 
 	"github.com/elastic/beats/v7/pkg/transport/tlscommon"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/errors"
@@ -55,30 +56,45 @@ type Elasticsearch struct {
 }
 
 // ElasticsearchFromConnStr returns an Elasticsearch configuration from the connection string.
+// The connection string is either a single URL or a comma separated list of URLs.
+// All URLs in a list must use the same scheme and the same path.
 func ElasticsearchFromConnStr(conn string, serviceToken, serviceTokenPath string, insecure bool) (Elasticsearch, error) {
-	u, err := url.Parse(conn)
-	if err != nil {
-		return Elasticsearch{}, err
-	}
-	if u.Scheme != "http" && u.Scheme != "https" {
-		return Elasticsearch{}, errors.New("invalid connection string: scheme must be http or https")
-	}
-	if u.Host == "" {
-		return Elasticsearch{}, errors.New("invalid connection string: must include a host")
-	}
-	host := u.Host
-	if u.Port() == "" {
-		// Without an explicit port, use the scheme's default so the host is complete.
-		defaultPort := "80"
-		if u.Scheme == "https" {
-			defaultPort = "443"
+	var (
+		scheme, path string
+		hosts        []string
+	)
+	for i, entry := range strings.Split(conn, ",") {
+		entry = strings.TrimSpace(entry)
+		u, err := url.Parse(entry)
+		if err != nil {
+			return Elasticsearch{}, err
 		}
-		host = net.JoinHostPort(u.Hostname(), defaultPort)
+		if u.Scheme != "http" && u.Scheme != "https" {
+			return Elasticsearch{}, errors.New("invalid connection string: scheme must be http or https")
+		}
+		if u.Host == "" {
+			return Elasticsearch{}, errors.New("invalid connection string: must include a host")
+		}
+		if i == 0 {
+			scheme, path = u.Scheme, u.Path
+		} else if u.Scheme != scheme || u.Path != path {
+			return Elasticsearch{}, errors.New("invalid connection string: all hosts must use the same scheme and path")
+		}
+		host := u.Host
+		if u.Port() == "" {
+			// Without an explicit port, use the scheme's default so the host is complete.
+			defaultPort := "80"
+			if u.Scheme == "https" {
+				defaultPort = "443"
+			}
+			host = net.JoinHostPort(u.Hostname(), defaultPort)
+		}
+		hosts = append(hosts, host)
 	}
 	cfg := Elasticsearch{
-		Protocol: u.Scheme,
-		Hosts:    []string{host},
-		Path:     u.Path,
+		Protocol: scheme,
+		Hosts:    hosts,
+		Path:     path,
 		TLS:      nil,
 	}
 	if insecure {

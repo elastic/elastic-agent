@@ -3,12 +3,12 @@
 env:
   ASDF_MAGE_VERSION: 1.14.0
 
-  IMAGE_UBUNTU_2404_X86_64: "platform-ingest-elastic-agent-ubuntu-2404-1796086887"
-  IMAGE_UBUNTU_X86_64_FIPS: "platform-ingest-elastic-agent-ubuntu-2204-fips-1796086887"
-  IMAGE_UBUNTU_ARM64_FIPS: "platform-ingest-elastic-agent-ubuntu-2204-fips-aarch64-1796086887"
-  IMAGE_WIN_2025: "platform-ingest-elastic-agent-windows-2025-1796086887"
+  IMAGE_UBUNTU_2404_X86_64: "platform-ingest-elastic-agent-ubuntu-2404-1797296505"
+  IMAGE_UBUNTU_X86_64_FIPS: "platform-ingest-elastic-agent-ubuntu-2204-fips-1797296505"
+  IMAGE_UBUNTU_ARM64_FIPS: "platform-ingest-elastic-agent-ubuntu-2204-fips-aarch64-1797296505"
+  IMAGE_WIN_2025: "platform-ingest-elastic-agent-windows-2025-1797296505"
   IMAGE_WIN_11_ARM64: "platform-ingest-elastic-agent-windows-11-pro-arm64"
-  IMAGE_WIN_11_ARM64_VERSION: "1.0.1796086887"
+  IMAGE_WIN_11_ARM64_VERSION: "1.0.1797296505"
 
 # This section is used to define the plugins that will be used in the pipeline.
 # See https://buildkite.com/docs/pipelines/integrations/plugins/using#using-yaml-anchors-with-plugins
@@ -88,6 +88,11 @@ steps:
           provider: "aws"
           image: "${IMAGE_UBUNTU_X86_64_FIPS}"
           instanceType: "m5.2xlarge"
+          # The CI VM's Auditbeat holds the kernel audit socket, which only one
+          # process can own, so the agent's auditd_manager can't get events
+          # (TestAuditdCorrectBinaries in the fleet group).
+          # https://github.com/elastic/platform-engineering-productivity/issues/2121
+          disableAuditbeat: true
         plugins:
           - *google_oidc_observability_plugin
           - *oblt_cli_plugin
@@ -120,6 +125,7 @@ steps:
           provider: "aws"
           image: "${IMAGE_UBUNTU_ARM64_FIPS}"
           instanceType: "m6g.2xlarge"
+          disableAuditbeat: true # See the x86_64 step above.
         plugins:
           - *google_oidc_observability_plugin
           - *oblt_cli_plugin
