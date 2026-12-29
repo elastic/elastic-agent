@@ -5,6 +5,7 @@
 package configuration
 
 import (
+	"net"
 	"net/url"
 
 	"github.com/elastic/beats/v7/pkg/transport/tlscommon"
@@ -65,9 +66,18 @@ func ElasticsearchFromConnStr(conn string, serviceToken, serviceTokenPath string
 	if u.Host == "" {
 		return Elasticsearch{}, errors.New("invalid connection string: must include a host")
 	}
+	host := u.Host
+	if u.Port() == "" {
+		// Without an explicit port, use the scheme's default so the host is complete.
+		defaultPort := "80"
+		if u.Scheme == "https" {
+			defaultPort = "443"
+		}
+		host = net.JoinHostPort(u.Hostname(), defaultPort)
+	}
 	cfg := Elasticsearch{
 		Protocol: u.Scheme,
-		Hosts:    []string{u.Host},
+		Hosts:    []string{host},
 		Path:     u.Path,
 		TLS:      nil,
 	}
