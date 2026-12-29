@@ -1,0 +1,15 @@
+kind: enhancement
+
+summary: Expose the Pod phase as kubernetes.pod.phase in the Kubernetes dynamic provider
+
+description: |
+  The Kubernetes provider now exposes the Pod lifecycle phase (Pending, Running, Succeeded, Failed, Unknown)
+  as the `kubernetes.pod.phase` variable. Autodiscovery conditions can use it to stop collecting metrics from
+  Pods that completed (for example CronJob Pods) or were evicted, for example
+  `condition: ${kubernetes.pod.phase|'Running'} == 'Running'`. The `|'Running'` fallback keeps older agents,
+  which don't set the variable, collecting as before. The field is only available as a variable and is not
+  added to published events.
+
+component: elastic-agent
+
+issue: https://github.com/elastic/elastic-agent/issues/6154

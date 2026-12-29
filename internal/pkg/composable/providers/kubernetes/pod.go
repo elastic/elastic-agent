@@ -336,6 +336,7 @@ func generatePodData(
 	// k8sMapping includes only the metadata that fall under kubernetes.*
 	// and these are available as dynamic vars through the provider
 	k8sMapping := map[string]interface{}(kubemetaMap.(mapstr.M).Clone())
+	addPodPhase(k8sMapping, pod)
 
 	if len(namespaceAnnotations) != 0 {
 		k8sMapping["namespace_annotations"] = namespaceAnnotations
@@ -416,6 +417,7 @@ func generateContainerData(
 		// k8sMapping includes only the metadata that fall under kubernetes.*
 		// and these are available as dynamic vars through the provider
 		k8sMapping := map[string]interface{}(kubemetaMap.(mapstr.M).Clone())
+		addPodPhase(k8sMapping, pod)
 
 		if len(namespaceAnnotations) != 0 {
 			k8sMapping["namespace_annotations"] = namespaceAnnotations
@@ -536,6 +538,16 @@ func generateContainerData(
 			}
 		}
 	}
+}
+
+// addPodPhase exposes the Pod lifecycle phase (Pending, Running, Succeeded, Failed, Unknown)
+// as kubernetes.pod.phase. It is only added to the dynamic variables and not
+// to the add_fields processors, so the fields of published events don't change.
+func addPodPhase(k8sMapping map[string]interface{}, pod *kubernetes.Pod) {
+	if pod.Status.Phase == "" {
+		return
+	}
+	_, _ = mapstr.M(k8sMapping).Put("pod.phase", string(pod.Status.Phase))
 }
 
 // Updates processors map with any additional processors identfied from annotations
