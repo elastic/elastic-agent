@@ -255,7 +255,7 @@ The following example configuration files are available for a gateway:
 | Version | Configuration  |
 |---------|----------------|
 | 9.6     | [Gateway configuration](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.6.0/internal/edot/samples/linux/gateway.yml) |
-| 9.5     | [Gateway configuration](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.5.8/internal/edot/samples/linux/gateway.yml) |
+| 9.5     | [Gateway configuration](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.5.9/internal/edot/samples/linux/gateway.yml) |
 | 9.4     | [Gateway configuration](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.4.10/internal/edot/samples/linux/gateway.yml) |
 | 9.3     | [Gateway configuration](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.3.8/internal/edot/samples/linux/gateway.yml) |
 | 9.2     | [Gateway configuration](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v9.2.8/internal/pkg/otel/samples/linux/gateway.yml) |
@@ -268,7 +268,7 @@ The following example configuration files are available for a gateway:
 % start:edot-gateway-8x-table
 | Version | Configuration  |
 |---------|----------------|
-| 8.19    | [Gateway configuration](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v8.19.26/internal/pkg/otel/samples/linux/gateway.yml) |
+| 8.19    | [Gateway configuration](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v8.19.27/internal/pkg/otel/samples/linux/gateway.yml) |
 | 8.18    | [Gateway configuration](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v8.18.8/internal/pkg/otel/samples/linux/gateway.yml) |
 | 8.17    | [Gateway configuration](https://raw.githubusercontent.com/elastic/elastic-agent/refs/tags/v8.17.10/internal/pkg/otel/samples/linux/gateway.yml) |
 % end:edot-gateway-8x-table
@@ -339,7 +339,7 @@ The gateway uses a different exporter for metrics than for traces and logs:
 
 | Signal | Exporter | {{es}} API |
 |---|---|---|
-| Traces and logs | [`elasticsearch`] | [Bulk API](https://www.elastic.co/docs/api/doc/elasticsearch/operation/operation-bulk) |
+| Traces and logs | [`elasticsearch`] | [Bulk API](https://www.elastic.co/docs/api/elasticsearch/operation/operation-bulk) |
 | Metrics, including the pre-aggregated APM metrics that the [`elasticapm` connector] produces | [OTLP/HTTP](https://github.com/open-telemetry/opentelemetry-collector/tree/main/exporter/otlphttpexporter) | [OTLP/HTTP endpoint](docs-content://manage-data/ingest/otlp-endpoint.md) (`/_otlp`) |
 
 ```yaml
