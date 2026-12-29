@@ -7,7 +7,7 @@ package release
 import (
 	"fmt"
 
-	"github.com/google/go-github/v93/github"
+	"github.com/google/go-github/v94/github"
 
 	devtools "github.com/elastic/elastic-agent/dev-tools/mage"
 )
