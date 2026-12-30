@@ -15,7 +15,7 @@ import (
 )
 
 func TestPassResultFailedAndUnsupported(t *testing.T) {
-	unsupported := &UnsupportedError{Reason: "no systemd"}
+	unsupported := &UnsupportedError{Reason: "no CPU quota support"}
 	cases := []struct {
 		name            string
 		err             error
@@ -53,18 +53,18 @@ func TestPassResultMatches(t *testing.T) {
 		pass passResult
 		want bool
 	}{
-		{name: "error", req: half, pass: passResult{logicalCPUs: 8, activeQuota: quotaSet(4), err: errBackend}},
-		{name: "unknown quota", req: half, pass: passResult{logicalCPUs: 8, activeQuota: Quota{}}},
-		{name: "matching quota", req: half, pass: passResult{logicalCPUs: 8, activeQuota: quotaSet(4)}, want: true},
-		{name: "quota for another target", req: half, pass: passResult{logicalCPUs: 8, activeQuota: quotaSet(2)}},
-		{name: "floor, 3% of 4 CPUs", req: cpuLimit(t, 3), pass: passResult{logicalCPUs: 4, activeQuota: quotaSet(0.2)},
+		{name: "error", req: half, pass: passResult{logicalCPUs: 8, ins: Inspection{Active: quotaSet(4)}, err: errBackend}},
+		{name: "unknown quota", req: half, pass: passResult{logicalCPUs: 8, ins: Inspection{Active: Quota{}}}},
+		{name: "matching quota", req: half, pass: passResult{logicalCPUs: 8, ins: Inspection{Active: quotaSet(4)}}, want: true},
+		{name: "quota for another target", req: half, pass: passResult{logicalCPUs: 8, ins: Inspection{Active: quotaSet(2)}}},
+		{name: "floor, 3% of 4 CPUs", req: cpuLimit(t, 3), pass: passResult{logicalCPUs: 4, ins: Inspection{Active: quotaSet(0.2)}},
 			want: true},
-		{name: "floor, 4% of 4 CPUs", req: cpuLimit(t, 4), pass: passResult{logicalCPUs: 4, activeQuota: quotaSet(0.2)},
+		{name: "floor, 4% of 4 CPUs", req: cpuLimit(t, 4), pass: passResult{logicalCPUs: 4, ins: Inspection{Active: quotaSet(0.2)}},
 			want: true},
 		// The target of the limit off is 0 CPUs, which no quota matches.
-		{name: "limit off, no quota", req: limitOff, pass: passResult{activeQuota: quotaNone}},
-		{name: "limit off, a quota", req: limitOff, pass: passResult{logicalCPUs: 8, activeQuota: quotaSet(4)}},
-		{name: "limit on, no CPU count", req: half, pass: passResult{activeQuota: quotaSet(4)}},
+		{name: "limit off, no quota", req: limitOff, pass: passResult{ins: Inspection{Active: quotaNone}}},
+		{name: "limit off, a quota", req: limitOff, pass: passResult{logicalCPUs: 8, ins: Inspection{Active: quotaSet(4)}}},
+		{name: "limit on, no CPU count", req: half, pass: passResult{ins: Inspection{Active: quotaSet(4)}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

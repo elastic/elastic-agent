@@ -15,13 +15,14 @@ import (
 const noReason = "no reason given"
 
 // passResult is what one pass found for the limit requested when the pass started. A pass is one round of backend
-// calls that checks and fixes the quota, or sets it to unlimited.
+// calls that reads the quota and sets it when it does not match the limit, or sets it to unlimited.
 type passResult struct {
+	// limitOn is true when the pass ran for a limit.
+	limitOn bool
 	// logicalCPUs is the last logical CPU count that was read, or 0 when none was read.
 	logicalCPUs int
-	// activeQuota and effectiveQuota are unknown when the pass did not read them.
-	activeQuota    Quota
-	effectiveQuota Quota
+	// ins holds unknown quotas when the pass did not read them.
+	ins Inspection
 	// err is an unexpected failure, or an UnsupportedError.
 	err error
 }
@@ -38,19 +39,18 @@ func (p passResult) unsupported() *UnsupportedError {
 
 // matches reports whether the pass ended with no error and with the quota that req asks for.
 func (p passResult) matches(req limits.CPULimit) bool {
-	return p.err == nil && p.activeQuota.mismatchErr(targetCPUs(req, p.logicalCPUs)) == nil
+	return p.err == nil && p.ins.Active.mismatchErr(targetCPUs(req, p.logicalCPUs)) == nil
 }
 
 // logChange logs what the pass found for req. prev is the result recorded before it. A failure is a warning when its
-// error text differs from the previous failure, and a debug message otherwise. A recovery, a new match and a new
-// unsupported reason are logged once at info. An unsupported host is not logged while the limit is off.
+// error text differs from the previous failure, and a debug message otherwise. A new match and a new unsupported reason
+// are logged once at info. An unsupported host is not logged while the limit is off.
 func (p passResult) logChange(log *logger.Logger, req limits.CPULimit, prev passResult) {
 	// The host cannot enforce the CPU limit.
 	if unsupported := p.unsupported(); unsupported != nil {
 		prevUnsupported := prev.unsupported()
 		if req.Enabled() && (prevUnsupported == nil || prevUnsupported.Reason != unsupported.Reason) {
-			log.Infow("CPU limit enforcement is not supported on this host",
-				"reason", unsupported.Reason, "error.message", p.err.Error())
+			log.Infow("CPU limit enforcement is not supported on this host", "reason", unsupported.Reason)
 		}
 		return
 	}
@@ -58,22 +58,21 @@ func (p passResult) logChange(log *logger.Logger, req limits.CPULimit, prev pass
 	if p.err != nil {
 		action := "Failed to enforce the CPU limit"
 		if !req.Enabled() {
-			action = "Failed to set the CPU quota to unlimited"
+			action = "Failed to set the CPU quota of the collectors' group to unlimited"
+		}
+		fields := []any{
+			"percent", req.Percent(), "target_cpus", targetCPUs(req, p.logicalCPUs), "error.message", p.err.Error(),
 		}
 		if prev.failed() && prev.err.Error() == p.err.Error() {
-			log.Debugw(action+" again, will retry", "error.message", p.err.Error())
+			log.Debugw(action+" again, will retry", fields...)
 		} else {
-			log.Warnw(action+", will retry", "error.message", p.err.Error())
+			log.Warnw(action+", will retry", fields...)
 		}
 		return
 	}
-	// The previous pass failed and this one did not.
-	if prev.failed() {
-		log.Info("CPU limit enforcement recovered")
-	}
 	// The quota matches, and the previous result did not show it.
 	if req.Enabled() && !prev.matches(req) {
-		log.Infow("The CPU quota matches the requested CPU limit",
+		log.Infow("The CPU quota of the collectors' group matches the CPU limit",
 			"percent", req.Percent(), "logical_cpus", p.logicalCPUs, "target_cpus", targetCPUs(req, p.logicalCPUs))
 	}
 }

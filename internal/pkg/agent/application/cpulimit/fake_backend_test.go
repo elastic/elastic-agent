@@ -28,6 +28,7 @@ type fakeBackend struct {
 	counts  map[string]int
 	blocked map[string]blockedCall
 
+	onLogicalCPUs  func(ctx context.Context) (int, error)
 	onInspect      func(ctx context.Context) (Inspection, error)
 	onApply        func(ctx context.Context, cpus float64) error
 	onSetUnlimited func(ctx context.Context) error
@@ -135,6 +136,9 @@ func (f *fakeBackend) LogicalCPUs(ctx context.Context) (int, error) {
 	defer f.leave()
 	if err := f.enter(ctx, "cpus", "cpus"); err != nil {
 		return 0, err
+	}
+	if f.onLogicalCPUs != nil {
+		return f.onLogicalCPUs(ctx)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()

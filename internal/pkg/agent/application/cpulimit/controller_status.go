@@ -8,10 +8,15 @@ import (
 	"github.com/elastic/elastic-agent/pkg/limits"
 )
 
-// controllerStatus is what the latest recorded pass found, plus whether a result is pending.
+// controllerStatus is the latest request, the latest recorded pass result, and whether a newer result is pending.
 type controllerStatus struct {
-	last passResult
-	// pending is true from a new request until a pass for it ends, and while a pass changes the quota.
+	// req is the latest requested limit. The zero value means no limit.
+	req limits.CPULimit
+	// quotaMayBeSet is true from a request for a limit until the quota is set to unlimited, or the host is
+	// unsupported, while no limit is requested.
+	quotaMayBeSet bool
+	last          passResult
+	// pending is true from a new request until a pass for it records a result, and while a pass changes the quota.
 	pending bool
 }
 
@@ -24,13 +29,9 @@ func (s *controllerStatus) record(res passResult) {
 	s.pending = false
 }
 
-// snapshot returns the Snapshot for req. A disabled Snapshot hides the stored values, because they can be old.
-func (s controllerStatus) snapshot(req limits.CPULimit, limitRequested bool) Snapshot {
-	snap := Snapshot{
-		State:      s.state(req, limitRequested),
-		Configured: req,
-		TargetCPUs: s.target(req),
-	}
+// snapshot returns the Snapshot of the status. A disabled Snapshot hides the stored values, because they can be old.
+func (s controllerStatus) snapshot() Snapshot {
+	snap := Snapshot{State: s.state(), Configured: s.req}
 	switch snap.State {
 	case StateDisabled:
 		return snap
@@ -39,37 +40,32 @@ func (s controllerStatus) snapshot(req limits.CPULimit, limitRequested bool) Sna
 	case StateUnsupported:
 		snap.Reason = s.last.unsupported().Reason
 	}
-	if req.Enabled() {
+	// The target is 0 while the CPU count was never read.
+	if s.req.Enabled() && s.last.logicalCPUs > 0 {
 		snap.LogicalCPUs = s.last.logicalCPUs
+		snap.TargetCPUs = targetCPUs(s.req, s.last.logicalCPUs)
 	}
-	snap.ActiveQuota, snap.EffectiveQuota = s.last.activeQuota, s.last.effectiveQuota
+	snap.ActiveQuota, snap.EffectiveQuota = s.last.ins.Active, s.last.ins.Effective
 	return snap
 }
 
-// state returns the State for req. The first matching case decides: a failure or an unsupported host stays shown while
-// a pass runs, also a pass for a new request.
-func (s controllerStatus) state(req limits.CPULimit, limitRequested bool) State {
+// state returns the State of the status. The first matching case decides.
+func (s controllerStatus) state() State {
 	switch {
-	case !req.Enabled() && !limitRequested:
+	// No limit is requested and no quota needs to be set to unlimited.
+	case !s.req.Enabled() && !s.quotaMayBeSet:
 		return StateDisabled
+	// A failure stays shown while a pass runs, also a pass for a new request.
 	case s.last.failed():
 		return StateDegraded
-	case req.Enabled() && s.last.unsupported() != nil:
+	// An unsupported host stays shown while a pass for a limit runs.
+	case s.req.Enabled() && s.last.unsupported() != nil:
 		return StateUnsupported
+	// A pass for a new request has not recorded its result yet, or a pass changes the quota.
 	case s.pending:
 		return StatePending
-	case !req.Enabled():
-		return StateDisabled
+	// The quota matches the limit.
 	default:
 		return StateApplied
 	}
-}
-
-// target returns the CPUs that req asks for with the last logical CPU count. It is 0 without a limit, and while the
-// count was never read.
-func (s controllerStatus) target(req limits.CPULimit) float64 {
-	if !req.Enabled() || s.last.logicalCPUs == 0 {
-		return 0
-	}
-	return targetCPUs(req, s.last.logicalCPUs)
 }

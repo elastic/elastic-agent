@@ -14,22 +14,22 @@ import (
 
 // TestControllerStatusState checks which State wins when the inputs disagree.
 func TestControllerStatusState(t *testing.T) {
-	unsupported := &UnsupportedError{Reason: "no systemd"}
+	unsupported := &UnsupportedError{Reason: "no CPU quota support"}
 	cases := []struct {
-		name                    string
-		enabled, limitRequested bool
-		pending                 bool
-		err                     error
-		want                    State
+		name                   string
+		enabled, quotaMayBeSet bool
+		pending                bool
+		err                    error
+		want                   State
 	}{
 		{name: "limit off with nothing to undo hides an unsupported result", err: unsupported, want: StateDisabled},
 		{name: "limit off while a new request is pending", pending: true, want: StateDisabled},
-		{name: "a failed unlimited write", limitRequested: true, err: errBackend, want: StateDegraded},
-		{name: "an unlimited write after an unsupported limit", limitRequested: true, pending: true, err: unsupported, want: StatePending},
-		{name: "a failure stays while a pass runs", enabled: true, limitRequested: true, pending: true, err: errBackend, want: StateDegraded},
-		{name: "unsupported stays while a pass runs", enabled: true, limitRequested: true, pending: true, err: unsupported, want: StateUnsupported},
-		{name: "a pass runs", enabled: true, limitRequested: true, pending: true, want: StatePending},
-		{name: "a confirmed limit", enabled: true, limitRequested: true, want: StateApplied},
+		{name: "a failed unlimited write", quotaMayBeSet: true, err: errBackend, want: StateDegraded},
+		{name: "an unlimited write after an unsupported limit", quotaMayBeSet: true, pending: true, err: unsupported, want: StatePending},
+		{name: "a failure stays while a pass runs", enabled: true, quotaMayBeSet: true, pending: true, err: errBackend, want: StateDegraded},
+		{name: "unsupported stays while a pass runs", enabled: true, quotaMayBeSet: true, pending: true, err: unsupported, want: StateUnsupported},
+		{name: "a pass runs", enabled: true, quotaMayBeSet: true, pending: true, want: StatePending},
+		{name: "a confirmed limit", enabled: true, quotaMayBeSet: true, want: StateApplied},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -37,14 +37,14 @@ func TestControllerStatusState(t *testing.T) {
 			if tc.enabled {
 				req = cpuLimit(t, 50)
 			}
-			s := controllerStatus{pending: tc.pending, last: passResult{err: tc.err}}
-			require.Equal(t, tc.want, s.state(req, tc.limitRequested))
+			s := controllerStatus{req: req, quotaMayBeSet: tc.quotaMayBeSet, pending: tc.pending, last: passResult{err: tc.err}}
+			require.Equal(t, tc.want, s.state())
 		})
 	}
 }
 
 func TestControllerStatusRecord(t *testing.T) {
-	old := passResult{logicalCPUs: 8, activeQuota: quotaSet(4), effectiveQuota: quotaSet(3), err: errBackend}
+	old := passResult{logicalCPUs: 8, ins: Inspection{Active: quotaSet(4), Effective: quotaSet(3)}, err: errBackend}
 
 	t.Run("a pass without a CPU count keeps the last count", func(t *testing.T) {
 		s := controllerStatus{pending: true, last: old}
@@ -53,7 +53,7 @@ func TestControllerStatusRecord(t *testing.T) {
 	})
 	t.Run("a pass with a CPU count replaces it", func(t *testing.T) {
 		s := controllerStatus{pending: true, last: old}
-		cur := passResult{logicalCPUs: 16, activeQuota: quotaSet(8), effectiveQuota: quotaSet(8)}
+		cur := passResult{logicalCPUs: 16, ins: Inspection{Active: quotaSet(8), Effective: quotaSet(8)}}
 		s.record(cur)
 		require.Equal(t, controllerStatus{last: cur}, s)
 	})
@@ -61,67 +61,53 @@ func TestControllerStatusRecord(t *testing.T) {
 
 // TestControllerStatusSnapshotHidesOldValues checks that a disabled snapshot hides the stored values.
 func TestControllerStatusSnapshotHidesOldValues(t *testing.T) {
-	s := controllerStatus{pending: true, last: passResult{
-		err: errBackend, activeQuota: quotaSet(4), effectiveQuota: quotaSet(3), logicalCPUs: 8,
-	}}
-	require.Equal(t, Snapshot{State: StateDisabled}, s.snapshot(limitOff, false))
-	require.Equal(t, controllerStatus{pending: true, last: passResult{
-		err: errBackend, activeQuota: quotaSet(4), effectiveQuota: quotaSet(3), logicalCPUs: 8,
-	}}, s, "only the snapshot hides the values")
+	last := passResult{err: errBackend, ins: Inspection{Active: quotaSet(4), Effective: quotaSet(3)}, logicalCPUs: 8}
+	s := controllerStatus{pending: true, last: last}
+	require.Equal(t, Snapshot{State: StateDisabled}, s.snapshot())
+	require.Equal(t, controllerStatus{pending: true, last: last}, s, "only the snapshot hides the values")
 }
 
-func TestControllerStatusSnapshotErrOnlyWhenDegraded(t *testing.T) {
-	unsupported := &UnsupportedError{Reason: "no systemd"}
+func TestControllerStatusSnapshot(t *testing.T) {
+	unsupported := &UnsupportedError{Reason: "no CPU quota support"}
+	quotas := Inspection{Active: quotaSet(4), Effective: quotaSet(3)}
 	cases := []struct {
-		name           string
-		s              controllerStatus
-		req            limits.CPULimit
-		limitRequested bool
-		want           Snapshot
+		name string
+		s    controllerStatus
+		want Snapshot
 	}{
 		{
-			name: "degraded", s: controllerStatus{last: passResult{err: errBackend, activeQuota: quotaSet(4), effectiveQuota: quotaSet(3), logicalCPUs: 8}},
-			req: cpuLimit(t, 50),
+			name: "degraded", s: controllerStatus{req: cpuLimit(t, 50), last: passResult{err: errBackend, ins: quotas, logicalCPUs: 8}},
 			want: Snapshot{
 				State: StateDegraded, Configured: cpuLimit(t, 50), LogicalCPUs: 8, TargetCPUs: 4, ActiveQuota: quotaSet(4),
 				EffectiveQuota: quotaSet(3), Err: errBackend,
 			},
 		},
 		{
-			name: "unsupported", s: controllerStatus{last: passResult{err: unsupported, activeQuota: quotaSet(4), effectiveQuota: quotaSet(3), logicalCPUs: 8}},
-			req: cpuLimit(t, 50),
+			name: "unsupported", s: controllerStatus{req: cpuLimit(t, 50), last: passResult{err: unsupported, ins: quotas, logicalCPUs: 8}},
 			want: Snapshot{
 				State: StateUnsupported, Configured: cpuLimit(t, 50), LogicalCPUs: 8, TargetCPUs: 4, ActiveQuota: quotaSet(4),
-				EffectiveQuota: quotaSet(3), Reason: "no systemd",
+				EffectiveQuota: quotaSet(3), Reason: "no CPU quota support",
 			},
 		},
 		{
-			name: "pending unlimited write", s: controllerStatus{pending: true, last: passResult{activeQuota: quotaSet(4), effectiveQuota: quotaSet(3), logicalCPUs: 8}},
-			req: limitOff, limitRequested: true,
+			name: "pending unlimited write hides the CPU count and the target",
+			s:    controllerStatus{quotaMayBeSet: true, pending: true, last: passResult{ins: quotas, logicalCPUs: 8}},
 			want: Snapshot{State: StatePending, ActiveQuota: quotaSet(4), EffectiveQuota: quotaSet(3)},
+		},
+		{
+			name: "a limit has no target until the CPU count is read",
+			s:    controllerStatus{req: cpuLimit(t, 50), pending: true},
+			want: Snapshot{State: StatePending, Configured: cpuLimit(t, 50)},
+		},
+		{
+			name: "a limit with a CPU count has its target",
+			s:    controllerStatus{req: cpuLimit(t, 50), pending: true, last: passResult{logicalCPUs: 4}},
+			want: Snapshot{State: StatePending, Configured: cpuLimit(t, 50), LogicalCPUs: 4, TargetCPUs: 2},
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			require.Equal(t, tc.want, tc.s.snapshot(tc.req, tc.limitRequested))
+			require.Equal(t, tc.want, tc.s.snapshot())
 		})
 	}
-}
-
-func TestControllerStatusTarget(t *testing.T) {
-	half := cpuLimit(t, 50)
-	withCPUs := func(logicalCPUs int) controllerStatus {
-		return controllerStatus{last: passResult{logicalCPUs: logicalCPUs}}
-	}
-
-	t.Run("no limit is 0, also before the CPU count is read", func(t *testing.T) {
-		require.Zero(t, withCPUs(0).target(limitOff))
-		require.Zero(t, withCPUs(4).target(limitOff))
-	})
-	t.Run("a limit is 0 until the CPU count is read", func(t *testing.T) {
-		require.Zero(t, withCPUs(0).target(half))
-	})
-	t.Run("a limit with a CPU count is the target", func(t *testing.T) {
-		require.Equal(t, 2.0, withCPUs(4).target(half))
-	})
 }
