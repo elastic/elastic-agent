@@ -26,7 +26,7 @@ const (
 )
 
 // passResult is what one pass found for the limit requested when the pass started. A pass is one round of backend
-// calls that checks and fixes the quota, or removes it.
+// calls that checks and fixes the quota, or sets it to unlimited.
 type passResult struct {
 	// logicalCPUs is the last logical CPU count that was read, or 0 when none was read.
 	logicalCPUs int
@@ -79,9 +79,9 @@ func (p passResult) logChange(log *logger.Logger, req limits.CPULimit, prev pass
 	// The pass failed. The first failure of a step is a warning, a repeat is a debug message.
 	if p.err != nil {
 		action := "Failed to enforce the CPU limit"
-		// With the cap off, the failed call is a removal.
+		// With the limit off, the failed call sets the quota to unlimited.
 		if !req.Enabled() {
-			action = "Failed to remove the CPU quota"
+			action = "Failed to set the CPU quota to unlimited"
 		}
 		if !prev.failed() || prev.step != p.step {
 			log.Warnw(action+", will retry", "error.message", p.err.Error())
@@ -90,7 +90,7 @@ func (p passResult) logChange(log *logger.Logger, req limits.CPULimit, prev pass
 		}
 		return
 	}
-	// With the cap off, a pass without an error has nothing more to log.
+	// With the limit off, a pass without an error has nothing more to log.
 	if !req.Enabled() {
 		return
 	}

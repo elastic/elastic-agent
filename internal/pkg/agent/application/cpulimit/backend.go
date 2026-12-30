@@ -8,25 +8,27 @@ import (
 	"context"
 )
 
-// Backend reads and changes the CPU quota of the Agent. Every method returns when its context is done. A change sent
-// before the context ended must take effect, or be cancelled, before the next call starts.
+// Backend reads and changes the CPU quota of the collectors' group, the group that runs the collection components. The
+// Agent owns that group. Every method returns when its context is done. A change sent before the context ended must
+// take effect, or be cancelled, before the next call starts.
 type Backend interface {
 	// LogicalCPUs returns the number of online logical CPUs. It is at least 1.
 	LogicalCPUs(ctx context.Context) (int, error)
-	// Inspect reads the active and the effective quota. Active is none when no quota is set.
+	// Inspect reads the active and the effective quota.
 	Inspect(ctx context.Context) (Inspection, error)
-	// Apply sets the quota to cpus CPUs.
+	// Apply sets the quota of the collectors' group to cpus CPUs.
 	Apply(ctx context.Context, cpus float64) error
-	// Remove removes the quota.
+	// Remove sets the quota of the collectors' group to unlimited. The group stays, because the components run in it.
 	Remove(ctx context.Context) error
 }
 
 // Inspection describes the active and the effective quota.
 type Inspection struct {
-	// Active is the quota set on the Agent. It is never unknown.
+	// Active is the quota that the operating system enforces on the collectors' group, not a configured value. It is
+	// none when no quota is set, and never unknown.
 	Active Quota
-	// Effective is the quota that applies to the Agent after all limits that affect it. It is unknown when it cannot be
-	// read.
+	// Effective is the lowest quota on the collectors' group and the groups above it. It is unknown when it cannot be
+	// worked out.
 	Effective Quota
 }
 

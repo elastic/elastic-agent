@@ -18,28 +18,26 @@ const (
 	// retryMinDelay is the delay before the first retry. The delay doubles up to retryMaxDelay.
 	retryMinDelay = 5 * time.Second
 	retryMaxDelay = time.Minute
-	// recheckInterval is the time between checks of an applied cap.
+	// recheckInterval is the time between checks of an applied limit.
 	recheckInterval = time.Minute
 	// backendCallTimeout limits one backend call.
 	backendCallTimeout = 30 * time.Second
-	// stopRemoveTimeout limits the quota removal when Run stops.
-	stopRemoveTimeout = 5 * time.Second
 )
 
-// Controller keeps the CPU quota of the Agent matching the latest requested CPU limit. It removes the quota when the
-// cap goes off or Run stops, but only if a pass has seen or written one.
+// Controller keeps the CPU quota of the collectors' group matching the latest requested CPU limit. When the limit goes
+// off after a limit was requested, it sets the quota to unlimited.
 type Controller struct {
 	log     *logger.Logger
 	backend Backend
 	// wakeCh holds at most one pending request for a pass.
 	wakeCh chan struct{}
 
-	// mu guards mayRemove, req, gen, status and retryDelay.
+	// mu guards limitRequested, req, gen, status and retryDelay.
 	mu sync.Mutex
-	// mayRemove is true when a quota may exist: a pass has seen or written one, and no removal has succeeded since.
-	mayRemove bool
+	// limitRequested is true from a request for a limit until the quota is set to unlimited with no limit requested.
+	limitRequested bool
 
-	// req is the latest requested limit. The zero value means no cap.
+	// req is the latest requested limit. The zero value means no limit.
 	req limits.CPULimit
 	// gen counts the changes of req. A pass is stale when gen changed or the context of Run is done.
 	gen    uint64
@@ -73,7 +71,11 @@ func (c *Controller) Set(req limits.CPULimit) {
 		c.gen++
 		c.retryDelay = 0
 		c.req = req
-		c.status.startRequest()
+		// The last result, with its error, stays until the pass for req records its own.
+		c.status.pending = true
+	}
+	if req.Enabled() {
+		c.limitRequested = true
 	}
 
 	c.publishLocked()
@@ -87,11 +89,11 @@ func (c *Controller) Set(req limits.CPULimit) {
 	}
 }
 
-// Snapshot returns the current state of the CPU cap.
+// Snapshot returns the current state of the CPU limit.
 func (c *Controller) Snapshot() Snapshot {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.status.snapshot(c.req, c.mayRemove)
+	return c.status.snapshot(c.req, c.limitRequested)
 }
 
 // Updates returns a channel that holds the newest Snapshot. A newer Snapshot replaces an unread one. It is meant for one
@@ -100,16 +102,14 @@ func (c *Controller) Updates() <-chan Snapshot {
 	return c.updatesCh
 }
 
-// Initialized returns a channel that is closed when the cap is first off, confirmed, or unsupported. Until then a failing
-// cap leaves it open. Once closed, it stays closed.
+// Initialized returns a channel that is closed when the limit is first off, confirmed, or unsupported. Until then a
+// failing limit leaves it open. Once closed, it stays closed.
 func (c *Controller) Initialized() <-chan struct{} {
 	return c.initializedCh
 }
 
-// Run keeps the quota matching the request until ctx is done, then removes the quota. Call it once.
+// Run keeps the quota matching the request until ctx is done. It leaves the quota as it is when it stops. Call it once.
 func (c *Controller) Run(ctx context.Context) {
-	defer c.cleanupOnStop()
-
 	var timerC <-chan time.Time
 	for {
 		select {
@@ -131,7 +131,7 @@ func (c *Controller) Run(ctx context.Context) {
 // runPass makes the quota match the latest request. It returns the delay before the next pass, or 0 for none.
 func (c *Controller) runPass(ctx context.Context) time.Duration {
 	c.mu.Lock()
-	req, gen, mayRemove := c.req, c.gen, c.mayRemove
+	req, gen, limitRequested, prev := c.req, c.gen, c.limitRequested, c.status.last
 	// This pass handles the wakes sent before this point.
 	select {
 	case <-c.wakeCh:
@@ -140,17 +140,20 @@ func (c *Controller) runPass(ctx context.Context) time.Duration {
 	c.mu.Unlock()
 
 	switch {
-	case !req.Enabled() && !mayRemove:
+	case !req.Enabled() && !limitRequested:
+		// No limit was requested, so there is nothing to change.
 		return 0
 	case !req.Enabled():
+		// A limit was requested before, so the quota is set to unlimited.
 		return c.removePass(ctx, gen)
 	default:
-		return c.capPass(ctx, req, gen)
+		return c.limitPass(ctx, req, prev, gen)
 	}
 }
 
-// capPass makes the quota match the cap req. It returns the delay before the next pass, or 0 for none.
-func (c *Controller) capPass(ctx context.Context, req limits.CPULimit, gen uint64) time.Duration {
+// limitPass makes the quota match the limit req. prev is the result recorded before the pass. It returns the delay
+// before the next pass, or 0 for none.
+func (c *Controller) limitPass(ctx context.Context, req limits.CPULimit, prev passResult, gen uint64) time.Duration {
 	var res passResult
 	// Read the CPU count.
 	res.logicalCPUs, res.err = c.callLogicalCPUs(ctx)
@@ -170,9 +173,6 @@ func (c *Controller) capPass(ctx context.Context, req limits.CPULimit, gen uint6
 		res.err, res.step = err, stepInspect
 		return c.finishPass(ctx, gen, res)
 	}
-	if ins.Active.Kind == QuotaSet {
-		c.markMayRemove()
-	}
 	mismatchErr := ins.Active.mismatchErr(target)
 	if mismatchErr == nil {
 		return c.finishPass(ctx, gen, res)
@@ -181,15 +181,18 @@ func (c *Controller) capPass(ctx context.Context, req limits.CPULimit, gen uint6
 		return 0
 	}
 
-	// Write the quota.
+	// Write the quota. A confirmed quota that changed since is set again, and that is a warning.
 	applyErr := c.callApply(ctx, target)
-	// An unsupported Apply wrote nothing, so it does not make a quota removable.
-	if asUnsupported(applyErr) == nil {
-		c.markMayRemove()
-	}
 	if applyErr == nil {
-		c.log.Infow("Asked to set the CPU quota of the Agent",
-			"percent", req.Percent(), "logical_cpus", res.logicalCPUs, "target_cpus", target, "mismatch", mismatchErr.Error())
+		fields := []any{
+			"percent", req.Percent(), "logical_cpus", res.logicalCPUs, "target_cpus", target, "mismatch", mismatchErr.Error(),
+		}
+		if prev.matches(req) && ins.Active != prev.activeQuota {
+			c.log.Warnw("The CPU quota of the collectors' group changed after the CPU limit was applied; asked to set it again",
+				fields...)
+		} else {
+			c.log.Infow("Asked to set the CPU quota of the collectors' group to the CPU limit", fields...)
+		}
 	}
 	if !c.isCurrent(ctx, gen) {
 		return 0
@@ -213,21 +216,22 @@ func (c *Controller) capPass(ctx context.Context, req limits.CPULimit, gen uint6
 	return c.finishPass(ctx, gen, res)
 }
 
-// removePass removes the quota. It returns the delay before the next pass, or 0 for none.
+// removePass sets the quota to unlimited. It returns the delay before the next pass, or 0 for none.
 func (c *Controller) removePass(ctx context.Context, gen uint64) time.Duration {
 	if !c.startChange(ctx, gen) {
 		return 0
 	}
 	var res passResult
 	err := c.callRemove(ctx)
-	if unsupported := asUnsupported(err); unsupported != nil {
-		// A quota may still exist, so this is a failure.
-		err = fmt.Errorf("the CPU quota cannot be removed on this host: %s", unsupported.Reason)
-	}
-	if err == nil {
-		c.log.Info("Asked to remove the CPU quota of the Agent because the CPU limit is off")
+	switch {
+	case err == nil:
+		c.log.Info("Asked to set the CPU quota of the collectors' group to unlimited because the CPU limit is off")
 		c.recordRemoval()
-	} else {
+	case asUnsupported(err) != nil:
+		// The host cannot enforce a limit, so there is no quota to set to unlimited.
+		res.err = err
+		c.recordRemoval()
+	default:
 		res.err, res.step = err, stepRemove
 	}
 	return c.finishPass(ctx, gen, res)
@@ -259,7 +263,7 @@ func (c *Controller) callRemove(ctx context.Context) error {
 	callCtx, cancel := context.WithTimeout(ctx, backendCallTimeout)
 	defer cancel()
 	if err := c.backend.Remove(callCtx); err != nil {
-		return fmt.Errorf("failed to remove the CPU quota: %w", err)
+		return fmt.Errorf("failed to set the CPU quota to unlimited: %w", err)
 	}
 	return nil
 }
@@ -304,50 +308,16 @@ func (c *Controller) startChange(ctx context.Context, gen uint64) bool {
 	return true
 }
 
-// markMayRemove records that a quota may exist, and publishes the snapshot when that is new.
-func (c *Controller) markMayRemove() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.mayRemove {
-		c.mayRemove = true
-		c.publishLocked()
-	}
-}
-
-// recordRemoval records that the quota is removed.
+// recordRemoval records that the quota is unlimited, also when the pass became stale.
 func (c *Controller) recordRemoval() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.mayRemove = false
+	// A limit requested during the removal may still need a removal later.
+	if !c.req.Enabled() {
+		c.limitRequested = false
+	}
 	c.status.last.activeQuota, c.status.last.effectiveQuota = Quota{}, Quota{}
 	c.publishLocked()
-}
-
-// cleanupOnStop removes the quota when Run stops.
-func (c *Controller) cleanupOnStop() {
-	c.mu.Lock()
-	mayRemove := c.mayRemove
-	c.mu.Unlock()
-	if !mayRemove {
-		return
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), stopRemoveTimeout)
-	defer cancel()
-	// A quota may still exist, so an UnsupportedError is a failure.
-	if err := c.callRemove(ctx); err != nil {
-		c.log.Warnw("Failed to remove the CPU quota when stopping", "error.message", err.Error())
-		return
-	}
-	c.log.Info("Asked to remove the CPU quota of the Agent because the Agent stops")
-
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.mayRemove = false
-	// With a cap still requested, the Snapshot keeps the quotas that the last pass read.
-	if !c.req.Enabled() {
-		c.status.record(passResult{})
-		c.publishLocked()
-	}
 }
 
 // finishPass records and logs res unless the pass is stale, and returns the delay before the next pass.
@@ -381,7 +351,7 @@ func (c *Controller) recordPass(
 
 	c.markInitialized()
 	c.retryDelay = 0
-	// An applied cap needs regular checks.
+	// An applied limit needs regular checks.
 	if req.Enabled() && res.unsupported() == nil {
 		return req, prev, recheckInterval, true
 	}
@@ -394,7 +364,7 @@ func (c *Controller) publishLocked() {
 	case <-c.updatesCh:
 	default:
 	}
-	c.updatesCh <- c.status.snapshot(c.req, c.mayRemove)
+	c.updatesCh <- c.status.snapshot(c.req, c.limitRequested)
 }
 
 func (c *Controller) markInitialized() {

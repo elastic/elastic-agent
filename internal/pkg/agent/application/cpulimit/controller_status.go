@@ -15,13 +15,6 @@ type controllerStatus struct {
 	pending bool
 }
 
-// startRequest marks a new request as pending and clears the old error. The quotas and the CPU count stay, because
-// they describe the host.
-func (s *controllerStatus) startRequest() {
-	s.pending = true
-	s.last.err, s.last.step, s.last.fix = nil, "", nil
-}
-
 // record stores a finished pass. The last CPU count stays when the pass did not read one.
 func (s *controllerStatus) record(res passResult) {
 	if res.logicalCPUs == 0 {
@@ -32,9 +25,9 @@ func (s *controllerStatus) record(res passResult) {
 }
 
 // snapshot returns the Snapshot for req. A disabled Snapshot hides the stored values, because they can be old.
-func (s controllerStatus) snapshot(req limits.CPULimit, mayRemove bool) Snapshot {
+func (s controllerStatus) snapshot(req limits.CPULimit, limitRequested bool) Snapshot {
 	snap := Snapshot{
-		State:      s.state(req, mayRemove),
+		State:      s.state(req, limitRequested),
 		Configured: req,
 		TargetCPUs: s.target(req),
 	}
@@ -53,11 +46,11 @@ func (s controllerStatus) snapshot(req limits.CPULimit, mayRemove bool) Snapshot
 	return snap
 }
 
-// state returns the State for req. The order of the cases matters: a failure or an unsupported host stays shown while
-// a pass for the same request runs.
-func (s controllerStatus) state(req limits.CPULimit, mayRemove bool) State {
+// state returns the State for req. The first matching case decides: a failure or an unsupported host stays shown while
+// a pass runs, also a pass for a new request.
+func (s controllerStatus) state(req limits.CPULimit, limitRequested bool) State {
 	switch {
-	case !req.Enabled() && !mayRemove:
+	case !req.Enabled() && !limitRequested:
 		return StateDisabled
 	case s.last.failed():
 		return StateDegraded
@@ -72,8 +65,8 @@ func (s controllerStatus) state(req limits.CPULimit, mayRemove bool) State {
 	}
 }
 
-// target returns the CPUs that req asks for with the last logical CPU count. It is 0 without a cap, and while the count
-// was never read.
+// target returns the CPUs that req asks for with the last logical CPU count. It is 0 without a limit, and while the
+// count was never read.
 func (s controllerStatus) target(req limits.CPULimit) float64 {
 	if !req.Enabled() || s.last.logicalCPUs == 0 {
 		return 0

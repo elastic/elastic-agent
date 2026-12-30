@@ -17,9 +17,9 @@ import (
 func TestControllerStatusState(t *testing.T) {
 	unsupported := &UnsupportedError{Reason: "no systemd"}
 	cases := []struct {
-		enabled, mayRemove, pending bool
-		err                         error
-		want                        State
+		enabled, limitRequested, pending bool
+		err                              error
+		want                             State
 	}{
 		{false, false, false, nil, StateDisabled},
 		{false, false, false, errBackend, StateDisabled},
@@ -47,27 +47,16 @@ func TestControllerStatusState(t *testing.T) {
 		{true, true, true, unsupported, StateUnsupported},
 	}
 	for _, tc := range cases {
-		name := fmt.Sprintf("enabled=%t mayRemove=%t pending=%t err=%v", tc.enabled, tc.mayRemove, tc.pending, tc.err)
+		name := fmt.Sprintf("enabled=%t limitRequested=%t pending=%t err=%v", tc.enabled, tc.limitRequested, tc.pending, tc.err)
 		t.Run(name, func(t *testing.T) {
 			var req limits.CPULimit
 			if tc.enabled {
 				req = cpuLimit(t, 50)
 			}
 			s := controllerStatus{pending: tc.pending, last: passResult{err: tc.err}}
-			require.Equal(t, tc.want, s.state(req, tc.mayRemove))
+			require.Equal(t, tc.want, s.state(req, tc.limitRequested))
 		})
 	}
-}
-
-func TestControllerStatusStartRequest(t *testing.T) {
-	s := controllerStatus{last: passResult{
-		err: errBackend, step: stepApply, fix: &quotaFix{}, activeQuota: quotaSet(4),
-		effectiveQuota: quotaSet(3), logicalCPUs: 8,
-	}}
-	s.startRequest()
-	require.Equal(t, controllerStatus{pending: true, last: passResult{
-		activeQuota: quotaSet(4), effectiveQuota: quotaSet(3), logicalCPUs: 8,
-	}}, s, "only pending and the error change")
 }
 
 func TestControllerStatusRecord(t *testing.T) {
@@ -91,7 +80,7 @@ func TestControllerStatusSnapshotHidesOldValues(t *testing.T) {
 	s := controllerStatus{pending: true, last: passResult{
 		err: errBackend, activeQuota: quotaSet(4), effectiveQuota: quotaSet(3), logicalCPUs: 8,
 	}}
-	require.Equal(t, Snapshot{State: StateDisabled}, s.snapshot(capOff, false))
+	require.Equal(t, Snapshot{State: StateDisabled}, s.snapshot(limitOff, false))
 	require.Equal(t, controllerStatus{pending: true, last: passResult{
 		err: errBackend, activeQuota: quotaSet(4), effectiveQuota: quotaSet(3), logicalCPUs: 8,
 	}}, s, "only the snapshot hides the values")
@@ -100,11 +89,11 @@ func TestControllerStatusSnapshotHidesOldValues(t *testing.T) {
 func TestControllerStatusSnapshotErrOnlyWhenDegraded(t *testing.T) {
 	unsupported := &UnsupportedError{Reason: "no systemd"}
 	cases := []struct {
-		name      string
-		s         controllerStatus
-		req       limits.CPULimit
-		mayRemove bool
-		want      Snapshot
+		name           string
+		s              controllerStatus
+		req            limits.CPULimit
+		limitRequested bool
+		want           Snapshot
 	}{
 		{
 			name: "degraded", s: controllerStatus{last: passResult{err: errBackend, activeQuota: quotaSet(4), effectiveQuota: quotaSet(3), logicalCPUs: 8}},
@@ -124,13 +113,13 @@ func TestControllerStatusSnapshotErrOnlyWhenDegraded(t *testing.T) {
 		},
 		{
 			name: "pending removal", s: controllerStatus{pending: true, last: passResult{activeQuota: quotaSet(4), effectiveQuota: quotaSet(3), logicalCPUs: 8}},
-			req: capOff, mayRemove: true,
+			req: limitOff, limitRequested: true,
 			want: Snapshot{State: StatePending, ActiveQuota: quotaSet(4), EffectiveQuota: quotaSet(3)},
 		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			require.Equal(t, tc.want, tc.s.snapshot(tc.req, tc.mayRemove))
+			require.Equal(t, tc.want, tc.s.snapshot(tc.req, tc.limitRequested))
 		})
 	}
 }
@@ -141,14 +130,14 @@ func TestControllerStatusTarget(t *testing.T) {
 		return controllerStatus{last: passResult{logicalCPUs: logicalCPUs}}
 	}
 
-	t.Run("no cap is 0, also before the CPU count is read", func(t *testing.T) {
-		require.Zero(t, withCPUs(0).target(capOff))
-		require.Zero(t, withCPUs(4).target(capOff))
+	t.Run("no limit is 0, also before the CPU count is read", func(t *testing.T) {
+		require.Zero(t, withCPUs(0).target(limitOff))
+		require.Zero(t, withCPUs(4).target(limitOff))
 	})
-	t.Run("a cap is 0 until the CPU count is read", func(t *testing.T) {
+	t.Run("a limit is 0 until the CPU count is read", func(t *testing.T) {
 		require.Zero(t, withCPUs(0).target(half))
 	})
-	t.Run("a cap with a CPU count is the target", func(t *testing.T) {
+	t.Run("a limit with a CPU count is the target", func(t *testing.T) {
 		require.Equal(t, 2.0, withCPUs(4).target(half))
 	})
 }
