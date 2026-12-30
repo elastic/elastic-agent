@@ -19,7 +19,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/iam v1.72.2
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.2
 	github.com/aws/smithy-go v1.31.2
-	github.com/elastic/beats/v7 v7.0.0-alpha2.0.20261228140458-a83ca009b489
+	github.com/elastic/beats/v7 v7.0.0-alpha2.0.20261229195244-7b5a944bbd2a
 	github.com/elastic/elastic-agent v0.0.0-00010101000000-000000000000
 	github.com/elastic/elastic-agent-client/v7 v7.20.0
 	github.com/elastic/mock-es v0.0.0-20260210135402-3276c233eeeb
@@ -816,9 +816,9 @@ require (
 	gopkg.in/ini.v1 v1.68.0 // indirect
 	gopkg.in/yaml.v2 v2.4.0 // indirect
 	howett.net/plist v1.0.2-0.20261103220614-57dc085d2783 // indirect
-	k8s.io/api v0.37.3 // indirect
-	k8s.io/apimachinery v0.37.3 // indirect
-	k8s.io/client-go v0.37.3 // indirect
+	k8s.io/api v0.37.4 // indirect
+	k8s.io/apimachinery v0.37.4 // indirect
+	k8s.io/client-go v0.37.4 // indirect
 	k8s.io/klog/v2 v2.140.0 // indirect
 	k8s.io/kube-openapi v0.0.0-20260821135717-be32def86098 // indirect
 	k8s.io/kubelet v0.37.2 // indirect

@@ -787,7 +787,7 @@ Contents of probable licence file $GOMODCACHE/github.com/dolmen-go/contextio@v1.
 
 --------------------------------------------------------------------------------
 Dependency : github.com/elastic/beats/v7
-Version: v7.0.0-alpha2.0.20261228140458-a83ca009b489
+Version: v7.0.0-alpha2.0.20261229195244-7b5a944bbd2a
 Licence type (autodetected): Elastic
 --------------------------------------------------------------------------------
 
@@ -9416,11 +9416,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 --------------------------------------------------------------------------------
 Dependency : k8s.io/api
-Version: v0.37.3
+Version: v0.37.4
 Licence type (autodetected): Apache-2.0
 --------------------------------------------------------------------------------
 
-Contents of probable licence file $GOMODCACHE/k8s.io/api@v0.37.3/LICENSE:
+Contents of probable licence file $GOMODCACHE/k8s.io/api@v0.37.4/LICENSE:
 
 
                                  Apache License
@@ -9628,11 +9628,11 @@ Contents of probable licence file $GOMODCACHE/k8s.io/api@v0.37.3/LICENSE:
 
 --------------------------------------------------------------------------------
 Dependency : k8s.io/apimachinery
-Version: v0.37.3
+Version: v0.37.4
 Licence type (autodetected): Apache-2.0
 --------------------------------------------------------------------------------
 
-Contents of probable licence file $GOMODCACHE/k8s.io/apimachinery@v0.37.3/LICENSE:
+Contents of probable licence file $GOMODCACHE/k8s.io/apimachinery@v0.37.4/LICENSE:
 
 
                                  Apache License
@@ -9840,11 +9840,11 @@ Contents of probable licence file $GOMODCACHE/k8s.io/apimachinery@v0.37.3/LICENS
 
 --------------------------------------------------------------------------------
 Dependency : k8s.io/client-go
-Version: v0.37.3
+Version: v0.37.4
 Licence type (autodetected): Apache-2.0
 --------------------------------------------------------------------------------
 
-Contents of probable licence file $GOMODCACHE/k8s.io/client-go@v0.37.3/LICENSE:
+Contents of probable licence file $GOMODCACHE/k8s.io/client-go@v0.37.4/LICENSE:
 
 
                                  Apache License
