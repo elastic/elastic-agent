@@ -11,7 +11,7 @@ import (
 // controllerStatus is what the latest recorded pass found, plus whether a result is pending.
 type controllerStatus struct {
 	last passResult
-	// pending is true from a new request until a pass for it ends, and while a pass changes or removes the quota.
+	// pending is true from a new request until a pass for it ends, and while a pass changes the quota.
 	pending bool
 }
 

@@ -23,14 +23,14 @@ type fakeBackend struct {
 	// overlapped is true once two calls ran at the same time.
 	overlapped bool
 
-	// The keys are the kinds of call: "cpus", "inspect", "apply" or "remove".
+	// The keys are the kinds of call: "cpus", "inspect", "apply" or "unlimited".
 	errs    map[string]error
 	counts  map[string]int
 	blocked map[string]blockedCall
 
-	onInspect func(ctx context.Context) (Inspection, error)
-	onApply   func(ctx context.Context, cpus float64) error
-	onRemove  func(ctx context.Context) error
+	onInspect      func(ctx context.Context) (Inspection, error)
+	onApply        func(ctx context.Context, cpus float64) error
+	onSetUnlimited func(ctx context.Context) error
 }
 
 type blockedCall struct {
@@ -173,13 +173,13 @@ func (f *fakeBackend) Apply(ctx context.Context, cpus float64) error {
 	return nil
 }
 
-func (f *fakeBackend) Remove(ctx context.Context) error {
+func (f *fakeBackend) SetUnlimited(ctx context.Context) error {
 	defer f.leave()
-	if err := f.enter(ctx, "remove", "remove"); err != nil {
+	if err := f.enter(ctx, "unlimited", "unlimited"); err != nil {
 		return err
 	}
-	if f.onRemove != nil {
-		return f.onRemove(ctx)
+	if f.onSetUnlimited != nil {
+		return f.onSetUnlimited(ctx)
 	}
 	f.setActive(quotaNone)
 	return nil

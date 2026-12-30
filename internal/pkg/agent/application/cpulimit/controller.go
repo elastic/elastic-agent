@@ -145,7 +145,7 @@ func (c *Controller) runPass(ctx context.Context) time.Duration {
 		return 0
 	case !req.Enabled():
 		// A limit was requested before, so the quota is set to unlimited.
-		return c.removePass(ctx, gen)
+		return c.unlimitedPass(ctx, gen)
 	default:
 		return c.limitPass(ctx, req, prev, gen)
 	}
@@ -156,10 +156,13 @@ func (c *Controller) runPass(ctx context.Context) time.Duration {
 func (c *Controller) limitPass(ctx context.Context, req limits.CPULimit, prev passResult, gen uint64) time.Duration {
 	var res passResult
 	// Read the CPU count.
-	res.logicalCPUs, res.err = c.callLogicalCPUs(ctx)
+	res.logicalCPUs, res.err = callBackend(ctx, "failed to read the logical CPU count", c.backend.LogicalCPUs)
+	if res.err == nil && res.logicalCPUs < 1 {
+		res.err = fmt.Errorf("invalid logical CPU count %d", res.logicalCPUs)
+		res.logicalCPUs = 0
+	}
 	if res.err != nil {
-		res.step = stepCPUs
-		return c.finishPass(ctx, gen, res)
+		return c.finishPass(ctx, gen, res, false)
 	}
 	target := targetCPUs(req, res.logicalCPUs)
 	if !c.isCurrent(ctx, gen) {
@@ -167,22 +170,24 @@ func (c *Controller) limitPass(ctx context.Context, req limits.CPULimit, prev pa
 	}
 
 	// Read the quota. Stop here when it already matches.
-	ins, err := c.callInspect(ctx)
+	ins, err := callBackend(ctx, "failed to inspect the CPU quota", c.backend.Inspect)
 	res.activeQuota, res.effectiveQuota = ins.Active, ins.Effective
 	if err != nil {
-		res.err, res.step = err, stepInspect
-		return c.finishPass(ctx, gen, res)
+		res.err = err
+		return c.finishPass(ctx, gen, res, false)
 	}
 	mismatchErr := ins.Active.mismatchErr(target)
 	if mismatchErr == nil {
-		return c.finishPass(ctx, gen, res)
+		return c.finishPass(ctx, gen, res, false)
 	}
 	if !c.startChange(ctx, gen) {
 		return 0
 	}
 
-	// Write the quota. A confirmed quota that changed since is set again, and that is a warning.
-	applyErr := c.callApply(ctx, target)
+	// Write the quota. A quota that matched this request before and changed since is set again, and that is a warning.
+	_, applyErr := callBackend(ctx, "failed to change the CPU quota", func(ctx context.Context) (struct{}, error) {
+		return struct{}{}, c.backend.Apply(ctx, target)
+	})
 	if applyErr == nil {
 		fields := []any{
 			"percent", req.Percent(), "logical_cpus", res.logicalCPUs, "target_cpus", target, "mismatch", mismatchErr.Error(),
@@ -195,11 +200,12 @@ func (c *Controller) limitPass(ctx context.Context, req limits.CPULimit, prev pa
 		}
 	}
 	if !c.isCurrent(ctx, gen) {
-		return 0
+		// finishPass drops the stale result and marks the recorded quota unknown.
+		return c.finishPass(ctx, gen, res, true)
 	}
 
 	// Read the quota again to check the result.
-	ins, err = c.callInspect(ctx)
+	ins, err = callBackend(ctx, "failed to inspect the CPU quota", c.backend.Inspect)
 	res.activeQuota, res.effectiveQuota = ins.Active, ins.Effective
 	if err == nil {
 		err = ins.Active.mismatchErr(target)
@@ -207,86 +213,48 @@ func (c *Controller) limitPass(ctx context.Context, req limits.CPULimit, prev pa
 	// The check decides: a matching quota is applied whatever Apply returned.
 	switch {
 	case err == nil:
-		res.fix = &quotaFix{applyErr: applyErr}
+		// Apply failed, but the quota is right.
+		if applyErr != nil {
+			c.log.Warnw("The CPU quota is as expected although the change failed", "error.message", applyErr.Error())
+		}
 	case applyErr != nil:
-		res.err, res.step = fmt.Errorf("%w; %w", applyErr, err), stepApply
+		res.err = fmt.Errorf("%w; %w", applyErr, err)
 	default:
-		res.err, res.step = err, stepVerify
+		res.err = err
 	}
-	return c.finishPass(ctx, gen, res)
+	return c.finishPass(ctx, gen, res, true)
 }
 
-// removePass sets the quota to unlimited. It returns the delay before the next pass, or 0 for none.
-func (c *Controller) removePass(ctx context.Context, gen uint64) time.Duration {
+// unlimitedPass sets the quota to unlimited. It returns the delay before the next pass, or 0 for none.
+func (c *Controller) unlimitedPass(ctx context.Context, gen uint64) time.Duration {
 	if !c.startChange(ctx, gen) {
 		return 0
 	}
 	var res passResult
-	err := c.callRemove(ctx)
+	_, res.err = callBackend(ctx, "failed to set the CPU quota to unlimited", func(ctx context.Context) (struct{}, error) {
+		return struct{}{}, c.backend.SetUnlimited(ctx)
+	})
 	switch {
-	case err == nil:
+	case res.err == nil:
 		c.log.Info("Asked to set the CPU quota of the collectors' group to unlimited because the CPU limit is off")
-		c.recordRemoval()
-	case asUnsupported(err) != nil:
+		c.recordUnlimited()
+	case res.unsupported() != nil:
 		// The host cannot enforce a limit, so there is no quota to set to unlimited.
-		res.err = err
-		c.recordRemoval()
-	default:
-		res.err, res.step = err, stepRemove
+		c.recordUnlimited()
 	}
-	return c.finishPass(ctx, gen, res)
+	return c.finishPass(ctx, gen, res, false)
 }
 
-func (c *Controller) callApply(ctx context.Context, cpus float64) error {
+// callBackend runs one backend call with a timeout and adds msg to its error.
+func callBackend[T any](ctx context.Context, msg string, call func(context.Context) (T, error)) (T, error) {
 	callCtx, cancel := context.WithTimeout(ctx, backendCallTimeout)
 	defer cancel()
-	if err := c.backend.Apply(callCtx, cpus); err != nil {
-		return fmt.Errorf("failed to change the CPU quota: %w", err)
-	}
-	return nil
-}
-
-func (c *Controller) callLogicalCPUs(ctx context.Context) (int, error) {
-	callCtx, cancel := context.WithTimeout(ctx, backendCallTimeout)
-	defer cancel()
-	logicalCPUs, err := c.backend.LogicalCPUs(callCtx)
+	v, err := call(callCtx)
 	if err != nil {
-		return 0, fmt.Errorf("failed to read the logical CPU count: %w", err)
+		var zero T
+		return zero, fmt.Errorf("%s: %w", msg, err)
 	}
-	if logicalCPUs < 1 {
-		return 0, fmt.Errorf("invalid logical CPU count %d", logicalCPUs)
-	}
-	return logicalCPUs, nil
-}
-
-func (c *Controller) callRemove(ctx context.Context) error {
-	callCtx, cancel := context.WithTimeout(ctx, backendCallTimeout)
-	defer cancel()
-	if err := c.backend.Remove(callCtx); err != nil {
-		return fmt.Errorf("failed to set the CPU quota to unlimited: %w", err)
-	}
-	return nil
-}
-
-// callInspect calls Backend.Inspect and rejects an invalid Active quota.
-func (c *Controller) callInspect(ctx context.Context) (Inspection, error) {
-	callCtx, cancel := context.WithTimeout(ctx, backendCallTimeout)
-	defer cancel()
-	ins, err := c.backend.Inspect(callCtx)
-	if err != nil {
-		return Inspection{}, fmt.Errorf("failed to inspect the CPU quota: %w", err)
-	}
-	if ins.Active.Kind != QuotaNone && ins.Active.Kind != QuotaSet {
-		return Inspection{}, fmt.Errorf("failed to inspect the CPU quota: invalid kind %q", ins.Active.Kind.Name())
-	}
-	if !ins.Active.validCPUs() {
-		return Inspection{}, fmt.Errorf("failed to inspect the CPU quota: invalid number of CPUs %v", ins.Active.CPUs)
-	}
-	if (ins.Effective.Kind != QuotaNone && ins.Effective.Kind != QuotaSet) || !ins.Effective.validCPUs() {
-		// The effective quota is only shown, so a bad value is not a failure.
-		ins.Effective = Quota{}
-	}
-	return ins, nil
+	return v, nil
 }
 
 // isCurrent reports whether the pass of gen is not stale.
@@ -308,11 +276,12 @@ func (c *Controller) startChange(ctx context.Context, gen uint64) bool {
 	return true
 }
 
-// recordRemoval records that the quota is unlimited, also when the pass became stale.
-func (c *Controller) recordRemoval() {
+// recordUnlimited records that the quota was set to unlimited, also when the pass became stale. The recorded quota
+// becomes unknown, because the next pass reads it again.
+func (c *Controller) recordUnlimited() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	// A limit requested during the removal may still need a removal later.
+	// A limit requested during the write may still need an unlimited quota later.
 	if !c.req.Enabled() {
 		c.limitRequested = false
 	}
@@ -320,9 +289,10 @@ func (c *Controller) recordRemoval() {
 	c.publishLocked()
 }
 
-// finishPass records and logs res unless the pass is stale, and returns the delay before the next pass.
-func (c *Controller) finishPass(ctx context.Context, gen uint64, res passResult) time.Duration {
-	req, prev, wait, current := c.recordPass(ctx, gen, res)
+// finishPass records and logs res unless the pass is stale, and returns the delay before the next pass. wrote tells
+// that the pass called Apply.
+func (c *Controller) finishPass(ctx context.Context, gen uint64, res passResult, wrote bool) time.Duration {
+	req, prev, wait, current := c.recordPass(ctx, gen, res, wrote)
 	if current {
 		res.logChange(c.log, req, prev)
 	}
@@ -331,12 +301,20 @@ func (c *Controller) finishPass(ctx context.Context, gen uint64, res passResult)
 
 // recordPass records and publishes res unless the pass is stale. It also returns the result recorded before res.
 func (c *Controller) recordPass(
-	ctx context.Context, gen uint64, res passResult,
+	ctx context.Context, gen uint64, res passResult, wrote bool,
 ) (req limits.CPULimit, prev passResult, wait time.Duration, current bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	// Ignore a stale result.
-	if ctx.Err() != nil || gen != c.gen {
+	if ctx.Err() != nil {
+		return limits.CPULimit{}, passResult{}, 0, false
+	}
+	// Ignore a stale result. When the stale pass wrote a quota, the recorded quota becomes unknown, so the next pass
+	// does not take that write for a change made by someone else.
+	if gen != c.gen {
+		if wrote {
+			c.status.last.activeQuota, c.status.last.effectiveQuota = Quota{}, Quota{}
+			c.publishLocked()
+		}
 		return limits.CPULimit{}, passResult{}, 0, false
 	}
 

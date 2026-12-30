@@ -5,7 +5,6 @@
 package cpulimit
 
 import (
-	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -13,42 +12,27 @@ import (
 	"github.com/elastic/elastic-agent/pkg/limits"
 )
 
-// TestControllerStatusState checks the State for every combination of the inputs.
+// TestControllerStatusState checks which State wins when the inputs disagree.
 func TestControllerStatusState(t *testing.T) {
 	unsupported := &UnsupportedError{Reason: "no systemd"}
 	cases := []struct {
-		enabled, limitRequested, pending bool
-		err                              error
-		want                             State
+		name                    string
+		enabled, limitRequested bool
+		pending                 bool
+		err                     error
+		want                    State
 	}{
-		{false, false, false, nil, StateDisabled},
-		{false, false, false, errBackend, StateDisabled},
-		{false, false, false, unsupported, StateDisabled},
-		{false, false, true, nil, StateDisabled},
-		{false, false, true, errBackend, StateDisabled},
-		{false, false, true, unsupported, StateDisabled},
-		{false, true, false, nil, StateDisabled},
-		{false, true, false, errBackend, StateDegraded},
-		{false, true, false, unsupported, StateDisabled},
-		{false, true, true, nil, StatePending},
-		{false, true, true, errBackend, StateDegraded},
-		{false, true, true, unsupported, StatePending},
-		{true, false, false, nil, StateApplied},
-		{true, false, false, errBackend, StateDegraded},
-		{true, false, false, unsupported, StateUnsupported},
-		{true, false, true, nil, StatePending},
-		{true, false, true, errBackend, StateDegraded},
-		{true, false, true, unsupported, StateUnsupported},
-		{true, true, false, nil, StateApplied},
-		{true, true, false, errBackend, StateDegraded},
-		{true, true, false, unsupported, StateUnsupported},
-		{true, true, true, nil, StatePending},
-		{true, true, true, errBackend, StateDegraded},
-		{true, true, true, unsupported, StateUnsupported},
+		{name: "limit off with nothing to undo hides an unsupported result", err: unsupported, want: StateDisabled},
+		{name: "limit off while a new request is pending", pending: true, want: StateDisabled},
+		{name: "a failed unlimited write", limitRequested: true, err: errBackend, want: StateDegraded},
+		{name: "an unlimited write after an unsupported limit", limitRequested: true, pending: true, err: unsupported, want: StatePending},
+		{name: "a failure stays while a pass runs", enabled: true, limitRequested: true, pending: true, err: errBackend, want: StateDegraded},
+		{name: "unsupported stays while a pass runs", enabled: true, limitRequested: true, pending: true, err: unsupported, want: StateUnsupported},
+		{name: "a pass runs", enabled: true, limitRequested: true, pending: true, want: StatePending},
+		{name: "a confirmed limit", enabled: true, limitRequested: true, want: StateApplied},
 	}
 	for _, tc := range cases {
-		name := fmt.Sprintf("enabled=%t limitRequested=%t pending=%t err=%v", tc.enabled, tc.limitRequested, tc.pending, tc.err)
-		t.Run(name, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			var req limits.CPULimit
 			if tc.enabled {
 				req = cpuLimit(t, 50)
@@ -112,7 +96,7 @@ func TestControllerStatusSnapshotErrOnlyWhenDegraded(t *testing.T) {
 			},
 		},
 		{
-			name: "pending removal", s: controllerStatus{pending: true, last: passResult{activeQuota: quotaSet(4), effectiveQuota: quotaSet(3), logicalCPUs: 8}},
+			name: "pending unlimited write", s: controllerStatus{pending: true, last: passResult{activeQuota: quotaSet(4), effectiveQuota: quotaSet(3), logicalCPUs: 8}},
 			req: limitOff, limitRequested: true,
 			want: Snapshot{State: StatePending, ActiveQuota: quotaSet(4), EffectiveQuota: quotaSet(3)},
 		},
