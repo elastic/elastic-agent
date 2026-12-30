@@ -35,7 +35,7 @@ func TestQuotaMismatchErr(t *testing.T) {
 		wantErr string
 	}{
 		{name: "no quota", quota: Quota{Kind: QuotaNone}, target: 0.05, wantErr: "no CPU quota is set, expected 0.05 CPUs"},
-		{name: "unknown quota", quota: Quota{}, target: 4, wantErr: "no CPU quota is set, expected 4 CPUs"},
+		{name: "unknown quota", quota: Quota{}, target: 4, wantErr: "the CPU quota is unknown, expected 4 CPUs"},
 		{name: "matching quota", quota: Quota{Kind: QuotaSet, CPUs: 4.016}, target: 4},
 		{name: "quota outside the tolerance", quota: Quota{Kind: QuotaSet, CPUs: 2}, target: 1.6, wantErr: "the CPU quota is 2 CPUs, expected 1.6 CPUs"},
 		{name: "difference at the third decimal", quota: Quota{Kind: QuotaSet, CPUs: 0.051}, target: 0.05, wantErr: "the CPU quota is 0.051 CPUs, expected 0.05 CPUs"},
@@ -61,7 +61,8 @@ func TestSnapshotEqual(t *testing.T) {
 	base := Snapshot{
 		State:          StateDegraded,
 		Configured:     half,
-		TargetQuota:    Quota{Kind: QuotaSet, CPUs: 2},
+		LogicalCPUs:    4,
+		TargetCPUs:     2,
 		ActiveQuota:    Quota{Kind: QuotaSet, CPUs: 2},
 		EffectiveQuota: Quota{Kind: QuotaSet, CPUs: 2},
 		Err:            errors.New("quota mismatch"),
@@ -84,15 +85,11 @@ func TestSnapshotEqual(t *testing.T) {
 		{name: "no errors", a: changed(func(s *Snapshot) { s.Err = nil }), b: changed(func(s *Snapshot) { s.Err = nil }), equal: true},
 		{name: "state", a: base, b: changed(func(s *Snapshot) { s.State = StateApplied })},
 		{name: "configured", a: base, b: changed(func(s *Snapshot) { s.Configured = other })},
-		{name: "target quota", a: base, b: changed(func(s *Snapshot) { s.TargetQuota.CPUs = 3 })},
+		{name: "logical CPUs", a: base, b: changed(func(s *Snapshot) { s.LogicalCPUs = 8 })},
+		{name: "target CPUs", a: base, b: changed(func(s *Snapshot) { s.TargetCPUs = 3 })},
 		{name: "active quota", a: base, b: changed(func(s *Snapshot) { s.ActiveQuota.CPUs = 3 })},
 		{name: "effective quota", a: base, b: changed(func(s *Snapshot) { s.EffectiveQuota = Quota{} })},
 		{name: "effective quota CPUs", a: base, b: changed(func(s *Snapshot) { s.EffectiveQuota.CPUs = 1 })},
-		{
-			name: "target quota kind",
-			a:    changed(func(s *Snapshot) { s.TargetQuota = Quota{} }),
-			b:    changed(func(s *Snapshot) { s.TargetQuota = Quota{Kind: QuotaNone} }),
-		},
 		{name: "reason", a: base, b: changed(func(s *Snapshot) { s.Reason = "other reason" })},
 		{name: "error set", a: changed(func(s *Snapshot) { s.Err = nil }), b: base},
 		{name: "error cleared", a: base, b: changed(func(s *Snapshot) { s.Err = nil })},

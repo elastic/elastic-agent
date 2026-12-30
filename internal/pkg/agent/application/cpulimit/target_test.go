@@ -20,7 +20,7 @@ func TestTargetCPUs(t *testing.T) {
 		logicalCPUs int
 		exp         float64
 	}{
-		{name: "the cap is off", percent: 0, logicalCPUs: 8, exp: 0},
+		{name: "the limit is off", percent: 0, logicalCPUs: 8, exp: 0},
 		{name: "50% of 8 CPUs", percent: 50, logicalCPUs: 8, exp: 4},
 		{name: "1% of 4 CPUs is raised to the floor", percent: 1, logicalCPUs: 4, exp: 0.2},
 		{name: "1% of 200 CPUs is above the floor", percent: 1, logicalCPUs: 200, exp: 2},
@@ -44,6 +44,24 @@ func TestTargetCPUs(t *testing.T) {
 			require.Equal(t, tc.exp, targetCPUs(l, tc.logicalCPUs))
 		})
 	}
+}
+
+// TestTargetCPUsFloorOnSmallHosts checks that on a host with up to 32 logical CPUs every setting from 1 through 5 gives
+// the same target: 5% of the host. Above 32 CPUs the floor stops growing, so this no longer holds.
+func TestTargetCPUsFloorOnSmallHosts(t *testing.T) {
+	for cpus := 1; cpus <= 32; cpus++ {
+		for percent := 1; percent <= 5; percent++ {
+			var l limits.CPULimit
+			require.NoError(t, l.Unpack(float64(percent)))
+			require.InDelta(t, 0.05*float64(cpus), targetCPUs(l, cpus), 1e-9, "%d%% of %d CPUs", percent, cpus)
+		}
+	}
+
+	var one, five limits.CPULimit
+	require.NoError(t, one.Unpack(float64(1)))
+	require.NoError(t, five.Unpack(float64(5)))
+	require.Equal(t, 1.6, targetCPUs(one, 64))
+	require.InDelta(t, 3.2, targetCPUs(five, 64), 1e-9)
 }
 
 func TestWithinTolerance(t *testing.T) {

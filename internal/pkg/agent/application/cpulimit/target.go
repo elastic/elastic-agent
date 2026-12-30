@@ -17,12 +17,12 @@ const (
 	cpuFloorMaxCPUs = 32
 )
 
-// targetCPUs returns the number of CPUs the cap asks for, after the floor. The real limit can be lower, for example
+// targetCPUs returns the number of CPUs the limit asks for, after the floor. The real limit can be lower, for example
 // because of a quota on a parent group.
-// The floor keeps a low cap from leaving the Agent with too little CPU. It also applies on large hosts, by counting at
-// most 32 CPUs.
+// The floor keeps a low limit from leaving the collection components with too little CPU. It also applies on large
+// hosts, by counting at most 32 CPUs.
 // logicalCPUs is the number of online logical CPUs on the host and must be at least 1.
-// The result can be below 1, for example 0.2. It is 0 when the cap is off.
+// The result can be below 1, for example 0.2. It is 0 when the limit is off.
 func targetCPUs(limit limits.CPULimit, logicalCPUs int) float64 {
 	if !limit.Enabled() {
 		return 0

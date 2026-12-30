@@ -2,7 +2,7 @@
 // or more contributor license agreements. Licensed under the Elastic License 2.0;
 // you may not use this file except in compliance with the Elastic License 2.0.
 
-// Package cpulimit models the state of the CPU cap shared by the Agent and its components.
+// Package cpulimit models the state of the CPU limit of the collection components.
 package cpulimit
 
 import (
@@ -11,23 +11,23 @@ import (
 	"github.com/elastic/elastic-agent/pkg/limits"
 )
 
-// State is the state of the CPU cap.
+// State is the state of the CPU limit.
 type State string
 
 const (
-	// StateDisabled means no cap is requested and the controller has nothing to remove: no cap was requested in this
-	// process, or the removal has ended.
+	// StateDisabled means no limit is requested and the Agent holds no quota that needs removing. It is also the
+	// state before the first policy is read.
 	StateDisabled State = "disabled"
-	// StatePending means one of these is waiting or in progress: a first check, a change of the quota, or the first
-	// try to remove the quota after the cap is turned off. A failed removal shows StateDegraded while it is retried.
+	// StatePending means a new request is being applied or checked, a quota that differs from the target is being
+	// corrected, or the quota is being lifted, and there is no unresolved failure.
 	StatePending State = "pending"
-	// StateApplied means the requested cap is set and confirmed. It is used only while a cap is requested. A lower
-	// quota from outside the Agent may still limit the Agent more.
+	// StateApplied means the target quota is set on the collectors' group and the operating system enforces it. It is
+	// used only while a limit is requested. A lower quota on a group above the collectors' group may still limit the
+	// collection components more.
 	StateApplied State = "applied"
-	// StateUnsupported means a cap is requested but this host cannot enforce it by design.
+	// StateUnsupported means a limit is requested but this host cannot enforce it by design.
 	StateUnsupported State = "unsupported"
-	// StateDegraded means an unexpected failure is not fixed yet. This includes a failed removal of the quota after the
-	// cap is turned off.
+	// StateDegraded means an unexpected failure to apply, read, check or remove a quota is not fixed yet.
 	StateDegraded State = "degraded"
 )
 
@@ -38,7 +38,7 @@ const (
 	// QuotaUnknown means the quota is not known: it was not read, was not read yet, could not be read, or could not be
 	// worked out. It is the zero value.
 	QuotaUnknown QuotaKind = ""
-	// QuotaNone means there is no quota: a check found that none is set, or no cap is requested.
+	// QuotaNone means there is no quota: a check found that none is set on the collectors' group.
 	QuotaNone QuotaKind = "none"
 	// QuotaSet means there is a quota. Quota.CPUs holds its value.
 	QuotaSet QuotaKind = "set"
@@ -72,6 +72,8 @@ func (q Quota) CPUsOrZero() float64 {
 // mismatchErr returns nil when q is a quota of target CPUs, and an error that says what is wrong otherwise.
 func (q Quota) mismatchErr(target float64) error {
 	switch {
+	case q.Kind == QuotaUnknown:
+		return fmt.Errorf("the CPU quota is unknown, expected %.4g CPUs", target)
 	case q.Kind != QuotaSet:
 		return fmt.Errorf("no CPU quota is set, expected %.4g CPUs", target)
 	case !withinTolerance(q.CPUs, target):
@@ -81,25 +83,26 @@ func (q Quota) mismatchErr(target float64) error {
 	}
 }
 
-// Snapshot is one consistent view of the CPU cap.
+// Snapshot is one consistent view of the CPU limit.
 type Snapshot struct {
 	State State
-	// Configured is the accepted CPU setting.
+	// Configured is the accepted CPU limit setting.
 	Configured limits.CPULimit
-	// TargetQuota is the quota the cap asks for, after the floor. It uses the CPU count that the last finished pass
-	// read. It is none when no cap is requested. It is unknown when the CPU count was never read, because then it
-	// cannot be computed.
-	TargetQuota Quota
-	// ActiveQuota is the quota on the Agent's own service, as the last finished pass read it. It is unknown before the
-	// first check, after a pass that did not read it (a failed check or a removal), and when the State is
-	// StateDisabled.
+	// LogicalCPUs is the number of online logical CPUs that the target is calculated from. It is 0 until it has been
+	// read, and while the limit is off.
+	LogicalCPUs int
+	// TargetCPUs is the number of CPUs the limit asks for, after the floor. It is calculated from the CPU count that
+	// was read last. It is 0 when no limit is requested, and while the CPU count has not been read.
+	TargetCPUs float64
+	// ActiveQuota is the quota set on the collectors' group and enforced by the operating system, as it was read last.
+	// It is unknown before the first check, after a failed read, and when the State is StateDisabled.
 	ActiveQuota Quota
-	// EffectiveQuota is the CPU quota that applies to the Agent after the limits above it, when it can be worked out.
+	// EffectiveQuota is the lowest quota on the collectors' group and the groups above it, when it can be worked out.
 	// It is for information only. It is unknown in the same cases as ActiveQuota, and also when it cannot be worked out.
 	EffectiveQuota Quota
 	// Err is the unexpected failure that is not fixed yet. It is set only when State is StateDegraded.
 	Err error
-	// Reason tells why this host cannot enforce the cap. It is set only when State is StateUnsupported.
+	// Reason tells why this host cannot enforce the limit. It is set only when State is StateUnsupported.
 	Reason string
 }
 
