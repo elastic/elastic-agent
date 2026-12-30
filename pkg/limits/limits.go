@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"math"
 	"runtime"
-	"strconv"
 	"sync"
 
 	"github.com/elastic/elastic-agent/internal/pkg/config"
@@ -37,29 +36,36 @@ type LimitsConfig struct {
 	// there is one.
 	GoMaxProcs int `yaml:"go_max_procs" config:"go_max_procs" json:"go_max_procs"`
 
-	// CPU is the requested CPU limit for the agent and its components together.
-	// The value is a percent of the online logical CPUs, not a number of CPUs.
-	// It must be a whole percent from 1 to 100, as a number or as numeric text ("50"). 50.0 is valid.
-	// Invalid values are 0, any value with a non-zero decimal part, a unit such as % or m, other text, and true.
-	// No value means the cap is off.
+	// Collection holds the limits of the collection components: Beats and the OpenTelemetry collector subprocess.
+	// The Agent itself, the Upgrade Watcher and Endpoint are outside them.
 	// It is excluded from JSON because components must not receive it.
-	CPU CPULimit `config:"cpu" json:"-"`
+	Collection CollectionLimits `config:"collection" json:"-"`
 }
 
-// CPULimit is a cap on CPU use, as a percent of the online logical CPUs.
-// The zero value means no value, so the cap is off. A config value of 0 is invalid, so that it is not mistaken for
-// "off" or "unlimited".
+// CollectionLimits holds the limits of the collection components.
+type CollectionLimits struct {
+	// CPU is the requested CPU limit for the collection components together.
+	// The value is a percent of the online logical CPUs, not a number of CPUs.
+	// It must be a whole number from 1 to 100. A whole number written as 50.0 or 1e2 is valid.
+	// Invalid values are 0, a number with a non-zero decimal part, text (also "50"), a unit such as % or m, and true.
+	// No value means the limit is off.
+	CPU CPULimit `config:"cpu"`
+}
+
+// CPULimit is a limit on CPU use, as a percent of the online logical CPUs.
+// The zero value means no value, so the limit is off. A config value of 0 is invalid, so that it is not mistaken
+// for "off" or "unlimited".
 type CPULimit struct {
 	percent int
 }
 
-// Unpack implements ucfg.Unpacker. It accepts a whole percent from 1 to 100, as a number or as numeric text.
-// It rejects 0, any value with a non-zero decimal part, a unit such as % or m, other text, true, lists, and objects.
-// The value is a percent of the online logical CPUs, not a number of CPUs.
+// Unpack implements ucfg.Unpacker. It accepts a whole number from 1 to 100 and nothing else: not text, also not
+// numeric text. A number can arrive as an integer (a YAML file) or as a float (JSON, which is how Fleet sends a
+// policy), so a float with a whole value is valid.
+// It rejects 0, a number with a non-zero decimal part, NaN, text, true, lists, and objects.
 // It takes the raw value so that a decimal part is not cut and every invalid value gets the same error.
 func (l *CPULimit) Unpack(v any) error {
 	var f float64
-	isNumber := true
 	switch n := v.(type) {
 	case int64:
 		f = float64(n)
@@ -67,30 +73,30 @@ func (l *CPULimit) Unpack(v any) error {
 		f = float64(n)
 	case float64:
 		f = n
-	case string:
-		var err error
-		f, err = strconv.ParseFloat(n, 64)
-		isNumber = err == nil
 	default:
-		isNumber = false
+		return invalidCPULimit(v)
 	}
 	// The range check is false for NaN, so it also rejects NaN.
-	if !isNumber || !(f >= 1 && f <= 100) || f != math.Trunc(f) {
-		if s, ok := v.(string); ok {
-			return fmt.Errorf("invalid CPU limit %q: must be a whole percent from 1 to 100", s)
-		}
-		return fmt.Errorf("invalid CPU limit %v: must be a whole percent from 1 to 100", v)
+	if !(f >= 1 && f <= 100) || f != math.Trunc(f) {
+		return invalidCPULimit(v)
 	}
 	l.percent = int(f)
 	return nil
 }
 
-// Enabled reports whether the cap has a value.
+func invalidCPULimit(v any) error {
+	if s, ok := v.(string); ok {
+		return fmt.Errorf("invalid CPU limit %q: must be a whole number from 1 to 100", s)
+	}
+	return fmt.Errorf("invalid CPU limit %v: must be a whole number from 1 to 100", v)
+}
+
+// Enabled reports whether the limit has a value.
 func (l CPULimit) Enabled() bool {
 	return l.percent > 0
 }
 
-// Percent returns the cap as a percentage from 1 to 100, or 0 when there is no value.
+// Percent returns the limit as a percentage from 1 to 100, or 0 when there is no value.
 func (l CPULimit) Percent() int {
 	return l.percent
 }
@@ -121,7 +127,6 @@ func (f *limits) set(newLimits *LimitsConfig) {
 	defer f.mu.Unlock()
 
 	oldLimits := f.cfg
-	changed := false
 
 	// calling `runtime.GOMAXPROCS` is expensive, so we call it only when the value really changed
 	if newLimits.GoMaxProcs != oldLimits.GoMaxProcs {
@@ -133,20 +138,19 @@ func (f *limits) set(newLimits *LimitsConfig) {
 		} else {
 			_ = runtime.GOMAXPROCS(newLimits.GoMaxProcs)
 		}
-		changed = true
 	}
 
-	if changed {
-		f.cfg = *newLimits
-		for _, cb := range f.callbacks {
-			cb(f.cfg, oldLimits)
-		}
+	if *newLimits == oldLimits {
+		return
+	}
+	f.cfg = *newLimits
+	for _, cb := range f.callbacks {
+		cb(f.cfg, oldLimits)
 	}
 }
 
 // AddLimitsOnChangeCallback takes a callback function that will be called with the new and old values
-// of limits when the go_max_procs value changes. A change of the other limits does not call it, and the
-// callback values do not track the CPU limit.
+// of limits when any limit changes.
 // It also takes a string ID which is used in `RemoveLimitsOnChangeCallback` to de-register the callback.
 func AddLimitsOnChangeCallback(cb LimitsOnChangeCallback, id string) {
 	current.mu.Lock()

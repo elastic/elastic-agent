@@ -19,9 +19,9 @@ import (
 )
 
 func TestComponentLimitsAsProtoExcludesCPU(t *testing.T) {
-	l, err := limits.Parse(map[string]any{"agent": map[string]any{"limits": map[string]any{"go_max_procs": 2, "cpu": 50}}})
+	l, err := limits.Parse(map[string]any{"agent": map[string]any{"limits": map[string]any{"go_max_procs": 2, "collection": map[string]any{"cpu": 50}}}})
 	require.NoError(t, err)
-	require.True(t, l.CPU.Enabled())
+	require.True(t, l.Collection.CPU.Enabled())
 
 	p := ComponentLimits(*l).AsProto()
 	assert.Equal(t, uint64(2), p.GoMaxProcs)
