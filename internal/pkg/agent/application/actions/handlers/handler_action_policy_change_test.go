@@ -2064,13 +2064,26 @@ func TestPolicyChangeValidLimitsAccepted(t *testing.T) {
 		{
 			name: "cpu and go_max_procs are set",
 			policy: map[string]interface{}{
-				"agent.limits.cpu":          50,
-				"agent.limits.go_max_procs": 2,
+				"agent.limits.collection.cpu": 50,
+				"agent.limits.go_max_procs":   2,
 			},
 		},
 		{
 			name:   "cpu has no value, which disables the limit",
-			policy: map[string]interface{}{"agent.limits.cpu": nil},
+			policy: map[string]interface{}{"agent.limits.collection.cpu": nil},
+		},
+		{
+			// Fleet sends a policy as JSON, so a number reaches the Agent as a float.
+			name:   "cpu is a JSON number",
+			policy: map[string]interface{}{"agent.limits.collection.cpu": float64(50)},
+		},
+		{
+			name:   "cpu is 1",
+			policy: map[string]interface{}{"agent.limits.collection.cpu": 1},
+		},
+		{
+			name:   "cpu is 100",
+			policy: map[string]interface{}{"agent.limits.collection.cpu": 100},
 		},
 	}
 	for _, tt := range tests {
@@ -2097,6 +2110,8 @@ func TestPolicyChangeValidLimitsAccepted(t *testing.T) {
 
 func TestPolicyChangeInvalidLimitsRejectedBeforePersisting(t *testing.T) {
 	const limitsErr = "failed to validate limits config"
+	const cpuErr = "agent.limits.collection.cpu"
+	const cpuRule = "must be a whole number from 1 to 100"
 	const fleetClientErr = "failed to validate Fleet client config"
 
 	tests := []struct {
@@ -2107,18 +2122,23 @@ func TestPolicyChangeInvalidLimitsRejectedBeforePersisting(t *testing.T) {
 	}{
 		{
 			name:         "cpu is 0",
-			policy:       map[string]interface{}{"agent.limits.cpu": 0},
-			wantErrParts: []string{limitsErr},
+			policy:       map[string]interface{}{"agent.limits.collection.cpu": 0},
+			wantErrParts: []string{limitsErr, cpuErr, cpuRule},
 		},
 		{
 			name:         "cpu is above 100",
-			policy:       map[string]interface{}{"agent.limits.cpu": 101},
-			wantErrParts: []string{limitsErr},
+			policy:       map[string]interface{}{"agent.limits.collection.cpu": 101},
+			wantErrParts: []string{limitsErr, cpuErr, cpuRule},
 		},
 		{
 			name:         "cpu is not a number",
-			policy:       map[string]interface{}{"agent.limits.cpu": "abc"},
-			wantErrParts: []string{limitsErr},
+			policy:       map[string]interface{}{"agent.limits.collection.cpu": "abc"},
+			wantErrParts: []string{limitsErr, cpuErr, cpuRule},
+		},
+		{
+			name:         "cpu is a number written as text",
+			policy:       map[string]interface{}{"agent.limits.collection.cpu": "50"},
+			wantErrParts: []string{limitsErr, cpuErr, cpuRule},
 		},
 		{
 			name:         "go_max_procs is not a number",
@@ -2128,20 +2148,20 @@ func TestPolicyChangeInvalidLimitsRejectedBeforePersisting(t *testing.T) {
 		{
 			name: "cpu is invalid and the agent tags change",
 			policy: map[string]interface{}{
-				"agent.limits.cpu": 101,
-				"agent.tags":       []string{"new-tag"},
+				"agent.limits.collection.cpu": 101,
+				"agent.tags":                  []string{"new-tag"},
 			},
-			wantErrParts: []string{limitsErr},
+			wantErrParts: []string{limitsErr, cpuErr, cpuRule},
 		},
 		{
 			// The new Fleet hosts fail validation because the agent has no API key.
 			name: "cpu is invalid and the Fleet client config is invalid",
 			policy: map[string]interface{}{
-				"agent.limits.cpu": 101,
-				"fleet.hosts":      []string{"http://new.fleet.example.com"},
+				"agent.limits.collection.cpu": 101,
+				"fleet.hosts":                 []string{"http://new.fleet.example.com"},
 			},
 			setters:      []actions.ClientSetter{&testSetter{}},
-			wantErrParts: []string{limitsErr, fleetClientErr},
+			wantErrParts: []string{limitsErr, cpuErr, fleetClientErr},
 		},
 	}
 	for _, tt := range tests {
@@ -2178,4 +2198,35 @@ func TestPolicyChangeInvalidLimitsRejectedBeforePersisting(t *testing.T) {
 			untouchedStateStore.AssertExpectations(t)
 		})
 	}
+}
+
+// TestPolicyChangeLimitsKeyRemovedAccepted makes sure that a policy without the CPU limit is accepted and saved
+// after a policy that had one. Omitting the setting is a valid request to turn the limit off.
+func TestPolicyChangeLimitsKeyRemovedAccepted(t *testing.T) {
+	log, _ := loggertest.New(t.Name())
+
+	ch := make(chan coordinator.ConfigChange, 1)
+	stateStore := &mockStateStore{}
+	stateStore.On("SaveAction", mock.Anything).Return(nil).Twice()
+	capture := &captureStore{}
+	defaultLogLevel := logger.DefaultLogLevel
+	logLevelSetter := newMockLogLevelSetter(t)
+	logLevelSetter.EXPECT().SetLogLevel(mock.Anything, &defaultLogLevel).Return(nil).Twice()
+	handler := NewPolicyChangeHandler(log, &info.AgentInfo{}, nil, configuration.DefaultConfiguration(), capture, stateStore, ch, logLevelSetter)
+
+	handle := func(id string, policy map[string]interface{}) {
+		t.Helper()
+		action := &fleetapi.ActionPolicyChange{
+			ActionID:   id,
+			ActionType: "POLICY_CHANGE",
+			Data:       fleetapi.ActionPolicyChangeData{Policy: policy},
+		}
+		require.NoError(t, handler.Handle(context.Background(), action, noopacker.New()))
+		require.Len(t, ch, 1, "policyChange must be queued")
+		<-ch
+	}
+
+	handle("with-limit", map[string]interface{}{"agent.limits.collection.cpu": 50})
+	handle("without-limit", map[string]interface{}{"agent.limits.go_max_procs": 2})
+	assert.NotEmpty(t, capture.saved, "fleet.enc must be written")
 }
