@@ -98,7 +98,7 @@ type Snapshot struct {
 	TargetCPUs float64
 	// ActiveQuota is the quota set on the collectors' group and enforced by the operating system, as it was read last.
 	// It is unknown before the first check, after a failed read, after a failed read of the CPU count, after a write
-	// or a failed write of an unlimited quota, after a write for an older request, and when the State is StateDisabled.
+	// or a failed write of an unlimited quota, and when the State is StateDisabled.
 	ActiveQuota Quota
 	// EffectiveQuota is the lowest quota on the collectors' group and the groups above it, when it can be worked out.
 	// It is for information only. It is unknown in the same cases as ActiveQuota, and also when it cannot be worked out.

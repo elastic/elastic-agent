@@ -37,6 +37,8 @@ type fakeBackend struct {
 type blockedCall struct {
 	n       int
 	release chan struct{}
+	// ignoreCtx is true when the call waits for release also after its context is done.
+	ignoreCtx bool
 }
 
 func newFakeBackend(logicalCPUs int) *fakeBackend {
@@ -62,6 +64,16 @@ func (f *fakeBackend) block(kind string, n int) (release func()) {
 	return func() { close(ch) }
 }
 
+// hang makes the nth call of kind from now wait until release is called, also after its context is done. The call
+// then runs as usual.
+func (f *fakeBackend) hang(kind string, n int) (release func()) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	ch := make(chan struct{})
+	f.blocked[kind] = blockedCall{n: f.counts[kind] + n, release: ch, ignoreCtx: true}
+	return func() { close(ch) }
+}
+
 // enter records a call of kind and returns its failure. Each call runs leave when it returns.
 func (f *fakeBackend) enter(ctx context.Context, kind, call string) error {
 	f.mu.Lock()
@@ -72,10 +84,12 @@ func (f *fakeBackend) enter(ctx context.Context, kind, call string) error {
 	b, ok := f.blocked[kind]
 	ok = ok && b.n == f.counts[kind]
 	f.mu.Unlock()
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if ok {
+	switch {
+	case ok && b.ignoreCtx:
+		<-b.release
+	case ctx.Err() != nil:
+		return ctx.Err()
+	case ok:
 		select {
 		case <-b.release:
 		case <-ctx.Done():
