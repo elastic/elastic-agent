@@ -5,12 +5,20 @@ Run with: python test_update_components_docs.py
 Or:       python -m pytest test_update_components_docs.py -v (if pytest installed)
 """
 
+import importlib.util
+import sys
 import unittest
+from pathlib import Path
 from unittest.mock import patch
-from importlib.machinery import SourceFileLoader
 
-# Load the script module
-script = SourceFileLoader('update_components_docs', 'update-components-docs.py').load_module()
+# Load the script module. Its filename contains hyphens so it can't be imported
+# normally. SourceFileLoader.load_module() was removed in Python 3.15, so build
+# the module from a spec instead.
+_script_path = Path(__file__).with_name('update-components-docs.py')
+_spec = importlib.util.spec_from_file_location('update_components_docs', _script_path)
+script = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = script
+_spec.loader.exec_module(script)
 
 
 class TestParseVersionTag(unittest.TestCase):
