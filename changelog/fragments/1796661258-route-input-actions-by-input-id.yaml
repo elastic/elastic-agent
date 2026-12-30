@@ -1,4 +1,4 @@
 kind: feature
-summary: Route input actions to the unit of the policy input named in the action's input_id, and let input specs limit the action data stored in acks.
+summary: Add the http_action input, route input actions by input_id, and let input specs require signed actions and limit the action data stored in acks.
 component: elastic-agent
 pr: https://github.com/elastic/elastic-agent/pull/18456

@@ -14,6 +14,7 @@ import (
 
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/coordinator"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/errors"
+	"github.com/elastic/elastic-agent/internal/pkg/agent/protection"
 	"github.com/elastic/elastic-agent/internal/pkg/fleetapi/acker"
 	"github.com/elastic/elastic-agent/pkg/component"
 	"github.com/elastic/elastic-agent/pkg/core/logger"
@@ -23,9 +24,19 @@ import (
 const (
 	defaultActionTimeout = time.Minute
 	maxActionTimeout     = time.Hour
+
+	// signedActionClockSkew is how far the clocks of Kibana and the agent may
+	// differ before a signed action that is still valid is taken as expired.
+	signedActionClockSkew = 5 * time.Minute
 )
 
-var errActionTimeoutInvalid = errors.New("action timeout is invalid")
+var (
+	errActionTimeoutInvalid     = errors.New("action timeout is invalid")
+	errNoSignatureValidationKey = errors.New("the policy has no signature validation key")
+	errNonMatchingInputType     = errors.New("non-matching input type")
+	errSignedActionExpired      = errors.New("signed action expired")
+	errSignedActionNoExpiration = errors.New("signed action has no expiration")
+)
 
 // AppAction is a handler for application actions.
 type AppAction struct {
@@ -51,7 +62,21 @@ func (h *AppAction) Handle(ctx context.Context, a fleetapi.Action, acker acker.A
 		return fmt.Errorf("invalid type, expected ActionApp and received %T", a)
 	}
 
-	// Validate action
+	if spec, _ := h.coord.InputSpec(action.InputType); spec.Spec.RequireSignedActions {
+		data, err := verifySignedAppAction(action, h.coord.Protection().SignatureValidationKey, h.agentID, time.Now())
+		if err != nil {
+			h.log.Errorf("handlerAppAction: action %s for input %s failed signature verification: %v", action.ActionID, action.InputType, err)
+			action.StartedAt = time.Now().UTC().Format(time.RFC3339Nano)
+			action.CompletedAt = action.StartedAt
+			action.Error = "action failed signature verification"
+			h.restrictAckData(action)
+			return acker.Ack(ctx, action)
+		}
+		// Only the signed copy is covered by the signature.
+		action.Data = data
+	}
+
+	// Validate the actions of all other inputs
 	// Disabled for 8.8.0 release in order to limit the surface
 	// https://github.com/elastic/security-team/issues/6501
 	//
@@ -122,6 +147,35 @@ func (h *AppAction) Handle(ctx context.Context, a fleetapi.Action, acker acker.A
 
 	h.restrictAckData(action)
 	return acker.Ack(ctx, action)
+}
+
+// verifySignedAppAction checks that Kibana signed the action for this agent and
+// input type and that it hasn't expired, and returns the signed action data.
+// Unlike protection.VerifyActionSignature, it rejects the action if there is no
+// key to verify it with.
+func verifySignedAppAction(action *fleetapi.ActionApp, signatureValidationKey []byte, agentID string, now time.Time) (json.RawMessage, error) {
+	if len(signatureValidationKey) == 0 {
+		return nil, errNoSignatureValidationKey
+	}
+	verified, err := protection.VerifyActionSignature(action, signatureValidationKey, agentID)
+	if err != nil {
+		return nil, err
+	}
+	if verified.InputType != action.InputType {
+		return nil, errNonMatchingInputType
+	}
+	// Without an expiration, a copy of the action could be sent again at any time.
+	if verified.Expiration == "" {
+		return nil, errSignedActionNoExpiration
+	}
+	expiration, err := time.Parse(time.RFC3339, verified.Expiration)
+	if err != nil {
+		return nil, fmt.Errorf("invalid expiration: %w", err)
+	}
+	if now.After(expiration.Add(signedActionClockSkew)) {
+		return nil, errSignedActionExpired
+	}
+	return verified.Data, nil
 }
 
 // restrictAckData drops action data fields the input's spec does not allow in

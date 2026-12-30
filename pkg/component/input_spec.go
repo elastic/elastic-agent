@@ -36,6 +36,9 @@ type InputSpec struct {
 	// AckActionData limits the INPUT_ACTION data the agent echoes back in action acks.
 	// When unset, the full action data is echoed.
 	AckActionData *AckActionDataSpec `config:"ack_action_data,omitempty" yaml:"ack_action_data,omitempty"`
+	// RequireSignedActions rejects an INPUT_ACTION for this input unless it has a valid, unexpired
+	// signature from Kibana.
+	RequireSignedActions bool `config:"require_signed_actions,omitempty" yaml:"require_signed_actions,omitempty"`
 }
 
 // AckActionDataSpec lists the top-level action data fields that are safe to
