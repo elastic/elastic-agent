@@ -29,6 +29,7 @@ func TestControllerStatusState(t *testing.T) {
 		{name: "a failure stays while a pass runs", enabled: true, quotaMayBeSet: true, pending: true, err: errBackend, want: StateDegraded},
 		{name: "unsupported stays while a pass runs", enabled: true, quotaMayBeSet: true, pending: true, err: unsupported, want: StateUnsupported},
 		{name: "a pass runs", enabled: true, quotaMayBeSet: true, pending: true, want: StatePending},
+		{name: "limit off with a quota that may be set", quotaMayBeSet: true, want: StatePending},
 		{name: "a confirmed limit", enabled: true, quotaMayBeSet: true, want: StateApplied},
 	}
 	for _, tc := range cases {

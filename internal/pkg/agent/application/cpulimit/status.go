@@ -2,11 +2,12 @@
 // or more contributor license agreements. Licensed under the Elastic License 2.0;
 // you may not use this file except in compliance with the Elastic License 2.0.
 
-// Package cpulimit models the state of the CPU limit of the collection components.
+// Package cpulimit keeps the CPU quota of the collection components matching the CPU limit, and models its state.
 package cpulimit
 
 import (
 	"fmt"
+	"math"
 
 	"github.com/elastic/elastic-agent/pkg/limits"
 )
@@ -96,7 +97,8 @@ type Snapshot struct {
 	// TargetCPUs is the number of CPUs the limit asks for, after the floor. It is calculated from the logical CPU count
 	// that was read last. It is 0 when the limit is off, and while the logical CPU count has not been read.
 	TargetCPUs float64
-	// ActiveQuota is the quota set on the collectors' group and enforced by the operating system, as it was read last.
+	// ActiveQuota is the quota set on the collectors' group and enforced by the operating system, as the last recorded
+	// pass read it.
 	// It is unknown before the first check, after a failed read, after a failed read of the CPU count, after a write
 	// or a failed write of an unlimited quota, and when the State is StateDisabled.
 	ActiveQuota Quota
@@ -109,12 +111,23 @@ type Snapshot struct {
 	Reason string
 }
 
-// Equal reports whether s and o show the same state. Two errors are equal when their texts are equal.
+// Equal reports whether s and o show the same state. Two errors are equal when their texts are equal. Two quotas of NaN
+// CPUs are equal.
 func (s Snapshot) Equal(o Snapshot) bool {
 	if (s.Err == nil) != (o.Err == nil) || (s.Err != nil && s.Err.Error() != o.Err.Error()) {
 		return false
 	}
-	// Err is cleared first, because some error types cannot be compared.
+	if !s.ActiveQuota.equal(o.ActiveQuota) || !s.EffectiveQuota.equal(o.EffectiveQuota) {
+		return false
+	}
+	// The fields compared above are cleared, because some error types cannot be compared and NaN is not equal to itself.
 	s.Err, o.Err = nil, nil
+	s.ActiveQuota, o.ActiveQuota = Quota{}, Quota{}
+	s.EffectiveQuota, o.EffectiveQuota = Quota{}, Quota{}
 	return s == o
+}
+
+// equal reports whether q and o are the same quota. Two NaN CPU values are equal.
+func (q Quota) equal(o Quota) bool {
+	return q.Kind == o.Kind && (q.CPUs == o.CPUs || math.IsNaN(q.CPUs) && math.IsNaN(o.CPUs))
 }

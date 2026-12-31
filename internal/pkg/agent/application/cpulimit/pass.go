@@ -6,6 +6,7 @@ package cpulimit
 
 import (
 	"errors"
+	"fmt"
 )
 
 // noReason is the Reason shown for an UnsupportedError with an empty Reason.
@@ -43,4 +44,34 @@ func asUnsupported(err error) *UnsupportedError {
 		return &UnsupportedError{Reason: noReason}
 	}
 	return unsupported
+}
+
+// readBackErr returns the error of a pass that called Apply and read the quota back. The quota read back decides: a
+// matching quota is a success, also after an Apply error, and when it does not match, the Apply error tells why.
+func readBackErr(applyErr, inspectErr, mismatchErr error) error {
+	switch {
+	case inspectErr != nil && applyErr != nil:
+		return joinFailures(applyErr, inspectErr)
+	case inspectErr != nil:
+		return inspectErr
+	case mismatchErr == nil:
+		return nil
+	case applyErr != nil:
+		return fmt.Errorf("%w; %w", applyErr, mismatchErr)
+	default:
+		return mismatchErr
+	}
+}
+
+// joinFailures joins the errors of Apply and of the read-back after it. An unexpected error wins over an
+// UnsupportedError, so the result is unsupported only when both errors are.
+func joinFailures(applyErr, inspectErr error) error {
+	switch {
+	case asUnsupported(applyErr) == nil && asUnsupported(inspectErr) != nil:
+		return applyErr
+	case asUnsupported(applyErr) != nil && asUnsupported(inspectErr) == nil:
+		return inspectErr
+	default:
+		return fmt.Errorf("%w; %w", applyErr, inspectErr)
+	}
 }

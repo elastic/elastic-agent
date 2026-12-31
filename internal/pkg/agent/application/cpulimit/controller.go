@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/elastic/elastic-agent/pkg/core/logger"
@@ -33,8 +34,10 @@ type Controller struct {
 	backend Backend
 	// wakeCh holds at most one pending request for a pass.
 	wakeCh chan struct{}
+	// running is true once Run has started.
+	running atomic.Bool
 
-	// mu guards status, retryDelay and cancelPass.
+	// mu guards status, retryDelay, cancelPass and published.
 	mu sync.Mutex
 	// status is the latest request, the latest recorded pass result, and whether a newer result is pending.
 	status controllerStatus
@@ -42,8 +45,11 @@ type Controller struct {
 	retryDelay time.Duration
 	// cancelPass cancels the context of the running pass. It is nil when no pass runs.
 	cancelPass context.CancelFunc
+	// published is the last Snapshot sent on updatesCh, or the Snapshot of the initial status.
+	published Snapshot
 
-	// logged is the last recorded result that logTransition saw. Only the pass goroutine uses it.
+	// logged is the last recorded result that logTransition saw. It starts disabled, like the status. Only the pass
+	// goroutine uses it.
 	logged loggedResult
 
 	// updatesCh holds the newest unread Snapshot.
@@ -56,18 +62,22 @@ type Controller struct {
 type loggedResult struct {
 	state       State
 	limit       limits.CPULimit
+	targetCPUs  float64
 	err, reason string
 }
 
 // NewController returns a Controller that changes the quota through backend.
 func NewController(log *logger.Logger, backend Backend) *Controller {
-	return &Controller{
+	c := &Controller{
 		log:           log,
 		backend:       backend,
 		wakeCh:        make(chan struct{}, 1),
+		logged:        loggedResult{state: StateDisabled},
 		updatesCh:     make(chan Snapshot, 1),
 		initializedCh: make(chan struct{}),
 	}
+	c.published = c.status.snapshot()
+	return c
 }
 
 // Set requests the CPU limit req. It does not wait for the quota to change. A call with the same limit changes
@@ -76,7 +86,7 @@ func (c *Controller) Set(req limits.CPULimit) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	// The limit off opens Initialized, also when it was already off.
+	// The limit off closes Initialized, also when it was already off.
 	if !req.Enabled() {
 		c.markInitialized()
 	}
@@ -90,11 +100,11 @@ func (c *Controller) Set(req limits.CPULimit) {
 	}
 	c.retryDelay = 0
 	c.status.req = req
-	// The last result, with its error, stays until the pass for req records its own.
-	c.status.pending = true
 	if req.Enabled() {
 		c.status.quotaMayBeSet = true
 	}
+	// The last result, with its error, stays until the pass for req records its own.
+	c.status.pending = req.Enabled() || c.status.quotaMayBeSet
 	c.publishLocked()
 
 	select {
@@ -103,28 +113,33 @@ func (c *Controller) Set(req limits.CPULimit) {
 	}
 }
 
-// Snapshot returns the current state of the CPU limit.
+// Snapshot returns the current state of the CPU limit: the Snapshot last sent on Updates, or the initial one.
 func (c *Controller) Snapshot() Snapshot {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.status.snapshot()
+	return c.published
 }
 
-// Updates returns a channel that holds the newest Snapshot. A newer Snapshot replaces an unread one. It is meant for one
-// reader.
+// Updates returns a channel that holds the newest Snapshot. A Snapshot is sent only when it differs from the one sent
+// before. A newer Snapshot replaces an unread one. It is meant for one reader.
 func (c *Controller) Updates() <-chan Snapshot {
 	return c.updatesCh
 }
 
 // Initialized returns a channel that is closed after the first Set with the limit off, or after the first pass that
-// ends without a failure: the quota matches or the host is unsupported. Once closed, it stays closed.
+// ends without a failure: the quota matches, the quota was set to unlimited, or the host is unsupported. Once closed, it
+// stays closed.
 func (c *Controller) Initialized() <-chan struct{} {
 	return c.initializedCh
 }
 
 // Run keeps the quota matching the request until ctx is done. It leaves the quota as it is when it stops. It returns
-// only after the current backend call returns. Call it once.
+// only after the current backend call returns. Call it once: a second call logs an error and returns at once.
 func (c *Controller) Run(ctx context.Context) {
+	if !c.running.CompareAndSwap(false, true) {
+		c.log.Error("The CPU limit controller is already running")
+		return
+	}
 	var timerC <-chan time.Time
 	for {
 		select {
@@ -147,8 +162,12 @@ func (c *Controller) Run(ctx context.Context) {
 // runPass makes the quota match the latest request. It returns the delay before the next pass, or 0 for none.
 func (c *Controller) runPass(ctx context.Context) time.Duration {
 	c.mu.Lock()
-	req, quotaMayBeSet := c.status.req, c.status.quotaMayBeSet
-	wasApplied := c.status.state() == StateApplied
+	req := c.status.req
+	// appliedTarget is the target of the applied limit, or 0 when the state is not applied.
+	var appliedTarget float64
+	if c.published.State == StateApplied {
+		appliedTarget = c.published.TargetCPUs
+	}
 	passCtx, cancel := context.WithCancel(ctx)
 	c.cancelPass = cancel
 	// This pass handles the wakes sent before this point, so they do not start a second check of the same request.
@@ -164,21 +183,16 @@ func (c *Controller) runPass(ctx context.Context) time.Duration {
 		c.mu.Unlock()
 	}()
 
-	switch {
-	case !req.Enabled() && !quotaMayBeSet:
-		// No limit was requested, so there is nothing to change.
-		return 0
-	case !req.Enabled():
-		// A limit was requested before, so the quota is set to unlimited.
+	// Only a changed request wakes a pass, so a pass with the limit off runs after a limit was requested.
+	if !req.Enabled() {
 		return c.unlimitedPass(passCtx, req)
-	default:
-		return c.limitPass(passCtx, req, wasApplied)
 	}
+	return c.limitPass(passCtx, req, appliedTarget)
 }
 
-// limitPass makes the quota match the limit req. ctx is the context of the pass. wasApplied tells whether the state was
-// applied when the pass started. It returns the delay before the next pass, or 0 for none.
-func (c *Controller) limitPass(ctx context.Context, req limits.CPULimit, wasApplied bool) time.Duration {
+// limitPass makes the quota match the limit req. ctx is the context of the pass. appliedTarget is the target of the
+// applied limit when the pass started, or 0. It returns the delay before the next pass, or 0 for none.
+func (c *Controller) limitPass(ctx context.Context, req limits.CPULimit, appliedTarget float64) time.Duration {
 	var res passResult
 	// Read the CPU count.
 	res.logicalCPUs, res.err = callBackend(ctx, "failed to read the logical CPU count", c.backend.LogicalCPUs)
@@ -208,17 +222,21 @@ func (c *Controller) limitPass(ctx context.Context, req limits.CPULimit, wasAppl
 		return 0
 	}
 
-	// Write the quota. A quota that no longer matches an applied limit gets a warning.
+	// Write the quota. A quota that no longer matches the applied target gets a warning. A changed CPU count changes the
+	// target, so it gets none.
 	fields := []any{
 		"percent", req.Percent(), "logical_cpus", res.logicalCPUs, "target_cpus", target, "mismatch", mismatchErr.Error(),
 	}
-	if wasApplied {
+	if appliedTarget > 0 && target == appliedTarget {
 		c.log.Warnw("The CPU quota of the collectors' group differs from the CPU limit; setting it again", fields...)
 	}
 	_, applyErr := callBackend(ctx, "failed to change the CPU quota", func(ctx context.Context) (struct{}, error) {
 		return struct{}{}, c.backend.Apply(ctx, target)
 	})
-	if applyErr == nil {
+	if applyErr != nil {
+		c.log.Debugw("Failed to set the CPU quota of the collectors' group; reading it back",
+			append(fields, "error.message", applyErr.Error())...)
+	} else {
 		c.log.Debugw("Set the CPU quota of the collectors' group to match the CPU limit", fields...)
 	}
 	// A changed request or a stopping Run cancels ctx.
@@ -226,26 +244,10 @@ func (c *Controller) limitPass(ctx context.Context, req limits.CPULimit, wasAppl
 		return 0
 	}
 
-	// Read the quota again to check the result. The check decides, not the Apply error.
-	var err error
-	res.ins, err = callBackend(ctx, "failed to inspect the CPU quota", c.backend.Inspect)
-	if err == nil {
-		err = res.ins.Active.mismatchErr(target)
-	}
-	switch {
-	case err == nil:
-		// The quota matches. An Apply error is only a warning.
-		if applyErr != nil {
-			c.log.Warnw("The CPU quota of the collectors' group matches the CPU limit, but the change returned an error",
-				"percent", req.Percent(), "target_cpus", target, "error.message", applyErr.Error())
-		}
-	case applyErr != nil:
-		// Apply and the check both failed. Keep both errors.
-		res.err = fmt.Errorf("%w; %w", applyErr, err)
-	default:
-		// Apply returned no error, but the quota does not match.
-		res.err = err
-	}
+	// Read the quota again to check the result.
+	var inspectErr error
+	res.ins, inspectErr = callBackend(ctx, "failed to inspect the CPU quota", c.backend.Inspect)
+	res.err = readBackErr(applyErr, inspectErr, res.ins.Active.mismatchErr(target))
 	return c.finishPass(ctx, req, res)
 }
 
@@ -277,8 +279,7 @@ func callBackend[T any](ctx context.Context, msg string, call func(context.Conte
 	return v, nil
 }
 
-// startChange marks the pass as pending before it changes the quota, and publishes when no result was pending. It
-// returns false when ctx is cancelled.
+// startChange marks the pass as pending before it changes the quota. It returns false when ctx is cancelled.
 func (c *Controller) startChange(ctx context.Context) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -286,10 +287,8 @@ func (c *Controller) startChange(ctx context.Context) bool {
 	if ctx.Err() != nil {
 		return false
 	}
-	if !c.status.pending {
-		c.status.pending = true
-		c.publishLocked()
-	}
+	c.status.pending = true
+	c.publishLocked()
 	return true
 }
 
@@ -321,54 +320,63 @@ func (c *Controller) finishPass(ctx context.Context, req limits.CPULimit, res pa
 			wait = recheckInterval
 		}
 	}
-	snap := c.status.snapshot()
+	snap := c.published
 	c.mu.Unlock()
 
 	c.logTransition(snap)
 	return wait
 }
 
-// logTransition logs snap, a recorded result, when its state, limit, error text or reason differs from the last
-// recorded result. A repeated failure is logged at debug.
+// logTransition logs snap, a recorded result, when its state, limit, target, error text or reason differs from the
+// last recorded result. A repeated failure is logged at debug.
 func (c *Controller) logTransition(snap Snapshot) {
-	cur := loggedResult{state: snap.State, limit: snap.Configured, reason: snap.Reason}
+	cur := loggedResult{state: snap.State, limit: snap.Configured, targetCPUs: snap.TargetCPUs, reason: snap.Reason}
 	if snap.Err != nil {
 		cur.err = snap.Err.Error()
 	}
-	repeated := cur == c.logged
+	changed := cur != c.logged
 	c.logged = cur
 
-	action := "Failed to enforce the CPU limit"
-	if !snap.Configured.Enabled() {
-		action = "Failed to set the CPU quota of the collectors' group to unlimited"
-	}
-	failureFields := []any{"percent", snap.Configured.Percent(), "target_cpus", snap.TargetCPUs, "error.message", cur.err}
 	switch {
-	// The same failure again.
-	case repeated && snap.State == StateDegraded:
-		c.log.Debugw(action+" again, will retry", failureFields...)
-	// Nothing changed.
-	case repeated:
-	// A new failure.
+	// A failure, new or repeated.
 	case snap.State == StateDegraded:
-		c.log.Warnw(action+", will retry", failureFields...)
+		action := "Failed to enforce the CPU limit"
+		if !snap.Configured.Enabled() {
+			action = "Failed to set the CPU quota of the collectors' group to unlimited"
+		}
+		fields := []any{"percent", snap.Configured.Percent(), "target_cpus", snap.TargetCPUs, "error.message", cur.err}
+		if changed {
+			c.log.Warnw(action+", will retry", fields...)
+		} else {
+			c.log.Debugw(action+" again, will retry", fields...)
+		}
+	// Nothing changed.
+	case !changed:
 	// The host cannot enforce the requested limit.
 	case snap.State == StateUnsupported:
 		c.log.Infow("CPU limit enforcement is not supported on this host", "reason", snap.Reason)
-	// The quota matches the limit.
+	// The quota matches a new limit or a new target.
 	case snap.State == StateApplied:
 		c.log.Infow("The CPU quota of the collectors' group matches the CPU limit",
 			"percent", snap.Configured.Percent(), "logical_cpus", snap.LogicalCPUs, "target_cpus", snap.TargetCPUs)
+	// The quota was set to unlimited after a limit.
+	case snap.State == StateDisabled:
+		c.log.Info("The CPU quota of the collectors' group is unlimited because the CPU limit is off")
 	}
 }
 
-// publishLocked sends the current Snapshot on updatesCh.
+// publishLocked sends the Snapshot of the status on updatesCh when it differs from the last published one.
 func (c *Controller) publishLocked() {
+	snap := c.status.snapshot()
+	if snap.Equal(c.published) {
+		return
+	}
+	c.published = snap
 	select {
 	case <-c.updatesCh:
 	default:
 	}
-	c.updatesCh <- c.status.snapshot()
+	c.updatesCh <- snap
 }
 
 func (c *Controller) markInitialized() {

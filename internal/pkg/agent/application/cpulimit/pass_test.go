@@ -42,3 +42,55 @@ func TestPassResultFailedAndUnsupported(t *testing.T) {
 func TestUnsupportedErrorWithoutReason(t *testing.T) {
 	require.Equal(t, "no reason given", asUnsupported(&UnsupportedError{}).Reason)
 }
+
+func TestReadBackErr(t *testing.T) {
+	errApply := errors.New("apply failure")
+	errMismatch := errors.New("quota mismatch")
+	cases := []struct {
+		name                              string
+		applyErr, inspectErr, mismatchErr error
+		wantFailed                        bool
+		wantUnsupported                   bool
+		// wantErrIs are the errors that the result wraps.
+		wantErrIs []error
+	}{
+		{name: "the quota matches"},
+		{name: "the quota matches after an Apply error", applyErr: errApply},
+		{name: "the quota does not match", mismatchErr: errMismatch, wantFailed: true, wantErrIs: []error{errMismatch}},
+		{
+			name: "the quota does not match after an Apply error", applyErr: errApply, mismatchErr: errMismatch, wantFailed: true,
+			wantErrIs: []error{errApply, errMismatch},
+		},
+		{
+			name: "the quota does not match after an unsupported Apply", applyErr: errNoQuotaSupport, mismatchErr: errMismatch,
+			wantUnsupported: true,
+		},
+		{name: "the read-back fails", inspectErr: errBackend, mismatchErr: errMismatch, wantFailed: true, wantErrIs: []error{errBackend}},
+		{
+			name: "Apply and the read-back fail", applyErr: errApply, inspectErr: errBackend, mismatchErr: errMismatch, wantFailed: true,
+			wantErrIs: []error{errApply, errBackend},
+		},
+		{
+			name: "Apply and the read-back unsupported", applyErr: errNoQuotaSupport, inspectErr: errNoQuotaSupport, mismatchErr: errMismatch,
+			wantUnsupported: true,
+		},
+		{
+			name: "Apply fails and the read-back unsupported", applyErr: errApply, inspectErr: errNoQuotaSupport, mismatchErr: errMismatch,
+			wantFailed: true, wantErrIs: []error{errApply},
+		},
+		{
+			name: "Apply unsupported and the read-back fails", applyErr: errNoQuotaSupport, inspectErr: errBackend, mismatchErr: errMismatch,
+			wantFailed: true, wantErrIs: []error{errBackend},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := passResult{err: readBackErr(tc.applyErr, tc.inspectErr, tc.mismatchErr)}
+			require.Equal(t, tc.wantFailed, p.failed())
+			require.Equal(t, tc.wantUnsupported, p.unsupported() != nil)
+			for _, err := range tc.wantErrIs {
+				require.ErrorIs(t, p.err, err)
+			}
+		})
+	}
+}

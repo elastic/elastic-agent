@@ -16,7 +16,8 @@ type controllerStatus struct {
 	// unsupported, while no limit is requested.
 	quotaMayBeSet bool
 	last          passResult
-	// pending is true from a new request until a pass for it records a result, and while a pass changes the quota.
+	// pending is true from a changed request until a pass for it records a result, and while a pass changes the quota.
+	// It stays false for the limit off when no quota may be set, because no pass is needed.
 	pending bool
 }
 
@@ -63,6 +64,9 @@ func (s controllerStatus) state() State {
 		return StateUnsupported
 	// A pass for a new request has not recorded its result yet, or a pass changes the quota.
 	case s.pending:
+		return StatePending
+	// The limit is off and the quota may still be set, so it is not unlimited yet.
+	case !s.req.Enabled():
 		return StatePending
 	// The quota matches the limit.
 	default:

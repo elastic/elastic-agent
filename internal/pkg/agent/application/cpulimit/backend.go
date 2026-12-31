@@ -9,23 +9,27 @@ import (
 )
 
 // Backend reads and changes the CPU quota of the collectors' group, the group that runs the collection components. The
-// controller is the only writer of the collectors' group quota, and it makes one call at a time.
-// Every method must stop promptly when its context is cancelled, and release any lock it holds when it returns. A
-// cancelled call returns an error, and must not leave the group in a state that the next call cannot read.
-// An error must have the same text for the same cause, because the controller compares error texts to decide how to
-// log a failure.
-// A backend that reuses a collectors' group, for example after a crash or a re-exec, must start with no quota on it,
-// because the controller makes no call when no limit is requested.
+// controller makes one call at a time.
+// A backend that reuses a collectors' group, for example after a crash or a re-exec, clears its quota when it is
+// created, because the controller makes no call while no limit is requested. After that, only the controller writes
+// the quota.
+// A call returns promptly when its context is cancelled. A cancelled call returns an error, and must not leave the
+// group in a state that the next call cannot read.
+// An error has the same text for the same cause, because the controller compares error texts to decide whether the
+// state changed.
 type Backend interface {
 	// LogicalCPUs returns the number of online logical CPUs. It is at least 1.
 	LogicalCPUs(ctx context.Context) (int, error)
 	// Inspect reads the active and the effective quota.
 	Inspect(ctx context.Context) (Inspection, error)
-	// Apply sets the quota of the collectors' group to cpus CPUs. It is idempotent and safe to cancel between OS
-	// steps. A cancelled Apply may or may not have changed the quota; the controller reads the quota in the next pass.
+	// Apply sets the quota of the collectors' group to cpus CPUs. It returns after the quota is in force, so the next
+	// Inspect reads it, and the quota read back must be within the tolerance of cpus: half a percent. It is idempotent
+	// and safe to cancel between OS steps. A cancelled Apply may or may not have changed the quota; the controller
+	// reads the quota in the next pass.
 	Apply(ctx context.Context, cpus float64) error
 	// SetUnlimited sets the quota of the collectors' group to unlimited. The group stays, because the components run in
-	// it.
+	// it. It is idempotent and safe to cancel between OS steps. It may be called before any Apply, and succeeds without
+	// a change when no quota is set.
 	SetUnlimited(ctx context.Context) error
 }
 

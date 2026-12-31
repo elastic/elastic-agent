@@ -185,8 +185,8 @@ func TestControllerPass(t *testing.T) {
 			want: Snapshot{State: StateApplied, LogicalCPUs: testLogicalCPUs, TargetCPUs: 4, ActiveQuota: quotaSet(4.01), EffectiveQuota: quotaSet(4.01)},
 		},
 		{
-			// Half a percent of the target of 4 CPUs is 0.02 CPUs.
-			name: "Apply sets a quota just outside the tolerance", setup: applyThen(quotaSet(4.03), nil, nil), wantCalls: applyPass(4),
+			// Half a percent of the target of 4 CPUs is 0.02 CPUs, so 4.03 CPUs is 0.01 CPUs outside the tolerance.
+			name: "Apply sets a quota outside the tolerance", setup: applyThen(quotaSet(4.03), nil, nil), wantCalls: applyPass(4),
 			want: Snapshot{State: StateDegraded, LogicalCPUs: testLogicalCPUs, TargetCPUs: 4, ActiveQuota: quotaSet(4.03), EffectiveQuota: quotaSet(4.03)},
 		},
 		{
@@ -217,12 +217,21 @@ func TestControllerPass(t *testing.T) {
 			want: Snapshot{State: StateUnsupported, LogicalCPUs: testLogicalCPUs, TargetCPUs: 4, Reason: "no CPU quota support"},
 		},
 		{
+			// An unexpected failure wins over an unsupported one.
 			name: "Apply fails and the check after it unsupported", setup: applyThen(quotaNone, errApply, errNoQuotaSupport), wantCalls: applyPass(4),
-			want: Snapshot{State: StateUnsupported, LogicalCPUs: testLogicalCPUs, TargetCPUs: 4, Reason: "no CPU quota support"},
+			want: Snapshot{State: StateDegraded, LogicalCPUs: testLogicalCPUs, TargetCPUs: 4}, wantErrIs: []error{errApply},
 		},
 		{
 			name: "Apply unsupported and the check after it fails", setup: applyThen(quotaNone, errNoQuotaSupport, errBackend), wantCalls: applyPass(4),
-			want: Snapshot{State: StateUnsupported, LogicalCPUs: testLogicalCPUs, TargetCPUs: 4, Reason: "no CPU quota support"},
+			want: Snapshot{State: StateDegraded, LogicalCPUs: testLogicalCPUs, TargetCPUs: 4}, wantErrIs: []error{errBackend},
+		},
+		{
+			name: "check finds an unknown quota without an error",
+			setup: func(f *fakeBackend) {
+				f.onInspect = func(context.Context) (Inspection, error) { return Inspection{}, nil }
+			},
+			wantCalls: applyPass(4),
+			want:      Snapshot{State: StateDegraded, LogicalCPUs: testLogicalCPUs, TargetCPUs: 4},
 		},
 	}
 	for _, tc := range cases {
@@ -243,6 +252,8 @@ func TestControllerPass(t *testing.T) {
 				for _, err := range tc.wantErrIs {
 					require.ErrorIs(t, c.Snapshot().Err, err)
 				}
+				var unsupported *UnsupportedError
+				require.False(t, errors.As(c.Snapshot().Err, &unsupported), "a failure keeps no UnsupportedError")
 				requireLastUpdate(t, c)
 				require.Equal(t, want.State != StateDegraded, isClosed(c.Initialized()), "Initialized is closed unless the state is degraded")
 
@@ -573,6 +584,7 @@ func TestControllerSameValueSetDoesNothing(t *testing.T) {
 				require.Empty(t, c.Updates())
 				require.Equal(t, tc.wantRetry, callsAfter(t, f, retryMinDelay), "the retry after 10 seconds keeps its time")
 				require.Equal(t, tc.wantRetry, callsAfter(t, f, 4*retryMinDelay))
+				require.Empty(t, c.Updates(), "a retry that fails the same way publishes nothing")
 			})
 		})
 	}
@@ -649,8 +661,10 @@ func TestControllerRecheck(t *testing.T) {
 		want      Snapshot
 		// wantNext is the calls of the recheck after that, or nil when no recheck runs.
 		wantNext []string
+		// unchanged is true when the recheck publishes nothing.
+		unchanged bool
 	}{
-		{name: "nothing changed", change: func(*fakeBackend) {}, wantCalls: checkPass, want: applied(t, 50), wantNext: checkPass},
+		{name: "nothing changed", change: func(*fakeBackend) {}, wantCalls: checkPass, want: applied(t, 50), wantNext: checkPass, unchanged: true},
 		{
 			name: "the logical CPU count changed", change: func(f *fakeBackend) { f.setLogicalCPUs(4) }, wantCalls: applyPass(2),
 			want: Snapshot{
@@ -690,7 +704,11 @@ func TestControllerRecheck(t *testing.T) {
 				tc.change(f)
 				require.Equal(t, tc.wantCalls, callsAfter(t, f, recheckInterval))
 				requireSnapshot(t, tc.want, false, c.Snapshot())
-				requireLastUpdate(t, c)
+				if tc.unchanged {
+					require.Empty(t, c.Updates())
+				} else {
+					requireLastUpdate(t, c)
+				}
 				if tc.wantNext != nil {
 					require.Equal(t, tc.wantNext, callsAfter(t, f, recheckInterval))
 				} else {
@@ -1087,12 +1105,12 @@ func TestControllerCallTimeout(t *testing.T) {
 	}
 }
 
-// TestControllerStopDuringHangingCall checks that Run stops at once during a call and leaves the quota as it is.
-func TestControllerStopDuringHangingCall(t *testing.T) {
+// TestControllerStopDuringBlockedCall checks that Run stops at once during a call and leaves the quota as it is.
+func TestControllerStopDuringBlockedCall(t *testing.T) {
 	pending := Snapshot{State: StatePending, Configured: cpuLimit(t, 50)}
 	cases := []struct {
 		name string
-		// The nth call of kind hangs.
+		// The nth call of kind blocks.
 		kind      string
 		n         int
 		wantCalls []string
@@ -1267,15 +1285,34 @@ func TestControllerUpdatesWithConcurrentReader(t *testing.T) {
 	})
 }
 
+// TestControllerRunDoesNotStartPassAfterCancel runs many times, because select picks a ready wake or a done ctx at
+// random.
 func TestControllerRunDoesNotStartPassAfterCancel(t *testing.T) {
-	f := newFakeBackend(testLogicalCPUs)
 	log, _ := loggertest.New(t.Name())
-	c := NewController(log, f)
-	c.Set(cpuLimit(t, 50))
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	c.Run(ctx)
-	require.Empty(t, f.takeCalls())
+	for range 100 {
+		f := newFakeBackend(testLogicalCPUs)
+		c := NewController(log, f)
+		c.Set(cpuLimit(t, 50))
+		c.Run(ctx)
+		require.Empty(t, f.takeCalls())
+	}
+}
+
+// TestControllerRunTwice checks that a second Run returns at once and makes no backend call.
+func TestControllerRunTwice(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		f := newFakeBackend(testLogicalCPUs)
+		c, _ := start(t, f)
+		synctest.Wait()
+
+		c.Run(context.Background())
+		c.Set(cpuLimit(t, 50))
+		synctest.Wait()
+		require.Equal(t, applyPass(4), f.takeCalls())
+		require.False(t, f.callsOverlapped())
+	})
 }
 
 func TestControllerNoWriteAfterCancel(t *testing.T) {
@@ -1396,7 +1433,7 @@ func TestControllerStaleSetUnlimitedKeepsLimitRequested(t *testing.T) {
 		c.Set(cpuLimit(t, 50))
 		synctest.Wait()
 		f.takeCalls()
-		release := f.block("unlimited", 1)
+		release := f.hang("unlimited", 1)
 		c.Set(limitOff)
 		synctest.Wait()
 		c.Set(cpuLimit(t, 25))
@@ -1405,9 +1442,13 @@ func TestControllerStaleSetUnlimitedKeepsLimitRequested(t *testing.T) {
 		require.Equal(t, slices.Concat([]string{"unlimited"}, applyPass(2)), f.takeCalls())
 		requireSnapshot(t, applied(t, 25), false, c.Snapshot())
 
+		release = f.block("unlimited", 1)
 		c.Set(limitOff)
 		synctest.Wait()
 		require.Equal(t, []string{"unlimited"}, f.takeCalls())
+		requireSnapshot(t, Snapshot{State: StatePending, ActiveQuota: quotaSet(2), EffectiveQuota: quotaSet(2)}, false, c.Snapshot())
+		release()
+		synctest.Wait()
 		require.Equal(t, quotaNone, f.activeQuota())
 		requireSnapshot(t, disabled, false, c.Snapshot())
 	})
@@ -1653,7 +1694,7 @@ func TestControllerInitialized(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			f := newFakeBackend(testLogicalCPUs)
 			f.setActive(quotaSet(4))
-			release := f.block("inspect", 1)
+			release := f.hang("inspect", 1)
 			c, _ := start(t, f)
 
 			c.Set(cpuLimit(t, 50))
