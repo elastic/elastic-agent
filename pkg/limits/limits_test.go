@@ -157,9 +157,9 @@ func TestApplyCPU(t *testing.T) {
 		require.NoError(t, Apply(config.MustNewConfigFrom("agent.limits.go_max_procs: 2\nagent.limits.collection.cpu: 50")))
 		require.Len(t, got, 1, "callback must be called once")
 		require.Equal(t, 50, got[0].Collection.CPU.Percent())
-		require.Equal(t, 50, storedCPU(), "stored value should be the new one")
-		require.Equal(t, 2, GoMaxProcs(), "stored value should be valid")
-		require.Equal(t, 3, runtime.GOMAXPROCS(0), "runtime value must not be set again")
+		require.Equal(t, 50, storedCPU(), "stored CPU limit must be 50")
+		require.Equal(t, 2, GoMaxProcs(), "stored GOMAXPROCS limit must stay 2")
+		require.Equal(t, 3, runtime.GOMAXPROCS(0), "runtime GOMAXPROCS must not be set again")
 	})
 
 	t.Run("the same CPU limit again does not call the callback", func(t *testing.T) {
@@ -174,11 +174,11 @@ func TestApplyCPU(t *testing.T) {
 		require.False(t, called, "callback must not be called")
 	})
 
-	t.Run("removing the CPU limit is stored", func(t *testing.T) {
+	t.Run("turning the CPU limit off is stored", func(t *testing.T) {
 		restoreLimits(t)
 		require.NoError(t, Apply(config.MustNewConfigFrom(`agent.limits.collection.cpu: 50`)))
 		require.NoError(t, Apply(config.MustNewConfigFrom(`agent.limits.go_max_procs: 0`)))
-		require.Equal(t, 0, storedCPU(), "stored value should be off")
+		require.Equal(t, 0, storedCPU(), "stored CPU limit must be off")
 	})
 
 	t.Run("an invalid CPU limit rejects the whole config", func(t *testing.T) {
@@ -186,8 +186,8 @@ func TestApplyCPU(t *testing.T) {
 		require.NoError(t, Apply(config.MustNewConfigFrom(`agent.limits.go_max_procs: 2`)))
 
 		require.Error(t, Apply(config.MustNewConfigFrom("agent.limits.go_max_procs: 3\nagent.limits.collection.cpu: 101")))
-		require.Equal(t, 2, GoMaxProcs(), "stored value should be valid")
-		require.Equal(t, 2, runtime.GOMAXPROCS(0), "actual runtime value should be valid")
+		require.Equal(t, 2, GoMaxProcs(), "stored GOMAXPROCS limit must stay 2")
+		require.Equal(t, 2, runtime.GOMAXPROCS(0), "runtime GOMAXPROCS must stay 2")
 	})
 }
 
@@ -199,12 +199,12 @@ func TestParseCPU(t *testing.T) {
 		expErrText string
 		expPercent int
 	}{
-		{name: "the limit is disabled if cpu is absent", policy: config.MustNewConfigFrom(`agent.limits.go_max_procs: 2`)},
-		// go-ucfg does not call Unpack for a null value, so an empty cpu is the same as no value.
-		{name: "the limit is disabled if cpu is empty", policy: config.MustNewConfigFrom(`agent.limits.collection.cpu:`)},
-		{name: "the limit is disabled if cpu is null", policy: config.MustNewConfigFrom(`agent.limits.collection.cpu: null`)},
+		{name: "the limit is off if cpu is absent", policy: config.MustNewConfigFrom(`agent.limits.go_max_procs: 2`)},
+		// go-ucfg does not call Unpack for a null value, so an empty cpu turns the limit off.
+		{name: "the limit is off if cpu is empty", policy: config.MustNewConfigFrom(`agent.limits.collection.cpu:`)},
+		{name: "the limit is off if cpu is null", policy: config.MustNewConfigFrom(`agent.limits.collection.cpu: null`)},
 		{
-			name:   "the limit is disabled if cpu is nil in a map",
+			name:   "the limit is off if cpu is nil in a map",
 			policy: map[string]any{"agent": map[string]any{"limits": map[string]any{"collection": map[string]any{"cpu": nil}}}},
 		},
 		{name: "accepts 1", policy: config.MustNewConfigFrom(`agent.limits.collection.cpu: 1`), expPercent: 1},
@@ -280,7 +280,7 @@ func TestParseCollection(t *testing.T) {
 		require.Error(t, err)
 	})
 
-	t.Run("the old key is ignored like any unknown key", func(t *testing.T) {
+	t.Run("agent.limits.cpu is ignored like any unknown key", func(t *testing.T) {
 		l, err := Parse(config.MustNewConfigFrom(`agent.limits.cpu: 50`))
 		require.NoError(t, err)
 		require.False(t, l.Collection.CPU.Enabled())

@@ -36,9 +36,9 @@ type LimitsConfig struct {
 	// there is one.
 	GoMaxProcs int `yaml:"go_max_procs" config:"go_max_procs" json:"go_max_procs"`
 
-	// Collection holds the limits of the collection components: Beats and the OpenTelemetry collector subprocess.
-	// The Agent itself, the Upgrade Watcher and Endpoint are outside them.
-	// It is excluded from JSON because components must not receive it.
+	// Collection holds the limits of the collection components that the Agent runs as its own child processes, for
+	// example Beats and the OpenTelemetry collector. The Agent itself, the Upgrade Watcher and Endpoint are not
+	// covered by these limits. It is excluded from JSON because components must not receive it.
 	Collection CollectionLimits `config:"collection" json:"-"`
 }
 
@@ -47,22 +47,22 @@ type CollectionLimits struct {
 	// CPU is the requested CPU limit for the collection components together.
 	// The value is a percent of the online logical CPUs, not a number of CPUs.
 	// It must be a whole number from 1 to 100. A whole number written as 50.0 or 1e2 is valid.
-	// Invalid values are 0, a number with a non-zero decimal part, text (also "50"), a unit such as % or m, and true.
-	// No value means the limit is off.
+	// Invalid values are 0, a number out of range, a number with a non-zero decimal part, NaN, infinity, text (also
+	// "50"), a unit such as % or m, any boolean, a list, and an object.
+	// When cpu is absent, empty or null, the limit is off.
 	CPU CPULimit `config:"cpu"`
 }
 
 // CPULimit is a limit on CPU use, as a percent of the online logical CPUs.
-// The zero value means no value, so the limit is off. A config value of 0 is invalid, so that it is not mistaken
-// for "off" or "unlimited".
+// The zero value means the limit is off. A config value of 0 is invalid, so that it is not mistaken for "off" or
+// "unlimited".
 type CPULimit struct {
 	percent int
 }
 
-// Unpack implements ucfg.Unpacker. It accepts a whole number from 1 to 100 and nothing else: not text, also not
-// numeric text. A number can arrive as an integer (a YAML file) or as a float (JSON, which is how Fleet sends a
-// policy), so a float with a whole value is valid.
-// It rejects 0, a number with a non-zero decimal part, NaN, text, true, lists, and objects.
+// Unpack implements ucfg.Unpacker. It accepts the values described on CollectionLimits.CPU and rejects the
+// invalid values listed there. A number can arrive as an integer (a YAML file) or as a float (a JSON policy), so a
+// float with a whole value is valid.
 // It takes the raw value so that a decimal part is not cut and every invalid value gets the same error.
 func (l *CPULimit) Unpack(v any) error {
 	var f float64
@@ -91,12 +91,12 @@ func invalidCPULimit(v any) error {
 	return fmt.Errorf("invalid CPU limit %v: must be a whole number from 1 to 100", v)
 }
 
-// Enabled reports whether the limit has a value.
+// Enabled reports whether the limit is on.
 func (l CPULimit) Enabled() bool {
 	return l.percent > 0
 }
 
-// Percent returns the limit as a percentage from 1 to 100, or 0 when there is no value.
+// Percent returns the limit in percent, from 1 to 100, or 0 when the limit is off.
 func (l CPULimit) Percent() int {
 	return l.percent
 }
