@@ -183,7 +183,8 @@ func (c *Controller) limitPass(ctx context.Context, req limits.CPULimit) time.Du
 	var res passResult
 	// Read the CPU count.
 	res.logicalCPUs, res.err = callBackend(ctx, "failed to read the logical CPU count", c.backend.LogicalCPUs)
-	if c.stale(ctx, req) {
+	// A changed request or a stopping Run cancels ctx.
+	if ctx.Err() != nil {
 		return 0
 	}
 	if res.err == nil && res.logicalCPUs < 1 {
@@ -204,7 +205,7 @@ func (c *Controller) limitPass(ctx context.Context, req limits.CPULimit) time.Du
 	if mismatchErr == nil {
 		return c.finishPass(ctx, req, res)
 	}
-	if !c.startChange(ctx, req) {
+	if !c.startChange(ctx) {
 		return 0
 	}
 
@@ -224,7 +225,8 @@ func (c *Controller) limitPass(ctx context.Context, req limits.CPULimit) time.Du
 	if applyErr == nil {
 		c.log.Debugw("Set the CPU quota of the collectors' group to match the CPU limit", fields...)
 	}
-	if c.stale(ctx, req) {
+	// A changed request or a stopping Run cancels ctx.
+	if ctx.Err() != nil {
 		return 0
 	}
 
@@ -258,7 +260,7 @@ func (c *Controller) limitPass(ctx context.Context, req limits.CPULimit) time.Du
 // unlimitedPass sets the quota to unlimited. ctx is the context of the pass. It returns the delay before the next pass,
 // or 0 for none.
 func (c *Controller) unlimitedPass(ctx context.Context, req limits.CPULimit) time.Duration {
-	if !c.startChange(ctx, req) {
+	if !c.startChange(ctx) {
 		return 0
 	}
 	c.lastWritten = Quota{}
@@ -289,25 +291,13 @@ func (c *Controller) drifted(active Quota) bool {
 	return c.lastWritten.Kind == QuotaSet && active.mismatchErr(c.lastWritten.CPUs) != nil
 }
 
-// stale reports whether the pass for req with the context passCtx must stop without recording its result.
-func (c *Controller) stale(passCtx context.Context, req limits.CPULimit) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.staleLocked(passCtx, req)
-}
-
-// staleLocked is stale for callers that hold c.mu.
-func (c *Controller) staleLocked(passCtx context.Context, req limits.CPULimit) bool {
-	// A changed request cancels passCtx; the value check also covers a backend that was not cancelled.
-	return passCtx.Err() != nil || c.status.req != req
-}
-
 // startChange marks the pass as pending before it changes the quota, and publishes when no result was pending. It
-// returns false when the pass is stale.
-func (c *Controller) startChange(ctx context.Context, req limits.CPULimit) bool {
+// returns false when ctx is cancelled.
+func (c *Controller) startChange(ctx context.Context) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.staleLocked(ctx, req) {
+	// Set cancels ctx while it holds c.mu, so a pass that gets here is for the latest request.
+	if ctx.Err() != nil {
 		return false
 	}
 	if !c.status.pending {
@@ -320,7 +310,8 @@ func (c *Controller) startChange(ctx context.Context, req limits.CPULimit) bool 
 // finishPass records, publishes and logs res unless the pass is stale, and returns the delay before the next pass.
 func (c *Controller) finishPass(ctx context.Context, req limits.CPULimit, res passResult) time.Duration {
 	c.mu.Lock()
-	if c.staleLocked(ctx, req) {
+	// Set cancels ctx while it holds c.mu, so a result recorded here is for the latest request.
+	if ctx.Err() != nil {
 		c.mu.Unlock()
 		return 0
 	}
