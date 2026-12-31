@@ -8,11 +8,11 @@ import (
 	"context"
 )
 
-// Backend reads and changes the CPU quota of the collectors' group, the group that runs the collection components. The
+// Backend reads and sets the CPU quota of the collectors' group, the group that runs the collection components. The
 // controller makes one call at a time.
 // A backend that reuses a collectors' group, for example after a crash or a re-exec, clears its quota when it is
-// created, because the controller makes no call while no limit is requested. After that, only the controller writes
-// the quota.
+// created, because the controller makes no call until the first limit is requested. After that, only the controller
+// sets the quota.
 // A call returns promptly when its context is cancelled. A cancelled call returns an error, and must not leave the
 // group in a state that the next call cannot read.
 // An error has the same text for the same cause, because the controller compares error texts to decide whether the
@@ -23,7 +23,8 @@ import (
 // final and stops retrying until the request changes. Any other error is unexpected: the controller retries it with a
 // growing delay. A permanent condition must not be returned as an unexpected error, because the controller would retry
 // it forever and the state would stay degraded. A transient condition must not be returned as an UnsupportedError,
-// because the controller would stop retrying. After a backend returned an UnsupportedError, every method returns it.
+// because the controller would stop retrying. A backend should keep returning an UnsupportedError once it returned one;
+// the controller trusts the quota it reads back.
 type Backend interface {
 	// LogicalCPUs returns the number of online logical CPUs. It is at least 1.
 	LogicalCPUs(ctx context.Context) (int, error)
@@ -31,12 +32,12 @@ type Backend interface {
 	Inspect(ctx context.Context) (Inspection, error)
 	// Apply sets the quota of the collectors' group to cpus CPUs. It returns after the quota is in force, so the next
 	// Inspect reads it, and the quota read back must be within the tolerance of cpus: half a percent. It is idempotent
-	// and safe to cancel between OS steps. A cancelled Apply may or may not have changed the quota; the controller
-	// reads the quota in the next pass.
+	// and safe to cancel at any point; a cancelled Apply may or may not have changed the quota. The controller reads the
+	// quota in the next check.
 	Apply(ctx context.Context, cpus float64) error
 	// SetUnlimited sets the quota of the collectors' group to unlimited. The group stays, because the components run in
-	// it. It is idempotent and safe to cancel between OS steps. It may be called before any Apply, and succeeds without
-	// a change when no quota is set.
+	// it. It is idempotent and safe to cancel at any point; a cancelled SetUnlimited may or may not have changed the
+	// quota. It may be called before any Apply, and succeeds without a change when no quota is set.
 	SetUnlimited(ctx context.Context) error
 }
 
@@ -58,7 +59,7 @@ type UnsupportedError struct {
 	Reason string
 }
 
-// Error returns the error text with the reason.
+// Error returns "CPU limit is not supported on this host: " followed by the reason.
 func (e *UnsupportedError) Error() string {
-	return "CPU limit is not supported: " + e.Reason
+	return "CPU limit is not supported on this host: " + e.Reason
 }

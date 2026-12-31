@@ -22,13 +22,13 @@ func TestControllerStatusState(t *testing.T) {
 		err                    error
 		want                   State
 	}{
-		{name: "limit off with nothing to undo hides an unsupported result", err: unsupported, want: StateDisabled},
-		{name: "limit off while a new request is pending", pending: true, want: StateDisabled},
-		{name: "a failed unlimited write", quotaMayBeSet: true, err: errBackend, want: StateDegraded},
-		{name: "an unlimited write after an unsupported limit", quotaMayBeSet: true, pending: true, err: unsupported, want: StatePending},
-		{name: "a failure stays while a pass runs", enabled: true, quotaMayBeSet: true, pending: true, err: errBackend, want: StateDegraded},
-		{name: "unsupported stays while a pass runs", enabled: true, quotaMayBeSet: true, pending: true, err: unsupported, want: StateUnsupported},
-		{name: "a pass runs", enabled: true, quotaMayBeSet: true, pending: true, want: StatePending},
+		{name: "limit off with no quota to set to unlimited hides an unsupported result", err: unsupported, want: StateDisabled},
+		{name: "limit off with no quota to set to unlimited ignores pending", pending: true, want: StateDisabled},
+		{name: "a failure to set the quota to unlimited", quotaMayBeSet: true, err: errBackend, want: StateDegraded},
+		{name: "setting the quota to unlimited after an unsupported limit", quotaMayBeSet: true, pending: true, err: unsupported, want: StatePending},
+		{name: "a failure stays shown while a check runs", enabled: true, quotaMayBeSet: true, pending: true, err: errBackend, want: StateDegraded},
+		{name: "unsupported stays shown while a check runs", enabled: true, quotaMayBeSet: true, pending: true, err: unsupported, want: StateUnsupported},
+		{name: "a check runs", enabled: true, quotaMayBeSet: true, pending: true, want: StatePending},
 		{name: "limit off with a quota that may be set", quotaMayBeSet: true, want: StatePending},
 		{name: "a confirmed limit", enabled: true, quotaMayBeSet: true, want: StateApplied},
 	}
@@ -47,12 +47,12 @@ func TestControllerStatusState(t *testing.T) {
 func TestControllerStatusRecord(t *testing.T) {
 	old := passResult{logicalCPUs: 8, ins: Inspection{Active: quotaSet(4), Effective: quotaSet(3)}, err: errBackend}
 
-	t.Run("a pass without a CPU count keeps the last count", func(t *testing.T) {
+	t.Run("a check without a logical CPU count keeps the last count", func(t *testing.T) {
 		s := controllerStatus{pending: true, last: old}
 		s.record(passResult{})
 		require.Equal(t, controllerStatus{last: passResult{logicalCPUs: 8}}, s)
 	})
-	t.Run("a pass with a CPU count replaces it", func(t *testing.T) {
+	t.Run("a check with a logical CPU count replaces it", func(t *testing.T) {
 		s := controllerStatus{pending: true, last: old}
 		cur := passResult{logicalCPUs: 16, ins: Inspection{Active: quotaSet(8), Effective: quotaSet(8)}}
 		s.record(cur)
@@ -60,7 +60,7 @@ func TestControllerStatusRecord(t *testing.T) {
 	})
 }
 
-// TestControllerStatusSnapshotHidesOldValues checks that a disabled snapshot hides the stored values.
+// TestControllerStatusSnapshotHidesOldValues checks that a snapshot with StateDisabled hides the stored values.
 func TestControllerStatusSnapshotHidesOldValues(t *testing.T) {
 	last := passResult{err: errBackend, ins: Inspection{Active: quotaSet(4), Effective: quotaSet(3)}, logicalCPUs: 8}
 	s := controllerStatus{pending: true, last: last}
@@ -91,17 +91,17 @@ func TestControllerStatusSnapshot(t *testing.T) {
 			},
 		},
 		{
-			name: "pending unlimited write hides the CPU count and the target",
+			name: "setting the quota to unlimited hides the logical CPU count and the target",
 			s:    controllerStatus{quotaMayBeSet: true, pending: true, last: passResult{ins: quotas, logicalCPUs: 8}},
 			want: Snapshot{State: StatePending, ActiveQuota: quotaSet(4), EffectiveQuota: quotaSet(3)},
 		},
 		{
-			name: "a limit has no target until the CPU count is read",
+			name: "a limit has no target until the logical CPU count is read",
 			s:    controllerStatus{req: cpuLimit(t, 50), pending: true},
 			want: Snapshot{State: StatePending, Configured: cpuLimit(t, 50)},
 		},
 		{
-			name: "a limit with a CPU count has its target",
+			name: "a limit with a logical CPU count has its target",
 			s:    controllerStatus{req: cpuLimit(t, 50), pending: true, last: passResult{logicalCPUs: 4}},
 			want: Snapshot{State: StatePending, Configured: cpuLimit(t, 50), LogicalCPUs: 4, TargetCPUs: 2},
 		},

@@ -25,31 +25,34 @@ const (
 	backendCallTimeout = 30 * time.Second
 )
 
-// Controller keeps the CPU quota of the collectors' group matching the latest requested CPU limit. When the limit goes
-// off after a limit was requested, it sets the quota to unlimited. Set ignores a call with the same limit; a changed
-// limit interrupts a running pass. Set, Snapshot, Updates and Initialized are safe for concurrent use, also before Run
-// and after it returns.
+// Controller keeps the CPU quota of the collectors' group matching the latest requested CPU limit, and reports the
+// state of the limit. A check reads the logical CPU count and the quota, sets the quota when it does not match the
+// target, and reads it back. With the limit off, a check sets the quota to unlimited; it runs only after a limit was
+// requested. A failed check is retried with a growing delay, and an applied limit is checked again every minute.
+// A call to Set with a changed limit interrupts a running check and starts a new one. A call with the same limit starts
+// no check and publishes nothing. A call with the limit off always closes Initialized.
+// Set, Snapshot, Updates and Initialized are safe for concurrent use, also before Run and after it returns.
 type Controller struct {
 	log     *logger.Logger
 	backend Backend
-	// wakeCh holds at most one pending request for a pass.
+	// wakeCh holds at most one pending request for a check.
 	wakeCh chan struct{}
 	// running is true once Run has started.
 	running atomic.Bool
 
 	// mu guards status, retryDelay, cancelPass and published.
 	mu sync.Mutex
-	// status is the latest request, the latest recorded pass result, and whether a newer result is pending.
+	// status is the latest request, the latest recorded check result, and whether a newer result is pending.
 	status controllerStatus
 	// retryDelay is the current retry delay, or 0 when no failure is being retried.
 	retryDelay time.Duration
-	// cancelPass cancels the context of the running pass. It is nil when no pass runs.
+	// cancelPass cancels the context of the running check. It is nil when no check runs.
 	cancelPass context.CancelFunc
 	// published is the last Snapshot sent on updatesCh, or the Snapshot of the initial status.
 	published Snapshot
 
-	// logged is the last recorded result that logTransition saw. It starts disabled, like the status. Only the pass
-	// goroutine uses it.
+	// logged is the last recorded result that logTransition saw. It starts with StateDisabled, like the status. Only the
+	// goroutine of Run uses it.
 	logged loggedResult
 
 	// updatesCh holds the newest unread Snapshot.
@@ -80,8 +83,8 @@ func NewController(log *logger.Logger, backend Backend) *Controller {
 	return c
 }
 
-// Set requests the CPU limit req. It does not wait for the quota to change. A call with the same limit changes
-// nothing.
+// Set requests the CPU limit req. It does not wait for the quota to change. A call with the same limit starts no check
+// and publishes nothing. A call with the limit off always closes Initialized.
 func (c *Controller) Set(req limits.CPULimit) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -94,7 +97,7 @@ func (c *Controller) Set(req limits.CPULimit) {
 		return
 	}
 
-	// A changed limit interrupts the running pass.
+	// A changed limit interrupts the running check.
 	if c.cancelPass != nil {
 		c.cancelPass()
 	}
@@ -103,7 +106,7 @@ func (c *Controller) Set(req limits.CPULimit) {
 	if req.Enabled() {
 		c.status.quotaMayBeSet = true
 	}
-	// The last result, with its error, stays until the pass for req records its own.
+	// The last result, with its error, stays until the check for req records its own.
 	c.status.pending = c.status.quotaMayBeSet
 	c.publishLocked()
 
@@ -126,9 +129,9 @@ func (c *Controller) Updates() <-chan Snapshot {
 	return c.updatesCh
 }
 
-// Initialized returns a channel that is closed after the first Set with the limit off, or after the first pass that
-// ends without a failure: the quota matches, the quota was set to unlimited, or the host is unsupported. Once closed, it
-// stays closed.
+// Initialized returns a channel that is closed after the first Set with the limit off, or after the first check that
+// ends without a failure: the quota matches, the quota was set to unlimited, or the host is unsupported. Once closed,
+// it stays closed.
 func (c *Controller) Initialized() <-chan struct{} {
 	return c.initializedCh
 }
@@ -159,7 +162,7 @@ func (c *Controller) Run(ctx context.Context) {
 	}
 }
 
-// runPass makes the quota match the latest request. It returns the delay before the next pass, or 0 for none.
+// runPass runs one check for the latest request. It returns the delay before the next check, or 0 for none.
 func (c *Controller) runPass(ctx context.Context) time.Duration {
 	c.mu.Lock()
 	req := c.status.req
@@ -170,7 +173,7 @@ func (c *Controller) runPass(ctx context.Context) time.Duration {
 	}
 	passCtx, cancel := context.WithCancel(ctx)
 	c.cancelPass = cancel
-	// This pass handles the wakes sent before this point, so they do not start a second check of the same request.
+	// This check handles the wakes sent before this point, so they do not start a second check of the same request.
 	select {
 	case <-c.wakeCh:
 	default:
@@ -183,18 +186,19 @@ func (c *Controller) runPass(ctx context.Context) time.Duration {
 		c.mu.Unlock()
 	}()
 
-	// Only a changed request wakes a pass, so a pass with the limit off runs after a limit was requested.
+	// A check with the limit off runs only after a limit was requested: Set starts no check for the limit off at start,
+	// and a failed check is retried by the retry timer.
 	if !req.Enabled() {
 		return c.unlimitedPass(passCtx, req)
 	}
 	return c.limitPass(passCtx, req, appliedTarget)
 }
 
-// limitPass makes the quota match the limit req. ctx is the context of the pass. appliedTarget is the target of the
-// applied limit when the pass started, or 0. It returns the delay before the next pass, or 0 for none.
+// limitPass makes the quota match the limit req. ctx is the context of the check. appliedTarget is the target of the
+// applied limit when the check started, or 0. It returns the delay before the next check, or 0 for none.
 func (c *Controller) limitPass(ctx context.Context, req limits.CPULimit, appliedTarget float64) time.Duration {
 	var res passResult
-	// Read the CPU count.
+	// Read the logical CPU count.
 	res.logicalCPUs, res.err = callBackend(ctx, "failed to read the logical CPU count", c.backend.LogicalCPUs)
 	// A changed request or a stopping Run cancels ctx.
 	if ctx.Err() != nil {
@@ -209,7 +213,7 @@ func (c *Controller) limitPass(ctx context.Context, req limits.CPULimit, applied
 	}
 	target := targetCPUs(req, res.logicalCPUs)
 
-	// Read the quota. Stop here when it already matches. startChange and finishPass drop the result of a stale pass.
+	// Read the quota. Stop here when it already matches. A stale check stops at startChange or finishPass.
 	res.ins, res.err = callBackend(ctx, "failed to inspect the CPU quota", c.backend.Inspect)
 	if res.err != nil {
 		return c.finishPass(ctx, req, res)
@@ -222,8 +226,8 @@ func (c *Controller) limitPass(ctx context.Context, req limits.CPULimit, applied
 		return 0
 	}
 
-	// Write the quota. A quota that no longer matches the applied target gets a warning. A changed CPU count changes the
-	// target, so it gets none.
+	// Set the quota. A quota that differs from the applied target gets a warning. A changed logical CPU count changes
+	// the target, so it gets none.
 	fields := []any{
 		"percent", req.Percent(), "logical_cpus", res.logicalCPUs, "target_cpus", target, "mismatch", mismatchErr.Error(),
 	}
@@ -244,15 +248,15 @@ func (c *Controller) limitPass(ctx context.Context, req limits.CPULimit, applied
 		return 0
 	}
 
-	// Read the quota again to check the result.
+	// Read the quota back.
 	var inspectErr error
 	res.ins, inspectErr = callBackend(ctx, "failed to inspect the CPU quota", c.backend.Inspect)
 	res.err = readBackErr(applyErr, inspectErr, res.ins.Active.mismatchErr(target))
 	return c.finishPass(ctx, req, res)
 }
 
-// unlimitedPass sets the quota to unlimited. ctx is the context of the pass. It returns the delay before the next pass,
-// or 0 for none.
+// unlimitedPass sets the quota to unlimited. ctx is the context of the check. It returns the delay before the next
+// check, or 0 for none.
 func (c *Controller) unlimitedPass(ctx context.Context, req limits.CPULimit) time.Duration {
 	if !c.startChange(ctx) {
 		return 0
@@ -279,11 +283,11 @@ func callBackend[T any](ctx context.Context, msg string, call func(context.Conte
 	return v, nil
 }
 
-// startChange marks the pass as pending before it changes the quota. It returns false when ctx is cancelled.
+// startChange marks the check as pending before it changes the quota. It returns false when ctx is cancelled.
 func (c *Controller) startChange(ctx context.Context) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	// Set cancels ctx while it holds c.mu, so a pass that gets here is for the latest request.
+	// Set cancels ctx while it holds c.mu, so a check that gets here is for the latest request.
 	if ctx.Err() != nil {
 		return false
 	}
@@ -292,7 +296,7 @@ func (c *Controller) startChange(ctx context.Context) bool {
 	return true
 }
 
-// finishPass records, publishes and logs res unless the pass is stale, and returns the delay before the next pass.
+// finishPass records, publishes and logs res unless the check is stale, and returns the delay before the next check.
 func (c *Controller) finishPass(ctx context.Context, req limits.CPULimit, res passResult) time.Duration {
 	c.mu.Lock()
 	// Set cancels ctx while it holds c.mu, so a result recorded here is for the latest request.
@@ -301,7 +305,7 @@ func (c *Controller) finishPass(ctx context.Context, req limits.CPULimit, res pa
 		return 0
 	}
 
-	// With the limit off, the quota is unlimited now, or the host cannot have one.
+	// With the limit off, a check without a failure leaves the quota unlimited, or the host cannot have one.
 	if !req.Enabled() && !res.failed() {
 		c.status.quotaMayBeSet = false
 	}
@@ -309,7 +313,7 @@ func (c *Controller) finishPass(ctx context.Context, req limits.CPULimit, res pa
 	c.publishLocked()
 	var wait time.Duration
 	if res.failed() {
-		// A failed pass needs a retry.
+		// A failed check needs a retry.
 		c.retryDelay = min(max(2*c.retryDelay, retryMinDelay), retryMaxDelay)
 		wait = c.retryDelay
 	} else {
@@ -354,7 +358,7 @@ func (c *Controller) logTransition(snap Snapshot) {
 	case !changed:
 	// The host cannot enforce the requested limit.
 	case snap.State == StateUnsupported:
-		c.log.Infow("CPU limit enforcement is not supported on this host", "reason", snap.Reason)
+		c.log.Infow("CPU limit is not supported on this host", "reason", snap.Reason)
 	// The quota matches a new limit or a new target.
 	case snap.State == StateApplied:
 		c.log.Infow("The CPU quota of the collectors' group matches the CPU limit",

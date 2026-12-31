@@ -12,23 +12,22 @@ import (
 // noReason is the Reason shown for an UnsupportedError with an empty Reason.
 const noReason = "no reason given"
 
-// passResult is what one pass found for the limit requested when the pass started. A pass is one round of backend
-// calls that reads the quota and sets it when it does not match the limit, or sets it to unlimited.
+// passResult is what one check found for the limit requested when the check started. The code calls a check a pass.
 type passResult struct {
 	// logicalCPUs is the last logical CPU count that was read, or 0 when none was read.
 	logicalCPUs int
-	// ins holds unknown quotas when the pass did not read them.
+	// ins holds unknown quotas when the check did not read them.
 	ins Inspection
 	// err is an unexpected failure, or an UnsupportedError.
 	err error
 }
 
-// failed reports whether the pass ended with an unexpected failure.
+// failed reports whether the check ended with an unexpected failure.
 func (p passResult) failed() bool {
 	return p.err != nil && p.unsupported() == nil
 }
 
-// unsupported returns the UnsupportedError of the pass, or nil.
+// unsupported returns the UnsupportedError of the check, or nil.
 func (p passResult) unsupported() *UnsupportedError {
 	return asUnsupported(p.err)
 }
@@ -46,18 +45,23 @@ func asUnsupported(err error) *UnsupportedError {
 	return unsupported
 }
 
-// readBackErr returns the error of a pass that called Apply and read the quota back. The quota read back decides: a
+// readBackErr returns the error of a check that called Apply and read the quota back. The quota read back decides: a
 // matching quota is a success, also after an Apply error, and when it does not match, the Apply error tells why.
 func readBackErr(applyErr, inspectErr, mismatchErr error) error {
 	switch {
+	// Both calls failed.
 	case inspectErr != nil && applyErr != nil:
 		return joinFailures(applyErr, inspectErr)
+	// Only the read-back failed.
 	case inspectErr != nil:
 		return inspectErr
+	// The quota matches.
 	case mismatchErr == nil:
 		return nil
+	// Apply failed and the quota does not match.
 	case applyErr != nil:
 		return fmt.Errorf("%w; %w", applyErr, mismatchErr)
+	// The quota does not match.
 	default:
 		return mismatchErr
 	}
@@ -67,10 +71,13 @@ func readBackErr(applyErr, inspectErr, mismatchErr error) error {
 // UnsupportedError, so the result is unsupported only when both errors are.
 func joinFailures(applyErr, inspectErr error) error {
 	switch {
+	// Only the read-back is unsupported, so the Apply error wins.
 	case asUnsupported(applyErr) == nil && asUnsupported(inspectErr) != nil:
 		return applyErr
+	// Only Apply is unsupported, so the read-back error wins.
 	case asUnsupported(applyErr) != nil && asUnsupported(inspectErr) == nil:
 		return inspectErr
+	// Both errors are unexpected, or both are unsupported.
 	default:
 		return fmt.Errorf("%w; %w", applyErr, inspectErr)
 	}

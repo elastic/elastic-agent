@@ -39,7 +39,7 @@ func TestPassResultFailedAndUnsupported(t *testing.T) {
 	}
 }
 
-func TestUnsupportedErrorWithoutReason(t *testing.T) {
+func TestUnsupportedErrorWithoutReasonGetsDefaultReason(t *testing.T) {
 	require.Equal(t, "no reason given", asUnsupported(&UnsupportedError{}).Reason)
 }
 

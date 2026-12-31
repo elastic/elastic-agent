@@ -2,7 +2,7 @@
 // or more contributor license agreements. Licensed under the Elastic License 2.0;
 // you may not use this file except in compliance with the Elastic License 2.0.
 
-// Package cpulimit keeps the CPU quota of the collection components matching the CPU limit, and models its state.
+// Package cpulimit keeps the CPU quota of the collectors' group matching the CPU limit and reports its state.
 package cpulimit
 
 import (
@@ -97,10 +97,10 @@ type Snapshot struct {
 	// TargetCPUs is the number of CPUs the limit asks for, after the floor. It is calculated from the logical CPU count
 	// that was read last. It is 0 when the limit is off, and while the logical CPU count has not been read.
 	TargetCPUs float64
-	// ActiveQuota is the quota set on the collectors' group and enforced by the operating system, as the last recorded
-	// pass read it.
-	// It is unknown before the first check, after a failed read, after a failed read of the CPU count, after a write
-	// or a failed write of an unlimited quota, and when the State is StateDisabled.
+	// ActiveQuota is the quota set on the collectors' group and enforced by the operating system, as the last finished
+	// check read it.
+	// It is unknown before the first check, after a failed read, after a failed read of the logical CPU count, after a
+	// check that set the quota to unlimited or failed to, and when the State is StateDisabled.
 	ActiveQuota Quota
 	// EffectiveQuota is the lowest quota on the collectors' group and the groups above it, when it can be worked out.
 	// It is for information only. It is unknown in the same cases as ActiveQuota, and also when it cannot be worked out.
