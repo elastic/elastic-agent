@@ -46,9 +46,10 @@ func TestTargetCPUs(t *testing.T) {
 	}
 }
 
-// TestTargetCPUsFloorOnSmallHosts checks that on a host with up to 32 logical CPUs every setting from 1 through 5 gives
-// the same target: 5% of the host. Above 32 CPUs the floor stops growing, so this no longer holds.
-func TestTargetCPUsFloorOnSmallHosts(t *testing.T) {
+// TestTargetCPUsIsFivePercentForLowLimitsOnSmallHosts checks that on a host with up to 32 logical CPUs every setting
+// from 1 through 5 gives the same target: 5% of the host. Above 32 CPUs the floor stops growing, so this does not hold
+// there.
+func TestTargetCPUsIsFivePercentForLowLimitsOnSmallHosts(t *testing.T) {
 	for cpus := 1; cpus <= 32; cpus++ {
 		for percent := 1; percent <= 5; percent++ {
 			var l limits.CPULimit

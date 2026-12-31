@@ -11,14 +11,14 @@ import (
 )
 
 const (
-	// cpuFloorPercent is the floor as a percentage of at most cpuFloorMaxCPUs logical CPUs.
+	// cpuFloorPercent is the floor in percent of at most cpuFloorMaxCPUs logical CPUs.
 	cpuFloorPercent = 5.0
 	// cpuFloorMaxCPUs is the largest number of logical CPUs the floor counts.
 	cpuFloorMaxCPUs = 32
 )
 
 // targetCPUs returns the number of CPUs the limit asks for, after the floor. The real limit can be lower, for example
-// because of a quota on a parent group.
+// because of a lower quota on a group above the collectors' group.
 // The floor keeps a low limit from leaving the collection components with too little CPU. It also applies on large
 // hosts, by counting at most 32 CPUs.
 // logicalCPUs is the number of online logical CPUs on the host and must be at least 1.

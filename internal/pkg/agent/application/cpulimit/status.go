@@ -15,19 +15,20 @@ import (
 type State string
 
 const (
-	// StateDisabled means no limit is requested and the Agent holds no quota that needs removing. It is also the
-	// state before the first policy is read.
+	// StateDisabled means no CPU limit is requested and the quota of the collectors' group does not need to be set to
+	// unlimited. It is also the state before the first policy is read.
 	StateDisabled State = "disabled"
 	// StatePending means a new request is being applied or checked, a quota that differs from the target is being
-	// corrected, or the quota is being lifted, and there is no unresolved failure.
+	// corrected, or the quota is being set to unlimited, and there is no unresolved failure.
 	StatePending State = "pending"
 	// StateApplied means the target quota is set on the collectors' group and the operating system enforces it. It is
-	// used only while a limit is requested. A lower quota on a group above the collectors' group may still limit the
+	// used only while a limit is requested. A lower quota on a group above the collectors' group can limit the
 	// collection components more.
 	StateApplied State = "applied"
 	// StateUnsupported means a limit is requested but this host cannot enforce it by design.
 	StateUnsupported State = "unsupported"
-	// StateDegraded means an unexpected failure to apply, read, check or remove a quota is not fixed yet.
+	// StateDegraded means an unexpected failure to set, read or check the quota, or to set it to unlimited, is not fixed
+	// yet.
 	StateDegraded State = "degraded"
 )
 
@@ -35,10 +36,11 @@ const (
 type QuotaKind string
 
 const (
-	// QuotaUnknown means the quota is not known: it was not read, was not read yet, could not be read, or could not be
-	// worked out. It is the zero value.
+	// QuotaUnknown means the quota is not known: it was not read, could not be read, or could not be worked out. It is
+	// the zero value.
 	QuotaUnknown QuotaKind = ""
-	// QuotaNone means there is no quota: a check found that none is set on the collectors' group.
+	// QuotaNone means there is no quota: none is set on the collectors' group (active quota) or on any visible group
+	// (effective quota).
 	QuotaNone QuotaKind = "none"
 	// QuotaSet means there is a quota. Quota.CPUs holds its value.
 	QuotaSet QuotaKind = "set"
@@ -91,8 +93,8 @@ type Snapshot struct {
 	// LogicalCPUs is the number of online logical CPUs that the target is calculated from. It is 0 until it has been
 	// read, and while the limit is off.
 	LogicalCPUs int
-	// TargetCPUs is the number of CPUs the limit asks for, after the floor. It is calculated from the CPU count that
-	// was read last. It is 0 when no limit is requested, and while the CPU count has not been read.
+	// TargetCPUs is the number of CPUs the limit asks for, after the floor. It is calculated from the logical CPU count
+	// that was read last. It is 0 when the limit is off, and while the logical CPU count has not been read.
 	TargetCPUs float64
 	// ActiveQuota is the quota set on the collectors' group and enforced by the operating system, as it was read last.
 	// It is unknown before the first check, after a failed read, and when the State is StateDisabled.
