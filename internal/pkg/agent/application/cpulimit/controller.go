@@ -8,7 +8,6 @@ import (
 	"context"
 	"fmt"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/elastic/elastic-agent/pkg/core/logger"
@@ -37,8 +36,6 @@ type Controller struct {
 	backend Backend
 	// wakeCh holds at most one pending request for a check.
 	wakeCh chan struct{}
-	// running is true once Run has started.
-	running atomic.Bool
 
 	// mu guards status, retryDelay, cancelPass and published.
 	mu sync.Mutex
@@ -138,12 +135,8 @@ func (c *Controller) Initialized() <-chan struct{} {
 
 // Run keeps the quota matching the request until ctx is done. It leaves the quota as it is when it stops, because the
 // components can still run: the owner calls Backend.Close after they stopped. It returns only after the current backend
-// call returns. Call it once: a second call logs an error and returns at once.
+// call returns. Run must be called once.
 func (c *Controller) Run(ctx context.Context) {
-	if !c.running.CompareAndSwap(false, true) {
-		c.log.Error("The CPU limit controller is already running")
-		return
-	}
 	var timerC <-chan time.Time
 	for {
 		select {

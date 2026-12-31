@@ -1305,21 +1305,6 @@ func TestControllerRunStartsNoCheckAfterCancel(t *testing.T) {
 	}
 }
 
-// TestControllerSecondRunReturnsAtOnce checks that a second Run returns at once and makes no backend call.
-func TestControllerSecondRunReturnsAtOnce(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		f := newFakeBackend(testLogicalCPUs)
-		c, _ := start(t, f)
-		synctest.Wait()
-
-		c.Run(context.Background())
-		c.Set(cpuLimit(t, 50))
-		synctest.Wait()
-		require.Equal(t, applyPass(4), f.takeCalls())
-		require.False(t, f.callsOverlapped())
-	})
-}
-
 func TestControllerNoWriteAfterCancel(t *testing.T) {
 	f := newFakeBackend(testLogicalCPUs)
 	f.setActive(quotaSet(2))
