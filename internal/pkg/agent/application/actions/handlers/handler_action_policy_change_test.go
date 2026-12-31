@@ -2069,11 +2069,11 @@ func TestPolicyChangeValidLimitsAccepted(t *testing.T) {
 			},
 		},
 		{
-			name:   "cpu has no value, which disables the limit",
+			name:   "cpu has no value, which turns the limit off",
 			policy: map[string]interface{}{"agent.limits.collection.cpu": nil},
 		},
 		{
-			// Fleet sends a policy as JSON, so a number reaches the Agent as a float.
+			// In a JSON policy a number is a float.
 			name:   "cpu is a JSON number",
 			policy: map[string]interface{}{"agent.limits.collection.cpu": float64(50)},
 		},
