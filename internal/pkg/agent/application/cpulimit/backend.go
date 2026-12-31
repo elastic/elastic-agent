@@ -17,6 +17,13 @@ import (
 // group in a state that the next call cannot read.
 // An error has the same text for the same cause, because the controller compares error texts to decide whether the
 // state changed.
+//
+// A backend returns one of two kinds of error. An UnsupportedError says that this host can never enforce a CPU
+// limit, for example the kernel has no CPU quota support or the group cannot be created. The controller treats it as
+// final and stops retrying until the request changes. Any other error is unexpected: the controller retries it with a
+// growing delay. A permanent condition must not be returned as an unexpected error, because the controller would retry
+// it forever and the state would stay degraded. A transient condition must not be returned as an UnsupportedError,
+// because the controller would stop retrying. After a backend returned an UnsupportedError, every method returns it.
 type Backend interface {
 	// LogicalCPUs returns the number of online logical CPUs. It is at least 1.
 	LogicalCPUs(ctx context.Context) (int, error)
@@ -44,7 +51,7 @@ type Inspection struct {
 	Effective Quota
 }
 
-// UnsupportedError reports that this host cannot enforce a CPU limit. Every Backend method may return it.
+// UnsupportedError reports that this host can never enforce a CPU limit. Every Backend method may return it.
 type UnsupportedError struct {
 	// Reason explains why, for example "the platform has no CPU quota support". It is a short fixed text with no host
 	// details. It should not be empty. An empty Reason is shown as a default text.

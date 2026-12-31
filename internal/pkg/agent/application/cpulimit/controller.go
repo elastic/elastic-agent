@@ -104,7 +104,7 @@ func (c *Controller) Set(req limits.CPULimit) {
 		c.status.quotaMayBeSet = true
 	}
 	// The last result, with its error, stays until the pass for req records its own.
-	c.status.pending = req.Enabled() || c.status.quotaMayBeSet
+	c.status.pending = c.status.quotaMayBeSet
 	c.publishLocked()
 
 	select {
