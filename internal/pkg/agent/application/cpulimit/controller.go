@@ -136,8 +136,9 @@ func (c *Controller) Initialized() <-chan struct{} {
 	return c.initializedCh
 }
 
-// Run keeps the quota matching the request until ctx is done. It leaves the quota as it is when it stops. It returns
-// only after the current backend call returns. Call it once: a second call logs an error and returns at once.
+// Run keeps the quota matching the request until ctx is done. It leaves the quota as it is when it stops, because the
+// components can still run: the owner calls Backend.Close after they stopped. It returns only after the current backend
+// call returns. Call it once: a second call logs an error and returns at once.
 func (c *Controller) Run(ctx context.Context) {
 	if !c.running.CompareAndSwap(false, true) {
 		c.log.Error("The CPU limit controller is already running")

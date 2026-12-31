@@ -203,6 +203,16 @@ func (f *fakeBackend) SetUnlimited(ctx context.Context) error {
 	return nil
 }
 
+// Close models a backend that removes the collectors' group: no quota is left.
+func (f *fakeBackend) Close(ctx context.Context) error {
+	defer f.leave()
+	if err := f.enter(ctx, "close", "close"); err != nil {
+		return err
+	}
+	f.setActive(quotaNone)
+	return nil
+}
+
 func quotaSet(cpus float64) Quota {
 	return Quota{Kind: QuotaSet, CPUs: cpus}
 }

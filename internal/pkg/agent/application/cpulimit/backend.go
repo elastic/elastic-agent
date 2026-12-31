@@ -39,6 +39,11 @@ type Backend interface {
 	// it. It is idempotent and safe to cancel at any point; a cancelled SetUnlimited may or may not have changed the
 	// quota. It may be called before any Apply, and succeeds without a change when no quota is set.
 	SetUnlimited(ctx context.Context) error
+	// Close releases what the backend created for the collectors' group, after the components that ran in it have
+	// stopped: for example it removes the group, or sets its quota to unlimited when the group cannot be removed. The
+	// owner of the controller calls it once, after Run returned, so the controller makes no call at the same time. It
+	// is idempotent. A failure is reported to the caller and does not stop the Agent from stopping.
+	Close(ctx context.Context) error
 }
 
 // Inspection describes the active and the effective quota.
