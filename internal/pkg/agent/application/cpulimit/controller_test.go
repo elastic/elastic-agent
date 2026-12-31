@@ -1692,71 +1692,6 @@ func TestControllerLimitOffAndOnBeforeUnlimitedPass(t *testing.T) {
 	})
 }
 
-// TestControllerDrift checks when a pass takes the quota it reads for a change made by someone else.
-func TestControllerDrift(t *testing.T) {
-	t.Run("a quota changed after the limit was applied is set again at the recheck", func(t *testing.T) {
-		synctest.Test(t, func(t *testing.T) {
-			f := newFakeBackend(testLogicalCPUs)
-			c, _ := start(t, f)
-			firstDrift := recordDrift(t, f, c)
-
-			c.Set(cpuLimit(t, 50))
-			synctest.Wait()
-			f.takeCalls()
-			require.False(t, firstDrift(), "the first write is not a change made by someone else")
-
-			f.setActive(quotaSet(6))
-			require.Equal(t, applyPass(4), callsAfter(t, f, recheckInterval))
-			require.True(t, firstDrift())
-			requireSnapshot(t, applied(t, 50), false, c.Snapshot())
-			require.Equal(t, quotaSet(4), f.activeQuota())
-		})
-	})
-	t.Run("an interrupted write is not a change made by someone else", func(t *testing.T) {
-		synctest.Test(t, func(t *testing.T) {
-			f := newFakeBackend(testLogicalCPUs)
-			// Apply of 2 CPUs changes the quota and then waits until it is cancelled.
-			f.onApply = func(ctx context.Context, cpus float64) error {
-				f.setActive(quotaSet(cpus))
-				if cpus == 2 {
-					<-ctx.Done()
-					return ctx.Err()
-				}
-				return nil
-			}
-			c, _ := start(t, f)
-			firstDrift := recordDrift(t, f, c)
-
-			c.Set(cpuLimit(t, 50))
-			synctest.Wait()
-			c.Set(cpuLimit(t, 25))
-			synctest.Wait()
-			f.takeCalls()
-			firstDrift()
-			c.Set(cpuLimit(t, 50))
-			synctest.Wait()
-			require.Equal(t, applyPass(4), f.takeCalls())
-			require.False(t, firstDrift(), "the quota of 2 CPUs is the one the controller wrote")
-			requireSnapshot(t, applied(t, 50), false, c.Snapshot())
-		})
-	})
-	t.Run("a failed write is not a change made by someone else", func(t *testing.T) {
-		synctest.Test(t, func(t *testing.T) {
-			f := newFakeBackend(testLogicalCPUs)
-			f.fail("apply", errBackend)
-			c, _ := start(t, f)
-			firstDrift := recordDrift(t, f, c)
-
-			c.Set(cpuLimit(t, 50))
-			synctest.Wait()
-			require.Equal(t, applyPass(4), f.takeCalls())
-			firstDrift()
-			require.Equal(t, applyPass(4), callsAfter(t, f, retryMinDelay))
-			require.False(t, firstDrift())
-		})
-	})
-}
-
 // TestControllerSetAfterStop checks that Set still publishes after Run has stopped, and makes no backend calls.
 func TestControllerSetAfterStop(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -1773,30 +1708,6 @@ func TestControllerSetAfterStop(t *testing.T) {
 		synctest.Wait()
 		require.Empty(t, f.takeCalls())
 	})
-}
-
-// recordDrift makes each Inspect of f record whether c takes the quota it returns for a change made by someone else.
-// Call it before the first Set. firstDrift returns the value of the first Inspect since the last firstDrift, which is
-// the check before a write. It fails when no Inspect ran.
-func recordDrift(t *testing.T, f *fakeBackend, c *Controller) (firstDrift func() bool) {
-	var mu sync.Mutex
-	var drift []bool
-	f.onInspect = func(context.Context) (Inspection, error) {
-		ins := f.model()
-		mu.Lock()
-		defer mu.Unlock()
-		drift = append(drift, c.drifted(ins.Active))
-		return ins, nil
-	}
-	return func() bool {
-		t.Helper()
-		mu.Lock()
-		defer mu.Unlock()
-		require.NotEmpty(t, drift, "no Inspect ran")
-		first := drift[0]
-		drift = nil
-		return first
-	}
 }
 
 // start runs a new Controller. stop cancels Run and waits for it.

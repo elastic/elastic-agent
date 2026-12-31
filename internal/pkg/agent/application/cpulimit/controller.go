@@ -43,9 +43,6 @@ type Controller struct {
 	// cancelPass cancels the context of the running pass. It is nil when no pass runs.
 	cancelPass context.CancelFunc
 
-	// lastWritten is the quota of the last Apply call. It is unknown before the first call, after a SetUnlimited call,
-	// and after a write that the check after it did not confirm. Only the pass goroutine uses it.
-	lastWritten Quota
 	// logged is the last recorded result that logTransition saw. Only the pass goroutine uses it.
 	logged loggedResult
 
@@ -58,6 +55,7 @@ type Controller struct {
 // loggedResult is the part of a recorded result that decides whether it is logged as new.
 type loggedResult struct {
 	state       State
+	limit       limits.CPULimit
 	err, reason string
 }
 
@@ -150,6 +148,7 @@ func (c *Controller) Run(ctx context.Context) {
 func (c *Controller) runPass(ctx context.Context) time.Duration {
 	c.mu.Lock()
 	req, quotaMayBeSet := c.status.req, c.status.quotaMayBeSet
+	wasApplied := c.status.state() == StateApplied
 	passCtx, cancel := context.WithCancel(ctx)
 	c.cancelPass = cancel
 	// This pass handles the wakes sent before this point, so they do not start a second check of the same request.
@@ -173,13 +172,13 @@ func (c *Controller) runPass(ctx context.Context) time.Duration {
 		// A limit was requested before, so the quota is set to unlimited.
 		return c.unlimitedPass(passCtx, req)
 	default:
-		return c.limitPass(passCtx, req)
+		return c.limitPass(passCtx, req, wasApplied)
 	}
 }
 
-// limitPass makes the quota match the limit req. ctx is the context of the pass. It returns the delay before the next
-// pass, or 0 for none.
-func (c *Controller) limitPass(ctx context.Context, req limits.CPULimit) time.Duration {
+// limitPass makes the quota match the limit req. ctx is the context of the pass. wasApplied tells whether the state was
+// applied when the pass started. It returns the delay before the next pass, or 0 for none.
+func (c *Controller) limitPass(ctx context.Context, req limits.CPULimit, wasApplied bool) time.Duration {
 	var res passResult
 	// Read the CPU count.
 	res.logicalCPUs, res.err = callBackend(ctx, "failed to read the logical CPU count", c.backend.LogicalCPUs)
@@ -209,16 +208,13 @@ func (c *Controller) limitPass(ctx context.Context, req limits.CPULimit) time.Du
 		return 0
 	}
 
-	// Write the quota. A quota that differs from the last written one was changed by someone else.
+	// Write the quota. A quota that no longer matches an applied limit gets a warning.
 	fields := []any{
 		"percent", req.Percent(), "logical_cpus", res.logicalCPUs, "target_cpus", target, "mismatch", mismatchErr.Error(),
 	}
-	if c.drifted(res.ins.Active) {
-		c.log.Warnw("The CPU quota of the collectors' group changed after the CPU limit was applied; setting it again",
-			fields...)
+	if wasApplied {
+		c.log.Warnw("The CPU quota of the collectors' group differs from the CPU limit; setting it again", fields...)
 	}
-	// An interrupted Apply may have changed the quota, so lastWritten is set before the call.
-	c.lastWritten = Quota{Kind: QuotaSet, CPUs: target}
 	_, applyErr := callBackend(ctx, "failed to change the CPU quota", func(ctx context.Context) (struct{}, error) {
 		return struct{}{}, c.backend.Apply(ctx, target)
 	})
@@ -235,10 +231,6 @@ func (c *Controller) limitPass(ctx context.Context, req limits.CPULimit) time.Du
 	res.ins, err = callBackend(ctx, "failed to inspect the CPU quota", c.backend.Inspect)
 	if err == nil {
 		err = res.ins.Active.mismatchErr(target)
-	}
-	if err != nil {
-		// The write is not confirmed, so a different quota in the next pass is not a change made by someone else.
-		c.lastWritten = Quota{}
 	}
 	switch {
 	case err == nil:
@@ -263,7 +255,6 @@ func (c *Controller) unlimitedPass(ctx context.Context, req limits.CPULimit) tim
 	if !c.startChange(ctx) {
 		return 0
 	}
-	c.lastWritten = Quota{}
 	var res passResult
 	_, res.err = callBackend(ctx, "failed to set the CPU quota to unlimited", func(ctx context.Context) (struct{}, error) {
 		return struct{}{}, c.backend.SetUnlimited(ctx)
@@ -284,11 +275,6 @@ func callBackend[T any](ctx context.Context, msg string, call func(context.Conte
 		return zero, fmt.Errorf("%s: %w", msg, err)
 	}
 	return v, nil
-}
-
-// drifted reports whether active, a quota read before a write, differs from the last written quota.
-func (c *Controller) drifted(active Quota) bool {
-	return c.lastWritten.Kind == QuotaSet && active.mismatchErr(c.lastWritten.CPUs) != nil
 }
 
 // startChange marks the pass as pending before it changes the quota, and publishes when no result was pending. It
@@ -342,10 +328,10 @@ func (c *Controller) finishPass(ctx context.Context, req limits.CPULimit, res pa
 	return wait
 }
 
-// logTransition logs snap, a recorded result, when its state, error text or reason differs from the last recorded
-// result. A repeated failure is logged at debug.
+// logTransition logs snap, a recorded result, when its state, limit, error text or reason differs from the last
+// recorded result. A repeated failure is logged at debug.
 func (c *Controller) logTransition(snap Snapshot) {
-	cur := loggedResult{state: snap.State, reason: snap.Reason}
+	cur := loggedResult{state: snap.State, limit: snap.Configured, reason: snap.Reason}
 	if snap.Err != nil {
 		cur.err = snap.Err.Error()
 	}
