@@ -6,7 +6,16 @@
 
 package install
 
-import "os"
+import (
+	"os"
+
+	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
+)
+
+// UninstallExecutablePath returns the installed executable or shell wrapper for the uninstall error.
+func UninstallExecutablePath() string {
+	return ExecutablePath(paths.Top())
+}
 
 func isBlockingOnExe(_ error) bool {
 	return false

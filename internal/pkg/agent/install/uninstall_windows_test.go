@@ -553,3 +553,22 @@ func TestRemoveBlockingExe_FileMissing(t *testing.T) {
 	assert.Contains(t, err.Error(), strconv.Quote(missing))
 	assert.ErrorIs(t, err, fs.ErrNotExist)
 }
+
+func TestServiceExecutablePath(t *testing.T) {
+	for _, tc := range []struct {
+		name, commandLine, want string
+	}{
+		{"default installation", `"C:\Program Files\Elastic\Agent\elastic-agent.exe"`, `C:\Program Files\Elastic\Agent\elastic-agent.exe`},
+		{"custom path with arguments", `"D:\Elastic Agents\dev\elastic-agent.exe" run --namespace dev`, `D:\Elastic Agents\dev\elastic-agent.exe`},
+		{"unquoted path", `D:\Agent\ELASTIC-AGENT.EXE run`, `D:\Agent\ELASTIC-AGENT.EXE`},
+		{"empty", "", ""},
+		{"invalid command line", "bad\x00path", ""},
+		{"relative path", `.\elastic-agent.exe`, ""},
+		{"ambiguous unquoted path", `C:\Program Files\Elastic\Agent\elastic-agent.exe run`, ""},
+		{"different executable", `C:\other.exe C:\Agent\elastic-agent.exe`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, serviceExecutablePath(tc.commandLine))
+		})
+	}
+}
