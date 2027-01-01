@@ -23,13 +23,10 @@ import (
 
 	"github.com/elastic/beats/v7/pkg/redact"
 	"github.com/elastic/elastic-agent/pkg/control/v2/client"
-	"github.com/elastic/elastic-agent/pkg/core/logger"
-	"github.com/elastic/go-ucfg"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/elastic/elastic-agent/internal/pkg/agent/application/paths"
-	"github.com/elastic/elastic-agent/internal/pkg/config"
 	"github.com/elastic/elastic-agent/internal/pkg/release"
 	"github.com/elastic/elastic-agent/pkg/component"
 	"github.com/elastic/elastic-agent/version"
@@ -217,6 +214,9 @@ func ZipArchive(
 	ts := time.Now().UTC()
 	zw := zip.NewWriter(w)
 	defer zw.Close()
+
+	secretRedactor := buildSecretRedactor(agentDiag, errOut)
+
 	// Write agent diagnostics content
 	for _, ad := range agentDiag {
 		zf, err := zw.CreateHeader(&zip.FileHeader{
@@ -227,7 +227,7 @@ func ZipArchive(
 		if err != nil {
 			return fmt.Errorf("error creating header for agent diagnostics: %w", err)
 		}
-		err = writeRedacted(errOut, zf, ad.Filename, ad)
+		err = writeRedactedWithSecrets(errOut, zf, ad.Filename, ad, secretRedactor)
 		if err != nil {
 			return fmt.Errorf("error writing file for agent diagnostics: %w", err)
 		}
@@ -285,7 +285,7 @@ func ZipArchive(
 				if err != nil {
 					return fmt.Errorf("error creating .zip header for %s: %w", res.Filename, err)
 				}
-				err = writeRedacted(errOut, resFileWriter, filePath, res)
+				err = writeRedactedWithSecrets(errOut, resFileWriter, filePath, res, secretRedactor)
 				if err != nil {
 					return fmt.Errorf("error writing %s in zip file: %w", res.Filename, err)
 				}
@@ -326,7 +326,7 @@ func ZipArchive(
 					if err != nil {
 						return err
 					}
-					err = writeRedacted(errOut, w, filePath, fr)
+					err = writeRedactedWithSecrets(errOut, w, filePath, fr, secretRedactor)
 					if err != nil {
 						return err
 					}
@@ -368,6 +368,10 @@ func RedactOpts(w io.Writer) []redact.RedactOption {
 }
 
 func writeRedacted(errOut, resultWriter io.Writer, fullFilePath string, fileResult client.DiagnosticFileResult) error {
+	return writeRedactedWithSecrets(errOut, resultWriter, fullFilePath, fileResult, nil)
+}
+
+func writeRedactedWithSecrets(errOut, resultWriter io.Writer, fullFilePath string, fileResult client.DiagnosticFileResult, secretRedactor *SecretRedactor) error {
 	out := &fileResult.Content
 
 	var (
@@ -403,6 +407,8 @@ func writeRedacted(errOut, resultWriter io.Writer, fullFilePath string, fileResu
 			_, err = resultWriter.Write(*out)
 			return err
 		}
+
+		redactFileSecrets(fullFilePath, unmarshalled, secretRedactor, errOut)
 
 		// Redact accepts a map, so wrap the value to support top-level arrays.
 		wrapped := map[string]any{"content": unmarshalled}
@@ -665,74 +671,6 @@ func saveLogs(name string, logPath string, zw *zip.Writer, errOut io.Writer) err
 	}
 	_, err = io.Copy(zf, lf)
 	return err
-}
-
-// AddSecretMarkers adds secret redaction markers to the config by looking at the secret_paths field.
-// It will add a marker to the config for each secret path.
-// The marker is added to the config as a boolean field with the name of the
-// secret path prefixed with "__mark_redact_".
-func AddSecretMarkers(logger *logger.Logger, cfg *config.Config) error {
-	secretPaths, err := getSecretPaths(logger, cfg)
-	if err != nil {
-		logger.Errorf("failed to get secret_paths: %v", err)
-		return err
-	}
-
-	return addSecretMarkers(cfg, secretPaths)
-}
-
-func getSecretPaths(logger *logger.Logger, cfg *config.Config) ([]string, error) {
-	if !cfg.Agent.HasField("secret_paths") {
-		logger.Debugf("secret_paths field not found")
-		return nil, nil
-	}
-
-	secretPaths, err := cfg.Agent.Child("secret_paths", -1)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get secret_paths: %w", err)
-	}
-
-	if !secretPaths.IsArray() {
-		return nil, fmt.Errorf("secret_paths is not an array: %v", secretPaths)
-	}
-
-	res := []string{}
-	if err := secretPaths.Unpack(&res); err != nil {
-		return nil, fmt.Errorf("failed to unpack secret_paths: %w", err)
-	}
-
-	return res, nil
-}
-
-func addSecretMarkers(cfg *config.Config, secretPaths []string) error {
-	var aggregateError error
-
-	for _, sp := range secretPaths {
-		ok, err := cfg.Agent.Has(sp, -1, ucfg.PathSep("."))
-		if err != nil {
-			aggregateError = errors.Join(aggregateError, fmt.Errorf("failed to check if %s exists: %w", sp, err))
-			continue
-		}
-
-		if !ok {
-			aggregateError = errors.Join(aggregateError, fmt.Errorf("secret path %s does not exist", sp))
-			continue
-		}
-
-		lastPathSep := strings.LastIndex(sp, ".")
-		parentPath := sp[:lastPathSep]
-		keyName := sp[lastPathSep+1:]
-
-		secretKeyName := RedactionMarkerPrefix + keyName
-		secretKeyPath := parentPath + "." + secretKeyName
-
-		if err := cfg.Agent.SetBool(secretKeyPath, -1, true, ucfg.PathSep(".")); err != nil {
-			aggregateError = errors.Join(aggregateError, fmt.Errorf("failed to set %s: %w", secretKeyPath, err))
-			continue
-		}
-	}
-
-	return aggregateError
 }
 
 func RedactEnv() (map[string]any, error) {

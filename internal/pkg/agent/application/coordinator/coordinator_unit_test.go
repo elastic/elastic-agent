@@ -68,18 +68,12 @@ import (
 	pkgcomponent "github.com/elastic/elastic-agent/pkg/component"
 	"github.com/elastic/elastic-agent/pkg/component/runtime"
 	agentclient "github.com/elastic/elastic-agent/pkg/control/v2/client"
-	"github.com/elastic/elastic-agent/pkg/core/logger"
 	"github.com/elastic/elastic-agent/pkg/core/logger/loggertest"
 	"github.com/elastic/elastic-agent/pkg/features"
 	"github.com/elastic/elastic-agent/pkg/fleetapi"
 	"github.com/elastic/elastic-agent/pkg/upgrade/details"
 	"github.com/elastic/elastic-agent/pkg/utils/broadcaster"
 )
-
-var testSecretMarkerFunc = func(*logger.Logger, *config.Config) error {
-	// no-op secret marker function for testing
-	return nil
-}
 
 func TestMain(m *testing.M) {
 	// Register the local_dynamic provider so composable.IsDynamic can find it.
@@ -518,7 +512,6 @@ func TestCoordinatorReportsInvalidPolicy(t *testing.T) {
 		vars:               emptyVars(t),
 		ast:                emptyAST(t),
 		componentPIDTicker: time.NewTicker(time.Second * 30),
-		secretMarkerFunc:   testSecretMarkerFunc,
 		agentInfo:          agentInfo,
 	}
 
@@ -639,7 +632,6 @@ func TestCoordinatorReportsComponentModelError(t *testing.T) {
 		vars:               emptyVars(t),
 		ast:                emptyAST(t),
 		componentPIDTicker: time.NewTicker(time.Second * 30),
-		secretMarkerFunc:   testSecretMarkerFunc,
 		agentInfo:          agentInfo,
 	}
 
@@ -733,7 +725,6 @@ func TestCoordinatorPolicyAppliedNotSetOnComponentModelError(t *testing.T) {
 		vars:               emptyVars(t),
 		ast:                emptyAST(t),
 		componentPIDTicker: time.NewTicker(time.Second * 30),
-		secretMarkerFunc:   testSecretMarkerFunc,
 		agentInfo:          agentInfo,
 	}
 
@@ -788,12 +779,6 @@ func TestCoordinatorPolicyChangeUpdatesMonitorReloader(t *testing.T) {
 	}
 	monitoringReloader := reload.NewServerReloader(newServerFn, log, monitoringCfg.DefaultConfig())
 
-	secretMarkerCalled := false
-	mockSecretMarkerFunc := func(*logger.Logger, *config.Config) error {
-		secretMarkerCalled = true
-		return nil
-	}
-
 	coord := &Coordinator{
 		logger:           log,
 		agentInfo:        &info.AgentInfo{},
@@ -805,7 +790,6 @@ func TestCoordinatorPolicyChangeUpdatesMonitorReloader(t *testing.T) {
 		otelMgr:            &fakeOTelManager{},
 		vars:               emptyVars(t),
 		componentPIDTicker: time.NewTicker(time.Second * 30),
-		secretMarkerFunc:   mockSecretMarkerFunc,
 	}
 	coord.RegisterMonitoringServer(monitoringReloader)
 
@@ -825,8 +809,6 @@ inputs:
 	configChan <- cfgChange
 	coord.runLoopIteration(ctx)
 	assert.True(t, cfgChange.acked, "Coordinator should ACK a successful policy change")
-
-	assert.True(t, secretMarkerCalled, "secret marker should be called")
 
 	// server is started by default
 	assert.True(t, monitoringServer.startTriggered)
@@ -947,7 +929,6 @@ func TestCoordinatorPolicyChangeUpdatesRuntimeAndOTelManager(t *testing.T) {
 		otelMgr:            otelManager,
 		vars:               emptyVars(t),
 		componentPIDTicker: time.NewTicker(time.Second * 30),
-		secretMarkerFunc:   testSecretMarkerFunc,
 	}
 
 	// Create a policy with one input and one output (no otel configuration)
@@ -1086,7 +1067,6 @@ func TestCoordinatorPolicyChangeUpdatesComponentAgentInfo(t *testing.T) {
 		},
 		vars:               emptyVars(t),
 		componentPIDTicker: time.NewTicker(time.Second * 30),
-		secretMarkerFunc:   testSecretMarkerFunc,
 	}
 
 	newPolicy := func(enabled bool, tags string) *config.Config {
@@ -1210,7 +1190,6 @@ func TestCoordinatorHostnameChangeUpdatesOTelManager(t *testing.T) {
 		},
 		vars:               emptyVars(t),
 		componentPIDTicker: time.NewTicker(time.Second * 30),
-		secretMarkerFunc:   testSecretMarkerFunc,
 		hostInfo:           watcher,
 	}
 	// Like Coordinator.runner, which also runs the watcher.
@@ -1369,7 +1348,6 @@ func TestCoordinatorPolicyChangeUpdatesRuntimeAndOTelManagerWithOtelComponents(t
 		specs:              specs,
 		vars:               emptyVars(t),
 		componentPIDTicker: time.NewTicker(time.Second * 30),
-		secretMarkerFunc:   testSecretMarkerFunc,
 	}
 
 	t.Run("mixed policy", func(t *testing.T) {
@@ -1689,7 +1667,6 @@ func TestCoordinatorManagesComponentWorkDirs(t *testing.T) {
 		specs:              specs,
 		vars:               emptyVars(t),
 		componentPIDTicker: time.NewTicker(time.Second * 30),
-		secretMarkerFunc:   testSecretMarkerFunc,
 	}
 
 	var workDirPath string
@@ -1834,7 +1811,6 @@ func TestCoordinatorReportsRuntimeManagerUpdateFailure(t *testing.T) {
 		otelMgr:            &fakeOTelManager{},
 		vars:               emptyVars(t),
 		componentPIDTicker: time.NewTicker(time.Second * 30),
-		secretMarkerFunc:   testSecretMarkerFunc,
 	}
 
 	// Send an empty policy which should forward an empty component model to
@@ -1896,7 +1872,6 @@ func TestCoordinatorReportsOTelManagerUpdateFailure(t *testing.T) {
 		otelMgr:            otelManager,
 		vars:               emptyVars(t),
 		componentPIDTicker: time.NewTicker(time.Second * 30),
-		secretMarkerFunc:   testSecretMarkerFunc,
 	}
 
 	// Send an empty policy which should forward an empty component model to
@@ -1957,7 +1932,6 @@ func TestCoordinatorReportsConfigChangeAckFailure(t *testing.T) {
 		otelMgr:            &fakeOTelManager{},
 		vars:               emptyVars(t),
 		componentPIDTicker: time.NewTicker(time.Second * 30),
-		secretMarkerFunc:   testSecretMarkerFunc,
 		isManaged:          true,
 	}
 
@@ -2027,7 +2001,6 @@ func TestCoordinatorAppliesVarsToPolicy(t *testing.T) {
 		otelMgr:            &fakeOTelManager{},
 		vars:               emptyVars(t),
 		componentPIDTicker: time.NewTicker(time.Second * 30),
-		secretMarkerFunc:   testSecretMarkerFunc,
 	}
 
 	// Create a policy with one input and one output

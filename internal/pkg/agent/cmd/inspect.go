@@ -149,17 +149,18 @@ func inspectConfig(ctx context.Context, cfgPath string, opts inspectConfigOpts, 
 		return fmt.Errorf("error loading agent config: %w", err)
 	}
 	if !opts.variables && !opts.includeMonitoring {
-		// Ensure secret markers are injected based on secret_paths before redaction.
-		if err := diagnostics.AddSecretMarkers(l, fullCfg); err != nil {
-			fmt.Fprintf(streams.Err, "failed to add secret markers: %v\n", err)
-		}
-
 		err = printConfig(fullCfg, streams)
 		if err != nil {
 			return fmt.Errorf("error printing config: %w", err)
 		}
 		return nil
 	}
+
+	preMap, err := fullCfg.ToMapStr()
+	if err != nil {
+		return fmt.Errorf("error converting pre-substitution config: %w", err)
+	}
+	secretRedactor := diagnostics.NewSecretRedactor(preMap, streams.Err)
 
 	cfg, otel, lvl, err := componentvalidation.GetConfigWithVariables(ctx, l, cfgPath, opts.variablesWait, !isAdmin)
 	if err != nil {
@@ -237,14 +238,8 @@ func inspectConfig(ctx context.Context, cfgPath string, opts inspectConfigOpts, 
 
 	}
 
-	// Ensure secret markers are injected based on secret_paths before redaction.
-	rawCfg := config.MustNewConfigFrom(cfg)
-	if err := diagnostics.AddSecretMarkers(l, rawCfg); err != nil {
-		fmt.Fprintf(streams.Err, "failed to add secret markers: %v\n", err)
-	}
-	cfg, err = rawCfg.ToMapStr()
-	if err != nil {
-		return fmt.Errorf("failed to convert config with secret markers: %w", err)
+	if secretRedactor != nil {
+		secretRedactor.RedactComputedPolicy(cfg)
 	}
 
 	return printMapStringConfig(cfg, streams)
@@ -267,6 +262,7 @@ func printConfig(cfg *config.Config, streams *cli.IOStreams) error {
 	if err != nil {
 		return fmt.Errorf("error parsing config as hashmap: %w", err)
 	}
+	diagnostics.RedactPolicySecrets(mapStr, streams.Err)
 	err = printMapStringConfig(mapStr, streams)
 	if err != nil {
 		return fmt.Errorf("error printing config to output: %w", err)
