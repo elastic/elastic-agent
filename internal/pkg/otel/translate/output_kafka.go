@@ -288,7 +288,7 @@ func dynamicTopicSetterProcessor(topic string, outputName string) (map[string]an
 	}
 
 	return map[string]any{
-		getTransformProcessorID(outputName).String(): map[string]any{
+		GetTransformProcessorID(outputName).String(): map[string]any{
 			"error_mode":     "ignore",
 			"log_statements": logStatements,
 		},
@@ -425,8 +425,8 @@ func getLogBody(field string) string {
 	return strings.Join(logBody, "")
 }
 
-// getTransformProcessorID returns the id for transform processor
-func getTransformProcessorID(outputName string) otelcomponent.ID {
+// GetTransformProcessorID returns the id for transform processor
+func GetTransformProcessorID(outputName string) otelcomponent.ID {
 	extensionName := fmt.Sprintf("%s%s", OtelNamePrefix, EncodeNameSegment(outputName))
 	return otelcomponent.NewIDWithName(otelcomponent.MustNewType(transformProcessorType), extensionName)
 }

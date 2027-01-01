@@ -27,6 +27,11 @@ const (
 	beatsOutputEventsFailedKey  = "beat.stats.libbeat.output.events.failed"
 	beatsOutputEventsBatchesKey = "beat.stats.libbeat.output.events.batches"
 	beatsOutputWriteBytesKey    = "beat.stats.libbeat.output.write.bytes"
+	beatsOutputWriteErrorsKey   = "beat.stats.libbeat.output.write.errors"
+	beatsOutputReadBytesKey     = "beat.stats.libbeat.output.read.bytes"
+	beatsOutputReadErrorsKey    = "beat.stats.libbeat.output.read.errors"
+	beatsOutputDuplicatesKey    = "beat.stats.libbeat.output.events.duplicates"
+	beatsOutputDeadLetterKey    = "beat.stats.libbeat.output.events.dead_letter"
 
 	otelQueueCapacityKey        = "otelcol_exporter_queue_capacity"
 	otelQueueSizeKey            = "otelcol_exporter_queue_size"
@@ -44,9 +49,32 @@ const (
 	otelDocsRetriedHTTPRequest  = "otelcol.elasticsearch.docs.retried_http_request"
 	otelBulkRequestsKey         = "otelcol.elasticsearch.bulk_requests.count"
 	otelFlushedBytesKey         = "otelcol.elasticsearch.flushed.bytes"
+	otelKafkaRecordsKey         = "otelcol_kafka_exporter_records"
+	otelKafkaBytesKey           = "otelcol_kafka_exporter_bytes"
+	otelLogstashBatchesKey      = "otelcol.logstash.batches"
+	otelLogstashProcessedKey    = "otelcol.logstash.events.processed"
+	otelLogstashAckedKey        = "otelcol.logstash.events.acked"
+	otelLogstashFailedKey       = "otelcol.logstash.events.failed"
+	otelLogstashDroppedKey      = "otelcol.logstash.events.dropped"
+	otelLogstashDuplicatesKey   = "otelcol.logstash.events.duplicates"
+	otelLogstashDeadLetterKey   = "otelcol.logstash.events.dead_letter"
+	otelLogstashActiveKey       = "otelcol.logstash.events.active"
+	otelLogstashNetworkIOKey    = "otelcol.logstash.network.io"
+	otelLogstashNetworkErrKey   = "otelcol.logstash.network.errors"
 
-	otelComponentIDKey   = "otelcol.component.id"
-	otelComponentKindKey = "otelcol.component.kind"
+	otelComponentIDKey      = "otelcol.component.id"
+	otelComponentKindKey    = "otelcol.component.kind"
+	otelKafkaOutcomeKey     = "outcome"
+	otelNetworkDirectionKey = "network.io.direction"
+
+	outcomeSuccess    = "success"
+	outcomeFailure    = "failure"
+	directionTransmit = "transmit"
+	directionReceive  = "receive"
+
+	elasticsearchExporterType = "elasticsearch"
+	kafkaExporterType         = "kafka"
+	logstashExporterType      = "logstash"
 
 	otelInputIDKey   = "input_id"
 	otelInputTypeKey = "input_type"
@@ -84,6 +112,33 @@ var exporterMetricNames = map[string]string{
 	otelDocsRetriedHTTPRequest:  otelDocsRetriedKey,
 	otelBulkRequestsKey:         otelBulkRequestsKey,
 	otelFlushedBytesKey:         otelFlushedBytesKey,
+	otelKafkaRecordsKey:         otelKafkaRecordsKey,
+	otelKafkaBytesKey:           otelKafkaBytesKey,
+	otelLogstashBatchesKey:      otelLogstashBatchesKey,
+	otelLogstashProcessedKey:    otelLogstashProcessedKey,
+	otelLogstashAckedKey:        otelLogstashAckedKey,
+	otelLogstashFailedKey:       otelLogstashFailedKey,
+	otelLogstashDroppedKey:      otelLogstashDroppedKey,
+	otelLogstashDuplicatesKey:   otelLogstashDuplicatesKey,
+	otelLogstashDeadLetterKey:   otelLogstashDeadLetterKey,
+	otelLogstashActiveKey:       otelLogstashActiveKey,
+	otelLogstashNetworkIOKey:    otelLogstashNetworkIOKey,
+	otelLogstashNetworkErrKey:   otelLogstashNetworkErrKey,
+}
+
+// splitMetrics maps the tracked metrics whose data points are split by an
+// attribute, such as an outcome or a network direction, to that attribute's
+// key. Their values accumulate per attribute value, under the key returned by
+// splitKey.
+var splitMetrics = map[string]string{
+	otelKafkaRecordsKey:       otelKafkaOutcomeKey,
+	otelKafkaBytesKey:         otelKafkaOutcomeKey,
+	otelLogstashNetworkIOKey:  otelNetworkDirectionKey,
+	otelLogstashNetworkErrKey: otelNetworkDirectionKey,
+}
+
+func splitKey(name, attrValue string) string {
+	return name + "." + attrValue
 }
 
 // exporterMetrics accumulates raw values for a single exporter, keyed by
@@ -91,8 +146,9 @@ var exporterMetricNames = map[string]string{
 // seen. The timestamp is propagated to every output data point so downstream
 // consumers see a meaningful observation time rather than the zero value.
 type exporterMetrics struct {
-	timestamp pcommon.Timestamp
-	values    map[string]int64
+	exporterType string
+	timestamp    pcommon.Timestamp
+	values       map[string]int64
 }
 
 // addMetric accumulates a metric's integer data points into em; all currently
@@ -109,10 +165,18 @@ func (em *exporterMetrics) addMetric(m pmetric.Metric) {
 		if dp.ValueType() != pmetric.NumberDataPointValueTypeInt {
 			continue
 		}
+		key := name
+		if attrKey, split := splitMetrics[name]; split {
+			attrValue, ok := dp.Attributes().Get(attrKey)
+			if !ok {
+				continue
+			}
+			key = splitKey(name, attrValue.Str())
+		}
 		if name == otelQueueCapacityKey {
-			em.values[name] = dp.IntValue()
+			em.values[key] = dp.IntValue()
 		} else {
-			em.values[name] += dp.IntValue()
+			em.values[key] += dp.IntValue()
 		}
 		if dp.Timestamp() > em.timestamp {
 			em.timestamp = dp.Timestamp()
@@ -215,22 +279,35 @@ func addDataPointValue(target, dp pmetric.NumberDataPoint) {
 	}
 }
 
-// collectExporterMetrics builds a map from elasticsearch exporter component ID
-// to its accumulated exporterMetrics from the given pmetric.Metrics.
+// exporterType returns the type of an OTel exporter component ID
+// (e.g. "kafka" for "kafka/_agent-component/default"), or an empty string if
+// the ID cannot be parsed.
+func exporterType(exporterID string) string {
+	var id component.ID
+	if err := id.UnmarshalText([]byte(exporterID)); err != nil {
+		return ""
+	}
+	return id.Type().String()
+}
+
+// collectExporterMetrics builds a map from exporter component ID to its
+// accumulated exporterMetrics from the given pmetric.Metrics.
 func collectExporterMetrics(md pmetric.Metrics) map[string]*exporterMetrics {
-	const elasticsearchPrefix = "elasticsearch/"
 	exporters := map[string]*exporterMetrics{}
 	for i := 0; i < md.ResourceMetrics().Len(); i++ {
 		rm := md.ResourceMetrics().At(i)
 		for j := 0; j < rm.ScopeMetrics().Len(); j++ {
 			sm := rm.ScopeMetrics().At(j)
 			exporterID := componentIDForScope(sm, "exporter")
-			if !strings.HasPrefix(exporterID, elasticsearchPrefix) {
+			expType := exporterType(exporterID)
+			switch expType {
+			case elasticsearchExporterType, kafkaExporterType, logstashExporterType:
+			default:
 				continue
 			}
 			em, exists := exporters[exporterID]
 			if !exists {
-				em = &exporterMetrics{values: map[string]int64{}}
+				em = &exporterMetrics{exporterType: expType, values: map[string]int64{}}
 				exporters[exporterID] = em
 			}
 			for k := 0; k < sm.Metrics().Len(); k++ {
@@ -310,6 +387,32 @@ func appendExporterMetrics(sm pmetric.ScopeMetrics, em *exporterMetrics) {
 		dp.SetTimestamp(ts)
 	}
 
+	if em.exporterType == logstashExporterType {
+		// A metric only appears once something is recorded on it. events.processed
+		// is recorded when the exporter receives its first batch, so nothing is
+		// reported before then. The other metrics appear later, for example acked
+		// once Logstash acknowledges a batch, so until then they're reported as 0.
+		if _, ok := em.values[otelLogstashProcessedKey]; !ok {
+			return
+		}
+		appendSum(beatsOutputEventsBatchesKey, em.values[otelLogstashBatchesKey])
+		appendSum(beatsOutputEventsTotalKey, em.values[otelLogstashProcessedKey])
+		appendSum(beatsOutputEventsAckedKey, em.values[otelLogstashAckedKey])
+		appendSum(beatsOutputEventsFailedKey, em.values[otelLogstashFailedKey])
+		appendSum(beatsOutputEventsDroppedKey, em.values[otelLogstashDroppedKey])
+		appendSum(beatsOutputDuplicatesKey, em.values[otelLogstashDuplicatesKey])
+		appendSum(beatsOutputDeadLetterKey, em.values[otelLogstashDeadLetterKey])
+		appendGauge(beatsOutputEventsActiveKey, em.values[otelLogstashActiveKey])
+		appendSum(beatsOutputWriteBytesKey, em.values[splitKey(otelLogstashNetworkIOKey, directionTransmit)])
+		appendSum(beatsOutputReadBytesKey, em.values[splitKey(otelLogstashNetworkIOKey, directionReceive)])
+		appendSum(beatsOutputWriteErrorsKey, em.values[splitKey(otelLogstashNetworkErrKey, directionTransmit)])
+		appendSum(beatsOutputReadErrorsKey, em.values[splitKey(otelLogstashNetworkErrKey, directionReceive)])
+		// TODO: derive beat.stats.libbeat.output.write.latency from the
+		// otelcol.logstash.request.duration histogram. The elasticmonitoringreceiver
+		// drops histograms, so it has to convert them first.
+		return
+	}
+
 	queueSize, haveQueueSize := em.values[otelQueueSizeKey]
 	queueCapacity, haveQueueCapacity := em.values[otelQueueCapacityKey]
 	if haveQueueSize {
@@ -349,17 +452,40 @@ func appendExporterMetrics(sm pmetric.ScopeMetrics, em *exporterMetrics) {
 	if flushedBytes, ok := em.values[otelFlushedBytesKey]; ok {
 		appendSum(beatsOutputWriteBytesKey, flushedBytes)
 	}
+
+	if em.exporterType == kafkaExporterType {
+		// Records the Kafka client failed to produce are returned to
+		// exporterhelper, which retries them, so they match Beats' failed events.
+		_, haveProduced := em.values[splitKey(otelKafkaRecordsKey, outcomeSuccess)]
+		failedRecords, haveFailed := em.values[splitKey(otelKafkaRecordsKey, outcomeFailure)]
+		if haveProduced || haveFailed {
+			appendSum(beatsOutputEventsFailedKey, failedRecords)
+		}
+		// Bytes are only reported for batches the broker accepted, after compression.
+		if writtenBytes, ok := em.values[splitKey(otelKafkaBytesKey, outcomeSuccess)]; ok {
+			appendSum(beatsOutputWriteBytesKey, writtenBytes)
+		}
+		// TODO: derive beat.stats.libbeat.output.events.batches from the count of
+		// the otelcol_kafka_exporter_write_latency histogram. The
+		// elasticmonitoringreceiver drops histograms, so it has to convert them first.
+	}
 }
 
-// buildExporterMetrics appends one ResourceMetrics per elasticsearch exporter to out.
+// buildExporterMetrics appends one ResourceMetrics per Elasticsearch, Kafka or
+// Logstash exporter to out.
 func buildExporterMetrics(logger *zap.Logger, cfg *Config, res pcommon.Resource, md pmetric.Metrics, out pmetric.Metrics) {
 	for exporterID, metrics := range collectExporterMetrics(md) {
+		fields := pmetric.NewScopeMetrics()
+		appendExporterMetrics(fields, metrics)
+		if fields.Metrics().Len() == 0 {
+			continue
+		}
 		componentID, ok := cfg.ExporterNames[exporterID]
 		if !ok {
 			logger.Warn("Reporting metrics for exporter with no specified component name", zap.String("exporter_id", exporterID))
 			componentID = exporterID
 		}
-		appendExporterMetrics(newEventScope(out, res, internaltelemetry.EventTypeExporter, componentID), metrics)
+		fields.Metrics().MoveAndAppendTo(newEventScope(out, res, internaltelemetry.EventTypeExporter, componentID).Metrics())
 	}
 }
 

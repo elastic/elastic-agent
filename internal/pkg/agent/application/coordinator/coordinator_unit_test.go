@@ -98,7 +98,9 @@ func TestVarsManagerError(t *testing.T) {
 	// goroutines.
 	stateChan := make(chan State, 1)
 	varsErrorChan := make(chan error, 1)
+	log, obs := loggertest.New("")
 	coord := &Coordinator{
+		logger: log,
 		state: State{
 			CoordinatorState:   agentclient.Healthy,
 			CoordinatorMessage: "Running",
@@ -126,6 +128,21 @@ func TestVarsManagerError(t *testing.T) {
 		assert.Fail(t, "Coordinator's state didn't change")
 	}
 
+	// The error should be logged, since otherwise it is only visible in the state
+	logs := obs.TakeAll()
+	require.Len(t, logs, 1, "expected the vars manager error to be logged once")
+	assert.Equal(t, "error", logs[0].Level.String())
+	assert.Equal(t, "Vars manager failed: "+errorStr, logs[0].Message)
+
+	// Resending the same error should not log it again
+	varsErrorChan <- errors.New(errorStr)
+	coord.runLoopIteration(ctx)
+	select {
+	case <-stateChan:
+	default:
+	}
+	assert.Empty(t, obs.TakeAll(), "an unchanged error should not be logged again")
+
 	// Clear the error and let Coordinator update
 	varsErrorChan <- nil
 	coord.runLoopIteration(ctx)
@@ -138,6 +155,11 @@ func TestVarsManagerError(t *testing.T) {
 	default:
 		assert.Fail(t, "Coordinator's state didn't change")
 	}
+
+	logs = obs.TakeAll()
+	require.Len(t, logs, 1, "expected the vars manager recovery to be logged once")
+	assert.Equal(t, "info", logs[0].Level.String())
+	assert.Equal(t, "Vars manager recovered from error: "+errorStr, logs[0].Message)
 }
 
 func TestCoordinatorReportsUnhealthyComponents(t *testing.T) {

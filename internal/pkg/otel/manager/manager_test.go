@@ -3095,6 +3095,63 @@ func TestMonitoringEventTemplateHostname(t *testing.T) {
 	assert.Error(t, err, "host isn't set without a hostname")
 }
 
+func TestMonitoringReceiverOutputTypes(t *testing.T) {
+	receiverName := "internal-telemetry-monitoring"
+	metricsPipelineName := "metrics/" + translate.OtelNamePrefix + receiverName
+	logsPipelineName := "logs/" + translate.OtelNamePrefix + receiverName
+	fileExporterName := "file/" + translate.OtelNamePrefix + receiverName
+	connectorName := elasticMonitoringConnectorName + "/" + translate.OtelNamePrefix + receiverName
+
+	inject := func(t *testing.T, cfgMap map[string]any) mapstr.M {
+		t.Helper()
+		cfg := confmap.NewFromStringMap(cfgMap)
+		err := injectMonitoringReceiver(cfg, &config.MonitoringConfig{}, &info.AgentInfo{}, "", []component.Component{}, logp.NewNopLogger())
+		require.NoError(t, err, "injectMonitoringReceiver should succeed")
+		return mapstr.M(cfg.ToStringMap()).Flatten()
+	}
+
+	for _, outputType := range translate.OtelSupportedOutputTypes {
+		t.Run(outputType, func(t *testing.T) {
+			exporterName := outputType + "/" + translate.OtelNamePrefix + "monitoring"
+			result := inject(t, map[string]any{"exporters": map[string]any{exporterName: nil}})
+
+			assert.ElementsMatch(t, []string{fileExporterName, connectorName},
+				result["service.pipelines."+metricsPipelineName+".exporters"],
+				"metrics pipeline should feed the connector for a %s monitoring output", outputType)
+			assert.ElementsMatch(t, []string{connectorName},
+				result["service.pipelines."+logsPipelineName+".receivers"],
+				"logs pipeline should receive from the connector")
+			assert.ElementsMatch(t, []string{exporterName},
+				result["service.pipelines."+logsPipelineName+".exporters"],
+				"logs pipeline should export to the %s monitoring exporter", outputType)
+		})
+	}
+
+	t.Run("exporters for other outputs only", func(t *testing.T) {
+		result := inject(t, map[string]any{"exporters": map[string]any{
+			"logstash/" + translate.OtelNamePrefix + "default": nil,
+			"kafka/" + translate.OtelNamePrefix + "other":      nil,
+		}})
+
+		assert.ElementsMatch(t, []string{fileExporterName},
+			result["service.pipelines."+metricsPipelineName+".exporters"],
+			"without a monitoring exporter, metrics only go to the file")
+		assert.Nil(t, result["service.pipelines."+logsPipelineName+".exporters"], "no logs pipeline without a monitoring exporter")
+		assert.Nil(t, result["connectors."+connectorName], "no connector without a monitoring exporter")
+	})
+
+	t.Run("kafka with a dynamic topic", func(t *testing.T) {
+		topicProcessorName := translate.GetTransformProcessorID(componentmonitoring.MonitoringOutput).String()
+		result := inject(t, map[string]any{
+			"exporters":  map[string]any{"kafka/" + translate.OtelNamePrefix + "monitoring": nil},
+			"processors": map[string]any{topicProcessorName: map[string]any{}},
+		})
+
+		assert.Contains(t, result["service.pipelines."+logsPipelineName+".processors"], topicProcessorName,
+			"the topic processor must run so monitoring events reach the configured topic")
+	})
+}
+
 func TestMonitoringReceiverFileExporter(t *testing.T) {
 	receiverName := "internal-telemetry-monitoring"
 	// The file exporter is on the metrics pipeline, which always exists.

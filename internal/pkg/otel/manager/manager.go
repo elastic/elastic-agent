@@ -916,6 +916,26 @@ const internalTelemetryDiagnosticsFileName = "elastic-agent-metrics.ndjson"
 // diagnostics file.
 const defaultDiagnosticsFileSizeMB = 10
 
+// findMonitoringExporterID returns the ID of the exporter generated from the
+// monitoring output, whichever supported output type it is.
+func findMonitoringExporterID(config *confmap.Conf) (string, bool) {
+	exporters, ok := config.Get("exporters").(map[string]any)
+	if !ok {
+		return "", false
+	}
+	for _, outputType := range translate.OtelSupportedOutputTypes {
+		exporterType, err := translate.OutputTypeToExporterType(outputType)
+		if err != nil {
+			continue
+		}
+		exporterID := translate.GetExporterID(exporterType, componentmonitoring.MonitoringOutput).String()
+		if _, found := exporters[exporterID]; found {
+			return exporterID, true
+		}
+	}
+	return "", false
+}
+
 func injectMonitoringReceiver(
 	config *confmap.Conf,
 	monitoring *monitoringCfg.MonitoringConfig,
@@ -924,18 +944,10 @@ func injectMonitoringReceiver(
 	components []component.Component,
 	logger *logp.Logger,
 ) error {
-	// Check whether OTel-based monitoring is configured — it produces an ES exporter
-	// named "monitoring" that the internal telemetry pipeline can share.
-	exporterType := otelcomponent.MustNewType("elasticsearch")
-	exporterID := translate.GetExporterID(exporterType, componentmonitoring.MonitoringOutput).String()
-	monitoringExporterFound := false
-	if config.IsSet("exporters") {
-		for exporter := range config.Get("exporters").(map[string]any) {
-			if exporter == exporterID {
-				monitoringExporterFound = true
-			}
-		}
-	}
+	// Check whether OTel-based monitoring is configured. It produces an exporter
+	// named "monitoring", of the monitoring output's type, that the internal
+	// telemetry pipeline can share.
+	exporterID, monitoringExporterFound := findMonitoringExporterID(config)
 
 	outputNameLookup, err := exporterIDToOutputNameLookup(components)
 	if err != nil {
@@ -964,7 +976,7 @@ func injectMonitoringReceiver(
 	// The metrics pipeline always writes to the file exporter (for diagnostics in
 	// proper OTel metrics format). When OTel-based monitoring is also configured,
 	// the connector is included as an additional exporter so that metrics are
-	// converted to Beats-format logs and forwarded to Elasticsearch.
+	// converted to Beats-format logs and forwarded to the monitoring output.
 	metricsPipelineExporters := []string{fileExporterID}
 	if monitoringExporterFound {
 		metricsPipelineExporters = append(metricsPipelineExporters, connectorID)
@@ -1005,7 +1017,7 @@ func injectMonitoringReceiver(
 
 	// When OTel-based monitoring is configured, add the connector and a logs
 	// pipeline so that metrics are converted to Beats-format monitoring events
-	// and forwarded to Elasticsearch.
+	// and forwarded to the monitoring output.
 	if monitoringExporterFound {
 		logsPipelineCfg := map[string]any{
 			"receivers": []string{connectorID},
@@ -1036,6 +1048,16 @@ func injectMonitoringReceiver(
 			}
 			collectorCfg["processors"].(map[string]any)[processorID.String()] = processorCfg
 			logsPipelineCfg["processors"] = []string{processorID.String()}
+		}
+		// A Kafka output with a dynamic topic gets a transform processor that sets
+		// the topic attribute the exporter routes on. Without it, monitoring events
+		// would go to the exporter's default topic.
+		topicProcessorID := translate.GetTransformProcessorID(componentmonitoring.MonitoringOutput).String()
+		if processors, ok := config.Get("processors").(map[string]any); ok {
+			if _, found := processors[topicProcessorID]; found {
+				pipelineProcessors, _ := logsPipelineCfg["processors"].([]string)
+				logsPipelineCfg["processors"] = append(pipelineProcessors, topicProcessorID)
+			}
 		}
 		collectorCfg["connectors"] = map[string]any{
 			connectorID: map[string]any{

@@ -403,6 +403,158 @@ func TestConvertAllExporterMetrics(t *testing.T) {
 	assert.Equal(t, bulkRequests, findMetricValue(t, out, 0, beatsOutputEventsBatchesKey))
 }
 
+func TestConvertKafkaExporterMetrics(t *testing.T) {
+	const exporterID = "kafka/_agent-component/default"
+	md, sm := newMetricsWithExporterScope(exporterID)
+	appendGaugeInt(sm, otelQueueCapacityKey, 1000)
+	appendGaugeInt(sm, otelQueueSizeKey, 250)
+	appendSumInt(sm, otelSentLogsKey, 90)
+	appendSumInt(sm, otelFailedLogsKey, 4)
+	appendSumInt(sm, otelEnqueueFailedLogsKey, 6)
+	// Produced records and bytes are reported per broker and partition.
+	appendSumIntWithAttrs(sm, otelKafkaRecordsKey, 60, otelKafkaOutcomeKey, outcomeSuccess, "partition", "0")
+	appendSumIntWithAttrs(sm, otelKafkaRecordsKey, 30, otelKafkaOutcomeKey, outcomeSuccess, "partition", "1")
+	appendSumIntWithAttrs(sm, otelKafkaRecordsKey, 3, otelKafkaOutcomeKey, outcomeFailure, "partition", "0")
+	appendSumIntWithAttrs(sm, otelKafkaRecordsKey, 2, otelKafkaOutcomeKey, outcomeFailure)
+	appendSumIntWithAttrs(sm, otelKafkaBytesKey, 700, otelKafkaOutcomeKey, outcomeSuccess, "partition", "0")
+	appendSumIntWithAttrs(sm, otelKafkaBytesKey, 300, otelKafkaOutcomeKey, outcomeSuccess, "partition", "1")
+
+	cfg := &Config{ExporterNames: map[string]string{exporterID: "kafka-default"}}
+	out := pmetric.NewMetrics()
+	buildExporterMetrics(zap.NewNop(), cfg, pcommon.NewResource(), md, out)
+
+	require.Equal(t, 1, out.ResourceMetrics().Len())
+	compID, _ := out.ResourceMetrics().At(0).ScopeMetrics().At(0).Scope().Attributes().Get(internaltelemetry.ComponentIDAttr)
+	assert.Equal(t, "kafka-default", compID.Str())
+
+	assert.Equal(t, int64(1000), findMetricValue(t, out, 0, beatsQueueMaxEventsKey))
+	assert.Equal(t, int64(250), findMetricValue(t, out, 0, beatsQueueFilledEventsKey))
+	assert.Equal(t, 0.25, findMetricValue(t, out, 0, beatsQueueFilledPctKey))
+	assert.Equal(t, int64(90), findMetricValue(t, out, 0, beatsOutputEventsAckedKey))
+	assert.Equal(t, int64(10), findMetricValue(t, out, 0, beatsOutputEventsDroppedKey),
+		"send and enqueue failures are drops")
+	assert.Equal(t, int64(5), findMetricValue(t, out, 0, beatsOutputEventsFailedKey),
+		"failed is the records the Kafka client failed to produce")
+	assert.Equal(t, int64(1000), findMetricValue(t, out, 0, beatsOutputWriteBytesKey),
+		"write bytes is the compressed bytes the broker accepted")
+
+	for _, name := range []string{beatsOutputEventsTotalKey, beatsOutputEventsActiveKey, beatsOutputEventsBatchesKey} {
+		assert.False(t, hasMetric(out, 0, name), "%s has no Kafka source and must not be reported", name)
+	}
+}
+
+func TestConvertKafkaExporterMetricsNoFailedRecords(t *testing.T) {
+	const exporterID = "kafka/_agent-component/default"
+	md, sm := newMetricsWithExporterScope(exporterID)
+	appendSumIntWithAttrs(sm, otelKafkaRecordsKey, 10, otelKafkaOutcomeKey, outcomeSuccess)
+
+	out := pmetric.NewMetrics()
+	buildExporterMetrics(zap.NewNop(), &Config{}, pcommon.NewResource(), md, out)
+
+	require.Equal(t, 1, out.ResourceMetrics().Len())
+	assert.Equal(t, int64(0), findMetricValue(t, out, 0, beatsOutputEventsFailedKey),
+		"failed is reported as 0 once records were produced without failures")
+	assert.False(t, hasMetric(out, 0, beatsOutputWriteBytesKey), "no byte metric was reported")
+}
+
+func newMetricsWithLogstashExporterScope(exporterID string) (pmetric.Metrics, pmetric.ScopeMetrics) {
+	return newMetricsWithScope(
+		"github.com/elastic/beats/v7/x-pack/otel/exporter/logstashexporter",
+		otelComponentKindKey, "exporter",
+		otelComponentIDKey, exporterID,
+	)
+}
+
+func TestConvertLogstashExporterMetrics(t *testing.T) {
+	const exporterID = "logstash/_agent-component/default"
+	md, sm := newMetricsWithLogstashExporterScope(exporterID)
+	appendSumInt(sm, otelLogstashBatchesKey, 12)
+	appendSumInt(sm, otelLogstashProcessedKey, 130)
+	appendSumInt(sm, otelLogstashAckedKey, 100)
+	appendSumInt(sm, otelLogstashFailedKey, 15)
+	appendSumInt(sm, otelLogstashDroppedKey, 5)
+	appendSumInt(sm, otelLogstashDuplicatesKey, 2)
+	appendSumInt(sm, otelLogstashDeadLetterKey, 1)
+	appendSumInt(sm, otelLogstashActiveKey, 7)
+	appendSumIntWithAttrs(sm, otelLogstashNetworkIOKey, 4096, otelNetworkDirectionKey, directionTransmit)
+	appendSumIntWithAttrs(sm, otelLogstashNetworkIOKey, 64, otelNetworkDirectionKey, directionReceive)
+	appendSumIntWithAttrs(sm, otelLogstashNetworkErrKey, 3, otelNetworkDirectionKey, directionTransmit)
+	appendSumIntWithAttrs(sm, otelLogstashNetworkErrKey, 1, otelNetworkDirectionKey, directionReceive)
+
+	cfg := &Config{ExporterNames: map[string]string{exporterID: "logstash-default"}}
+	out := pmetric.NewMetrics()
+	buildExporterMetrics(zap.NewNop(), cfg, pcommon.NewResource(), md, out)
+
+	require.Equal(t, 1, out.ResourceMetrics().Len())
+	compID, _ := out.ResourceMetrics().At(0).ScopeMetrics().At(0).Scope().Attributes().Get(internaltelemetry.ComponentIDAttr)
+	assert.Equal(t, "logstash-default", compID.Str())
+
+	for name, want := range map[string]int64{
+		beatsOutputEventsBatchesKey: 12,
+		beatsOutputEventsTotalKey:   130,
+		beatsOutputEventsAckedKey:   100,
+		beatsOutputEventsFailedKey:  15,
+		beatsOutputEventsDroppedKey: 5,
+		beatsOutputDuplicatesKey:    2,
+		beatsOutputDeadLetterKey:    1,
+		beatsOutputEventsActiveKey:  7,
+		beatsOutputWriteBytesKey:    4096,
+		beatsOutputReadBytesKey:     64,
+		beatsOutputWriteErrorsKey:   3,
+		beatsOutputReadErrorsKey:    1,
+	} {
+		assert.Equal(t, want, findMetricValue(t, out, 0, name), name)
+	}
+	assert.Equal(t, pmetric.MetricTypeGauge, findMetric(t, out, 0, beatsOutputEventsActiveKey).Type(),
+		"active is a point-in-time value")
+
+	for _, name := range []string{beatsQueueFilledEventsKey, beatsQueueMaxEventsKey, beatsQueueFilledPctKey} {
+		assert.False(t, hasMetric(out, 0, name), "%s has no Logstash exporter source and must not be reported", name)
+	}
+}
+
+func TestConvertLogstashExporterMetricsDefaultsToZero(t *testing.T) {
+	const exporterID = "logstash/_agent-component/default"
+	md, sm := newMetricsWithLogstashExporterScope(exporterID)
+	appendSumInt(sm, otelLogstashBatchesKey, 1)
+	appendSumInt(sm, otelLogstashProcessedKey, 10)
+	appendSumInt(sm, otelLogstashActiveKey, 10)
+
+	out := pmetric.NewMetrics()
+	buildExporterMetrics(zap.NewNop(), &Config{}, pcommon.NewResource(), md, out)
+
+	require.Equal(t, 1, out.ResourceMetrics().Len())
+	assert.Equal(t, int64(0), findMetricValue(t, out, 0, beatsOutputEventsAckedKey),
+		"acked is 0 while the first batch is still in flight")
+	assert.Equal(t, int64(0), findMetricValue(t, out, 0, beatsOutputWriteBytesKey))
+}
+
+// Before its first batch, or in versions that don't record metrics, the
+// Logstash exporter has nothing to report and must not produce an empty event.
+func TestConvertLogstashExporterMetricsNoBatchYet(t *testing.T) {
+	const exporterID = "logstash/_agent-component/default"
+	md, sm := newMetricsWithScope("go.opentelemetry.io/collector/service",
+		otelComponentKindKey, "exporter",
+		otelComponentIDKey, exporterID,
+	)
+	appendSumIntWithAttrs(sm, "otelcol.exporter.consumed.items", 5, "otelcol.component.outcome", outcomeSuccess)
+
+	out := pmetric.NewMetrics()
+	buildExporterMetrics(zap.NewNop(), &Config{}, pcommon.NewResource(), md, out)
+
+	assert.Equal(t, 0, out.ResourceMetrics().Len())
+}
+
+func TestBuildExporterMetrics_IgnoresUnsupportedExporterTypes(t *testing.T) {
+	md, sm := newMetricsWithExporterScope("otlp/_agent-component/default")
+	appendSumInt(sm, otelSentLogsKey, 5)
+
+	out := pmetric.NewMetrics()
+	buildExporterMetrics(zap.NewNop(), &Config{}, pcommon.NewResource(), md, out)
+
+	assert.Equal(t, 0, out.ResourceMetrics().Len())
+}
+
 // Queue rejections with block_on_overflow: false must not reduce active events:
 // docs.processed only counts records that reached the bulk indexer.
 func TestConvertMetricsEnqueueFailedKeepsActiveNonNegative(t *testing.T) {

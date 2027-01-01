@@ -91,6 +91,15 @@ func (c *Coordinator) setRuntimeUpdateError(err error) {
 	c.stateNeedsRefresh = true
 }
 
+func (c *Coordinator) logManagerErrorChange(manager string, prevErr, err error) {
+	switch {
+	case err != nil && (prevErr == nil || prevErr.Error() != err.Error()):
+		c.logger.Errorf("%s failed: %s", manager, err)
+	case err == nil && prevErr != nil:
+		c.logger.Infof("%s recovered from error: %s", manager, prevErr)
+	}
+}
+
 // setOTelError reports a failed error for otel manager.
 // Called on the main Coordinator goroutine.
 func (c *Coordinator) setOTelError(err error) {

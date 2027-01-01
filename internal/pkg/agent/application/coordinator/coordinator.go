@@ -2004,6 +2004,7 @@ func (c *Coordinator) runLoopIteration(ctx context.Context) {
 		// runtime manager errors report the result of a policy update.
 		// Coordinator transitions from starting to healthy when a policy update
 		// is successful.
+		c.logManagerErrorChange("Runtime update", c.runtimeUpdateErr, runtimeErr)
 		c.setRuntimeUpdateError(runtimeErr)
 		if runtimeErr == nil {
 			c.setCoordinatorState(agentclient.Healthy, "Running")
@@ -2022,6 +2023,7 @@ func (c *Coordinator) runLoopIteration(ctx context.Context) {
 			}
 		} else {
 			// not managed gets sets as an overall error for the agent
+			c.logManagerErrorChange("Config manager", c.configMgrErr, configErr)
 			c.setConfigManagerError(configErr)
 		}
 
@@ -2029,9 +2031,11 @@ func (c *Coordinator) runLoopIteration(ctx context.Context) {
 		c.setConfigManagerActionsError(actionsErr)
 
 	case varsErr := <-c.managerChans.varsManagerError:
+		c.logManagerErrorChange("Vars manager", c.varsMgrErr, varsErr)
 		c.setVarsManagerError(varsErr)
 
 	case otelErr := <-c.managerChans.otelManagerError:
+		c.logManagerErrorChange("OTel manager", c.otelErr, otelErr)
 		c.setOTelError(otelErr)
 
 	case overrideState := <-c.overrideStateChan:
