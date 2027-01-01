@@ -1,0 +1,166 @@
+name: go-cache-merge
+
+# Builds a single Go build+module cache shared across main and the other
+# active branches on main's major version (today, 9.6/9.5) instead of each
+# branch keeping its own multi-GB copy. Those branches' go.sum content overlaps
+# ~85-90%, so one shared cache, refreshed daily, covers nearly all of them and
+# avoids the per-branch cache eviction churn tracked in
+# https://github.com/elastic/observability-robots/issues/5374.
+#
+# Branches on an older major (8.19 today) are intentionally excluded: their
+# dependency graph has little overlap with main's, so merging them in would
+# mostly add dead weight to this cache instead of reducing it. They keep their
+# own branch-scoped cache in macos-unit-tests.yml. The branch list is resolved
+# dynamically from the same active-branches.txt feed the release pipeline
+# uses, filtered to main's major version, so this keeps working as branches
+# are cut/retired and as main itself moves to the next major.
+#
+# The cache is warmed both with plain builds (used by the macOS lint) and with
+# race-instrumented test builds (macos-unit-tests runs with RACE_DETECTOR=true).
+# One entry is saved per architecture. Both unit-test targets restore it through
+# the same `test:unit-merged-` prefix, since the cache content is identical.
+#
+# Run it manually with workflow_dispatch to rebuild the cache on demand, from
+# any ref/repo (useful for testing in a fork) — the schedule itself still only
+# ever runs on elastic/elastic-agent's main. Every run saves a new entry (run
+# id and attempt are part of the key) and restores pick the most recent one,
+# so a manual rebuild or a re-run is never blocked by an existing entry. Old
+# entries are evicted by GitHub when the repository cache quota is exceeded.
+#
+# A branch is only built into the cache if its .go-version matches main's;
+# this job only installs one toolchain (main's), and a branch pinned to a
+# different Go version resolves a different go-version into its own
+# consumer's restore key, so it could never restore this entry anyway (e.g.
+# mid a staggered Go-bump rollout across branches). Such a branch is skipped
+# with a warning instead of wasting runner time building it, and falls back
+# to a cold build on its own consumer job until its .go-version catches up.
+
+on:
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    # The schedule only ever fires from elastic/elastic-agent's default
+    # workflow file, so it's always main; manual dispatch is allowed from any
+    # ref/repo so this can be exercised in a fork or on a feature branch.
+    if: github.event_name == 'workflow_dispatch' || (github.repository == 'elastic/elastic-agent' && github.ref == 'refs/heads/main')
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, xcode-27]
+    name: go-cache-merge (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          submodules: true
+          fetch-depth: 1
+
+      - uses: actions/setup-go@v7
+        id: go
+        with:
+          go-version-file: .go-version
+          cache: false
+
+      - name: Resolve cache paths
+        id: gopaths
+        run: echo "gomodcache=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+
+      - name: Determine branches to merge
+        id: branches
+        run: |
+          # Active branches are the same feed the release pipeline uses
+          # (.buildkite/scripts/trigger-pipeline-generate-steps.sh). Only keep
+          # the ones on main's own major version; older majors manage their
+          # own cache (see macos-unit-tests.yml's cache-scope step).
+          main_major=$(sed -n 's/^const defaultBeatVersion = "\([0-9]*\)\..*/\1/p' version/version.go)
+          merge_branches="main"
+          while read -r branch; do
+            [ "$branch" = "main" ] && continue
+            if [ "${branch%%.*}" = "$main_major" ]; then
+              merge_branches="$merge_branches $branch"
+            fi
+          done < <(curl --retry-all-errors --retry 5 --retry-delay 5 -fsSL \
+            https://elastic-release-api.s3.us-west-2.amazonaws.com/public/active-branches.txt)
+          echo "branches=$merge_branches" >> "$GITHUB_OUTPUT"
+
+      - name: Restore previous merged cache
+        # Seed from the last merged cache (either bucket works as a starting
+        # point, they're built from the same branches) instead of starting cold.
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ${{ steps.go.outputs.GOCACHE }}
+            ${{ steps.gopaths.outputs.gomodcache }}
+          key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-test:unit-merged-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-test:unit-merged-
+
+      - name: Build each branch into the shared cache
+        # A step timeout fails only this step, so the save below still runs.
+        timeout-minutes: 70
+        env:
+          BRANCHES: ${{ steps.branches.outputs.branches }}
+          MAIN_GO_VERSION: ${{ steps.go.outputs.go-version }}
+        run: |
+          set -o pipefail
+          failed=0
+          warm() {
+            echo "+ $*"
+            "$@" || { echo "::warning::'$*' failed on $branch"; failed=1; }
+          }
+          for branch in $BRANCHES; do
+            echo "::group::build $branch"
+            git fetch --depth=1 origin "$branch"
+            git checkout -qf FETCH_HEAD
+            git clean -ffdx
+            # This job only has one Go toolchain installed (main's), and the
+            # saved cache entry's key only encodes main's go-version. A branch
+            # pinned to a different .go-version (e.g. mid Go-bump rollout)
+            # would build fine here, but its own consumer job resolves its
+            # own go-version into the restore key, which would never match
+            # this entry — so building it would just waste runner time.
+            branch_go_version=$(cat .go-version)
+            if [ "$branch_go_version" != "$MAIN_GO_VERSION" ]; then
+              echo "::warning::skipping $branch: its .go-version ($branch_go_version) differs from main's ($MAIN_GO_VERSION), so its consumer job could never restore this entry anyway"
+              echo "::endgroup::"
+              continue
+            fi
+            git submodule sync --recursive
+            git submodule update --init --recursive
+            warm go build ./...
+            warm go -C internal/edot build ./...
+            # Warm the race-instrumented test builds that mage test:unit and
+            # test:unitEdot compile. -run '^$' compiles and links every test
+            # binary without running any test.
+            warm go test -race -run '^$' ./...
+            warm go -C internal/edot test -race -run '^$' ./...
+            echo "::endgroup::"
+          done
+          # Keep going on a single branch's failure instead of aborting the
+          # whole matrix job, but still turn the job red so the save step
+          # below skips and a broken warm-up does not go unnoticed.
+          exit "$failed"
+
+      - name: Save merged cache
+        # Only save a cache built from a fully successful warm-up: consumers
+        # restore the most recent entry by prefix regardless of its content,
+        # so a cache saved from a partial/failed run would silently shadow a
+        # good previous one for every PR until the next successful run.
+        if: success()
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ${{ steps.go.outputs.GOCACHE }}
+            ${{ steps.gopaths.outputs.gomodcache }}
+          key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-test:unit-merged-${{ github.run_id }}-${{ github.run_attempt }}

@@ -42,19 +42,43 @@ jobs:
           go-version-file: .go-version
           cache: false
 
-      - name: Cache Go build outputs on release branches
-        if: github.event_name == 'push'
-        uses: actions/cache@v6
-        with: &go-build-cache
-          path: ${{ steps.go.outputs.GOCACHE }}
-          # macOS lint restores the root module cache using the test:unit key.
-          key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ matrix.mage_target }}-${{ hashFiles('go.sum', 'internal/edot/go.sum') }}
-          restore-keys: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ matrix.mage_target }}-
+      - name: Resolve cache paths
+        id: gopaths
+        run: echo "gomodcache=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
 
-      - name: Restore Go build cache on pull requests
-        if: github.event_name == 'pull_request'
+      - name: Select Go build cache scope
+        id: cache-scope
+        env:
+          BRANCH: ${{ github.base_ref || github.ref_name }}
+          MAGE_TARGET: ${{ matrix.mage_target }}
+        run: |
+          # main/9.x share go.sum closely enough (~85-90% overlap) to use
+          # the shared cache from go-cache-merge.yml, for both mage targets.
+          # Branches on an older major (8.19 today) have little overlap with
+          # main's, so they keep their own branch-scoped cache per mage
+          # target. This compares major versions instead of hardcoding branch
+          # names, so it keeps working once a new major is cut from main.
+          major_from_version_go() {
+            sed -n 's/^const defaultBeatVersion = "\([0-9]*\)\..*/\1/p'
+          }
+          branch_major=$(major_from_version_go < version/version.go)
+          git fetch --depth=1 origin main
+          main_major=$(git show origin/main:version/version.go | major_from_version_go)
+          if [ "$branch_major" = "$main_major" ]; then
+            echo "prefix=test:unit-merged-" >> "$GITHUB_OUTPUT"
+          else
+            echo "prefix=${MAGE_TARGET}-${BRANCH}-" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Restore Go build cache
         uses: actions/cache/restore@v6
-        with: *go-build-cache
+        with:
+          path: &go-build-cache-path |
+            ${{ steps.go.outputs.GOCACHE }}
+            ${{ steps.gopaths.outputs.gomodcache }}
+          # macOS lint restores the root module cache using the test:unit prefix.
+          key: &go-build-cache-key go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ steps.cache-scope.outputs.prefix }}${{ hashFiles('go.sum', 'internal/edot/go.sum') }}
+          restore-keys: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.go-version }}-${{ steps.cache-scope.outputs.prefix }}
 
       - name: Install make
         run: |
@@ -66,3 +90,10 @@ jobs:
 
       - name: mage ${{ matrix.mage_target }}
         run: RACE_DETECTOR=true mage ${{ matrix.mage_target }}
+
+      - name: Cache Go build outputs on branches with their own cache
+        if: success() && github.event_name == 'push' && steps.cache-scope.outputs.prefix != 'test:unit-merged-'
+        uses: actions/cache/save@v6
+        with:
+          path: *go-build-cache-path
+          key: *go-build-cache-key

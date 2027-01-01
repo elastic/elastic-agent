@@ -10,6 +10,7 @@ This index covers all 49 checked-in `.github/workflows/*.yml` definitions. Each 
 - [Documentation preview cleanup](docs/docs-preview-cleanup.md)
 - [Changelog fragment checks](docs/fragment-in-pr.md)
 - [golangci-lint](docs/golangci-lint.md)
+- [Go build cache merge](docs/go-cache-merge.md)
 - [macOS unit tests](docs/macos-unit-tests.md)
 - [Pre-commit checks](docs/pre-commit.md)
 - [Documentation-generation structure validation](docs/validate-docs-structure.md)

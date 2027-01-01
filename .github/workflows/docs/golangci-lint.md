@@ -38,7 +38,7 @@ The workflow notes that a third `local` build-tag variant is intentionally not i
 
 Push jobs on `main` and numbered release branches can save the golangci-lint cache after lint succeeds. Only pull-request jobs restore the golangci-lint cache, using entries from their base branch or the default branch.
 
-On macOS, lint also attempts to restore `GOCACHE` from a previous root-module unit-test run for the same architecture and Go version. Unit tests publish the Go build cache independently of the linter cache. Linux and Windows unit tests run in Buildkite, so these GitHub Actions lint jobs have no corresponding Go build cache producer.
+On macOS, lint also attempts to restore `GOCACHE` from the shared Go build cache that [`go-cache-merge`](go-cache-merge.md) builds daily for the same architecture and Go version, or from an `8.19` unit-test entry. This cache is independent of the linter cache. Linux and Windows unit tests run in Buildkite, so these GitHub Actions lint jobs have no corresponding Go build cache producer.
 
 ## Sources
 
