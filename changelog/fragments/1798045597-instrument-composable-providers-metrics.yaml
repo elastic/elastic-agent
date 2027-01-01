@@ -1,0 +1,30 @@
+# Kind can be one of:
+# - breaking-change: a change to previously-documented behavior
+# - deprecation: functionality that is being removed in a later release
+# - bug-fix: fixes a problem in a previous version
+# - enhancement: extends functionality but does not break or fix existing behavior
+# - feature: new functionality
+# - known-issue: problems that we are aware of in a given version
+# - security: impacts on the security of a product or a user’s deployment.
+# - upgrade: important information for someone upgrading from a prior version
+# - other: does not fit into any of the other categories
+kind: enhancement
+
+# Change summary; a 80ish characters long description of the change.
+summary: Expose metrics on how often composable provider variables change
+
+# Long description; in case the summary is not enough to describe the change
+# this field accommodate a description without length limits.
+description: >
+  Context and dynamic providers (including the Kubernetes provider) now report how often their
+  variables are added, updated, removed or unchanged, and how often the provider restarts, under
+  composable.context.<provider> and composable.dynamic.<provider> in the agent stats metrics.
+
+# Affected component; a word indicating the component this changeset affects.
+component: elastic-agent
+
+# PR URL; optional; the PR number that added the changeset.
+# link: https://github.com/elastic/elastic-agent/pull/NNNN
+
+# Issue URL; optional; the GitHub issue related to this changeset.
+issue: https://github.com/elastic/elastic-agent/issues/16898
