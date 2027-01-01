@@ -1,0 +1,4 @@
+kind: feature
+summary: Add the http_action input, route input actions by input_id, and let input specs require signed actions and limit the action data stored in acks.
+component: elastic-agent
+pr: https://github.com/elastic/elastic-agent/pull/18456

@@ -498,12 +498,19 @@ func (m *OTelManager) Errors() <-chan error {
 	return m.errCh
 }
 
-// PerformAction routes a Fleet action to the receiver instance backing
-// com. The action is delivered  through the elasticdiagnostics extension
+// PerformAction routes a Fleet action to the receiver instance running
+// unit. The action is delivered  through the elasticdiagnostics extension
 // over its Unix socket (seeotel.PerformActionExt); the receiver's
 // registered action handler runs the action and this returns its result.
 func (m *OTelManager) PerformAction(ctx context.Context, comp component.Component, unit component.Unit, name string, params map[string]interface{}) (map[string]interface{}, error) {
-	return otel.PerformActionExt(ctx, comp.ID, name, params)
+	receivers, err := translate.ReceiverNamesForUnit(&comp, unit)
+	if err != nil {
+		return nil, fmt.Errorf("failed to find the receivers of unit %q: %w", unit.ID, err)
+	}
+	if len(receivers) == 0 {
+		return nil, fmt.Errorf("unit %q has no running receiver", unit.ID)
+	}
+	return otel.PerformActionExt(ctx, comp.ID, receivers, name, params)
 }
 
 // collectorRunning checks if the otel collector is running.

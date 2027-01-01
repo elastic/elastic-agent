@@ -45,7 +45,9 @@ var (
 // with a retry actually happening instead of relying on a sleep.
 var onDialRetry func()
 
-// PerformActionExt routes a Fleet action to a receiver mapped to componentID.
+// PerformActionExt routes a Fleet action to the receiver of componentID that
+// serves it. receivers are the OTel IDs of the receivers that run the input the
+// action is for; if empty, any receiver of the component can serve it.
 // It connects to the elasticdiagnostics extension over its Unix socket, the
 // same transport used by PerformDiagnosticsExt, and returns the result map
 // produced by the receiver's registered action handler.
@@ -55,11 +57,12 @@ var onDialRetry func()
 // are returned immediately without retrying: re-sending risks the receiver
 // having already started executing a non-idempotent action (e.g. an osquery
 // live query), so only the "couldn't connect at all" case is safe to retry.
-func PerformActionExt(ctx context.Context, componentID string, name string, params map[string]any) (map[string]any, error) {
+func PerformActionExt(ctx context.Context, componentID string, receivers []string, name string, params map[string]any) (map[string]any, error) {
 	httpClient := newExtensionHTTPClient()
 
 	body, err := json.Marshal(elasticdiagnostics.ActionRequest{
 		ComponentID: componentID,
+		Receivers:   receivers,
 		Name:        name,
 		Params:      params,
 	})

@@ -31,6 +31,7 @@ type signedAction interface {
 type actionWithData struct {
 	ActionID   string          `json:"action_id"`
 	ActionType string          `json:"type,omitempty"`
+	InputType  string          `json:"input_type,omitempty"`
 	Data       json.RawMessage `json:"data" mapstructure:"data"`
 	Agents     []string        `json:"agents"`
 	Expiration string          `json:"expiration,omitempty"`
@@ -42,6 +43,8 @@ type actionWithData struct {
 type VerifiedAction struct {
 	// Data is the signed payload's nested data field.
 	Data json.RawMessage
+	// InputType is the signed payload's input_type, set for INPUT_ACTION.
+	InputType string
 	// Expiration is the signed payload's expiration (empty when the signed
 	// envelope carries no expiration).
 	Expiration string
@@ -68,7 +71,7 @@ func VerifyActionSignature(a signedAction, signatureValidationKey []byte, agentI
 	if err != nil {
 		return nil, err
 	}
-	return &VerifiedAction{Data: fa.Data, Expiration: fa.Expiration}, nil
+	return &VerifiedAction{Data: fa.Data, InputType: fa.InputType, Expiration: fa.Expiration}, nil
 }
 
 // ValidateAction validates action signature, checks the signed payload action id matches the action id, checks the agent id match

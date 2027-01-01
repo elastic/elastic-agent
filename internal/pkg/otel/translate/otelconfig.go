@@ -628,6 +628,35 @@ func getReceiversConfigForComponent(
 	return receiversConfig, nil
 }
 
+// ReceiverNamesForUnit returns the OTel IDs of the beat receivers that run the
+// streams of an input unit, as named by getReceiversConfigForComponent. With
+// single_receiver, that is the one receiver shared by all units.
+func ReceiverNamesForUnit(comp *component.Component, unit component.Unit) ([]string, error) {
+	receiverType, err := getReceiverTypeForComponent(comp)
+	if err != nil {
+		return nil, err
+	}
+	receiverName := func(suffix string) string {
+		return GetReceiverID(receiverType, EncodeNameSegment(comp.ID)+"/"+suffix).String()
+	}
+	if comp.InputSpec != nil && comp.InputSpec.Spec.SingleReceiver {
+		return []string{receiverName(SingleReceiverStreamID)}, nil
+	}
+
+	streams := unit.Config.GetStreams()
+	names := make([]string, 0, max(len(streams), 1))
+	for i, stream := range streams {
+		streamID := resolveStreamID(stream.GetId(), stream.GetSource().AsMap(), unit.ID, i)
+		names = append(names, receiverName(receiverStreamSuffix(comp.ID, unit.ID, streamID)))
+	}
+	if len(streams) == 0 {
+		if beatInputID := comp.GetBeatInputIDForUnit(unit.ID); beatInputID != "" {
+			names = append(names, receiverName(receiverStreamSuffix(comp.ID, unit.ID, beatInputID)))
+		}
+	}
+	return names, nil
+}
+
 // beatReceiverFeatures unwraps agent.features from the component's feature
 // source into the top-level features block expected by Beats.
 func beatReceiverFeatures(comp *component.Component) map[string]any {

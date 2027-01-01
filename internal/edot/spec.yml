@@ -162,6 +162,20 @@ inputs:
     platforms: *platforms
     outputs: *outputs
     command: *filebeat_command
+  - name: http_action
+    description: "HTTP Action"
+    platforms: *platforms
+    outputs: *outputs
+    command: *filebeat_command
+    # Actions send requests with the credentials of the policy, so they must
+    # come from Kibana.
+    require_signed_actions: true
+    # Action params are request data; acks keep only identifiers.
+    ack_action_data:
+      fields:
+        - space_id
+        - input_id
+        - action
   - name: http_endpoint
     description: "HTTP Endpoint"
     platforms: *platforms

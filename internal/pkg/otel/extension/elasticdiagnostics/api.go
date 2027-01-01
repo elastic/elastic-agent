@@ -16,9 +16,12 @@ type Response struct {
 // ComponentID is elastic-agent's component ID (e.g. "osquery-default"), not
 // the OTel receiver name it is embedded in.
 type ActionRequest struct {
-	ComponentID string         `json:"component_id"`
-	Name        string         `json:"name"`
-	Params      map[string]any `json:"params"`
+	ComponentID string `json:"component_id"`
+	// Receivers are the OTel IDs of the receivers that run the input the action
+	// is for. If empty, any receiver of the component can serve the action.
+	Receivers []string       `json:"receivers,omitempty"`
+	Name      string         `json:"name"`
+	Params    map[string]any `json:"params"`
 }
 
 // ActionResponse is the response returned by the /actions route. Error is set
