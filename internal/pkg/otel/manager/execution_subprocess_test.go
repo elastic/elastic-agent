@@ -12,6 +12,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -25,9 +28,12 @@ import (
 	"go.uber.org/zap/zapcore"
 
 	"github.com/elastic/beats/v7/pkg/logp"
+	"github.com/elastic/elastic-agent/internal/pkg/agent/application/info"
+	"github.com/elastic/elastic-agent/internal/pkg/agent/configuration"
 	internalstatus "github.com/elastic/elastic-agent/internal/pkg/otel/status"
 	runtimeLogger "github.com/elastic/elastic-agent/pkg/component/runtime"
 	"github.com/elastic/elastic-agent/pkg/core/logger"
+	"github.com/elastic/elastic-agent/pkg/core/logger/loggertest"
 	"github.com/elastic/elastic-agent/pkg/core/process"
 )
 
@@ -780,4 +786,47 @@ func TestProcHandle_MonitorHealth(t *testing.T) {
 			t.Cleanup(func() { close(waitCh) })
 		})
 	})
+}
+
+// Browser monitors in the collector inherit its environment, so a HOME override
+// has to reach the collector process without changing Agent's own.
+func TestCollectorHomeOverride(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses a shell script as the collector")
+	}
+	for name, tc := range map[string]struct {
+		opts []Option
+		want string
+	}{
+		"override":  {opts: []Option{WithCollectorHome("/browser-home")}, want: "/browser-home"},
+		"inherited": {want: "/agent-home"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("HOME", "/agent-home")
+			dir := t.TempDir()
+			out := filepath.Join(dir, "home")
+			t.Setenv("HOME_OUT", out)
+			collector := filepath.Join(dir, "collector")
+			script := "#!/bin/sh\nprintf %s \"$HOME\" > \"$HOME_OUT.tmp\" && mv \"$HOME_OUT.tmp\" \"$HOME_OUT\"\n"
+			require.NoError(t, os.WriteFile(collector, []byte(script), 0o700))
+
+			log, _ := loggertest.New(t.Name())
+			m, err := NewOTelManager(log, logp.InfoLevel, log, &info.AgentInfo{}, nil, configuration.DefaultGRPCConfig(), time.Second, nil, false, tc.opts...)
+			require.NoError(t, err)
+			execution, ok := m.execution.(*subprocessExecution)
+			require.True(t, ok)
+			execution.collectorPath = collector
+			execution.reportErrFn = func(context.Context, chan error, error) {}
+			handle, err := execution.startCollector(t.Context(), log, log, logp.InfoLevel, confmap.New(), make(chan error, 1), make(chan *otelstatus.AggregateStatus, 1), make(chan struct{}, 1))
+			require.NoError(t, err)
+			defer handle.Stop(time.Second)
+
+			require.EventuallyWithT(t, func(c *assert.CollectT) {
+				got, err := os.ReadFile(out)
+				require.NoError(c, err)
+				assert.Equal(c, tc.want, string(got))
+			}, 5*time.Second, 10*time.Millisecond)
+			assert.Equal(t, "/agent-home", os.Getenv("HOME"))
+		})
+	}
 }

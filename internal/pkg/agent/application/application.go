@@ -29,6 +29,7 @@ import (
 	"github.com/elastic/elastic-agent/internal/pkg/agent/errors"
 	"github.com/elastic/elastic-agent/internal/pkg/agent/storage"
 	stateStore "github.com/elastic/elastic-agent/internal/pkg/agent/storage/store"
+	"github.com/elastic/elastic-agent/internal/pkg/browserca"
 	"github.com/elastic/elastic-agent/internal/pkg/capabilities"
 	"github.com/elastic/elastic-agent/internal/pkg/composable"
 	"github.com/elastic/elastic-agent/internal/pkg/composable/include"
@@ -146,6 +147,15 @@ func New(
 	var configMgr coordinator.ConfigManager
 	var managed *managedConfigManager
 	var compModifiers = []component.ComponentsModifier{InjectAPMConfig}
+	// Resolve browser trust before components start, without changing Agent's HOME.
+	var browserCAs browserca.Config
+	if synthetics := cfg.Settings.Synthetics; synthetics != nil {
+		browserCAs = synthetics.Browser
+	}
+	browserHome := browserca.Start(ctx, log.Named("browserca"), browserCAs)
+	if browserHome != "" {
+		compModifiers = append(compModifiers, browserHomeModifier(browserHome))
+	}
 	var composableManaged bool
 	var isManaged bool
 	var actionAcker acker.Acker
@@ -272,6 +282,7 @@ func New(
 		otelmanager.CollectorStopTimeout,
 		nil,
 		cfg.Settings.Internal.Runtime.OtelPartialConfigReload,
+		otelmanager.WithCollectorHome(browserHome),
 	)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("failed to create otel manager: %w", err)
