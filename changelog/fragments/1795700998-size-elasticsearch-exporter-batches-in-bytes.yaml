@@ -1,0 +1,67 @@
+# Kind can be one of:
+# - breaking-change: a change to previously-documented behavior
+# - deprecation: functionality that is being removed in a later release
+# - bug-fix: fixes a problem in a previous version
+# - enhancement: extends functionality but does not break or fix existing behavior
+# - feature: new functionality
+# - known-issue: problems that we are aware of in a given version
+# - security: impacts on the security of a product or a user’s deployment.
+# - upgrade: important information for someone upgrading from a prior version
+# - other: does not fit into any of the other categories
+kind: breaking-change
+
+# Change summary; a 80ish characters long description of the change.
+summary: Size Elasticsearch bulk requests in bytes in the OTel runtime
+
+# Long description; in case the summary is not enough to describe the change
+# this field accommodate a description without length limits.
+# NOTE: This field will be rendered only for breaking-change and known-issue kinds at the moment.
+description: |
+  Batches sent by the Elasticsearch exporter are now sized in bytes instead of a number of events.
+  This prevents inputs with very large events from building bulk requests
+  that Elasticsearch rejects with HTTP 413.
+
+  The default batch size is 1 MiB and the default maximum batch size is 50 MiB,
+  except "latency" preset, where the default batch size is 512 KiB.
+
+  To customize these settings, set `otel.exporter.sending_queue.batch.min_size` and `otel.exporter.sending_queue.batch.max_size`.
+
+  The `bulk_max_size` and `queue.mem.flush.min_events` output settings
+  no longer set the size of a bulk request in the OTel runtime.
+
+  In process mode batches are still sized in number of events.
+
+# Impact; what breaks or changes for users of the previous behavior.
+impact: |
+  Outputs that set `min_size` or `max_size` under `otel.exporter.sending_queue.batch` without also setting `sizer`
+  now have those sizes read as a number of bytes instead of a number of events. For example:
+
+  - An override that sets only `max_size: 5000` now means 5000 bytes. That is below the default `min_size`,
+    so the OTel Collector rejects the configuration as invalid.
+  - An override that sets `min_size: 500` and `max_size: 1000` now limits a batch to 1000 bytes.
+    Events larger than that cannot be sent and are dropped.
+
+  An override that sets `sizer: items` with only one of the two sizes is also affected,
+  because the other size keeps its default value, which is in bytes.
+
+# Action; what users need to do about it.
+action: |
+  Before you upgrade, check every output that sets `otel.exporter.sending_queue.batch`:
+
+  - To keep batching by number of events, set `sizer: items`, `min_size` and `max_size` together.
+  - To batch by size, give `min_size` and `max_size` in bytes.
+
+  Overrides that already set `sizer`, `min_size` and `max_size` together are not affected.
+
+# Affected component; usually one of "elastic-agent", "fleet-server", "filebeat", "metricbeat", "auditbeat", "all", etc.
+component: elastic-agent
+
+# PR URL; optional; the PR number that added the changeset.
+# If not present is automatically filled by the tooling finding the PR where this changelog fragment has been added.
+# NOTE: the tooling supports backports, so it's able to fill the original PR number instead of the backport PR number.
+# Please provide it if you are adding a fragment for a different PR.
+#pr: https://github.com/owner/repo/1234
+
+# Issue URL; optional; the GitHub issue related to this changeset (either closes or is part of).
+# If not present is automatically filled by the tooling with the issue linked to the PR number.
+issue: https://github.com/elastic/elastic-agent/issues/17612
