@@ -18,9 +18,13 @@ import (
 
 const (
 	// ActionTypeUnknown is a client-side catch-all for unrecognized action types (not in Fleet Server spec).
-	ActionTypeUnknown              = "UNKNOWN"
-	ActionTypeUpgrade              = string(api.UPGRADE)
-	ActionTypeUnenroll             = string(api.UNENROLL)
+	ActionTypeUnknown  = "UNKNOWN"
+	ActionTypeUpgrade  = string(api.UPGRADE)
+	ActionTypeUnenroll = string(api.UNENROLL)
+	// ActionTypeRevertUnenroll mirrors the Fleet Server REVERT_UNENROLL action
+	// type. It is a literal rather than string(api.REVERTUNENROLL) until the
+	// pinned fleet-server/pkg/api release includes the constant.
+	ActionTypeRevertUnenroll       = "REVERT_UNENROLL"
 	ActionTypePolicyChange         = string(api.POLICYCHANGE)
 	ActionTypePolicyReassign       = string(api.POLICYREASSIGN)
 	ActionTypeSettings             = string(api.SETTINGS)
@@ -86,6 +90,11 @@ type RetryableAction interface {
 	SetError(error)
 }
 
+// ErrNotRetryable marks a handler error that a retry cannot fix, such as a
+// failed signature verification. The dispatcher does not reschedule a
+// RetryableAction whose handler error wraps it.
+var ErrNotRetryable = errors.New("not retryable")
+
 type Signed struct {
 	Data      string `json:"data" yaml:"data" mapstructure:"data"`
 	Signature string `json:"signature" yaml:"signature"  mapstructure:"signature"`
@@ -111,6 +120,8 @@ func NewAction(actionType string) Action {
 		action = &ActionPolicyReassign{}
 	case ActionTypeSettings:
 		action = &ActionSettings{}
+	case ActionTypeRevertUnenroll:
+		action = &ActionRevertUnenroll{}
 	case ActionTypeUnenroll:
 		action = &ActionUnenroll{}
 	case ActionTypeUpgrade:
@@ -668,6 +679,122 @@ func (a *ActionUnenroll) AckEvent(agentID string, ts time.Time) api.AckRequest_E
 
 // MarshalMap marshals ActionUnenroll into a corresponding map
 func (a *ActionUnenroll) MarshalMap() (map[string]interface{}, error) {
+	var res map[string]interface{}
+	err := mapstructure.Decode(a, &res)
+	return res, err
+}
+
+// ActionRevertUnenroll is a request to return an agent that was unenrolled as
+// the first step of a remote uninstall back to normal operation. It carries no
+// data; the agent clears its awaiting-uninstall state and resumes applying its
+// policy (re-sent by Fleet Server). The action is signed so the agent can
+// verify it.
+//
+// It is a RetryableAction: Fleet Server does not deliver an action again once
+// the agent's check-in has moved past it, so a failure to persist the
+// transition is retried locally by the dispatcher.
+type ActionRevertUnenroll struct {
+	ActionID         string  `json:"id" yaml:"id" mapstructure:"id"`
+	ActionType       string  `json:"type" yaml:"type" mapstructure:"type"`
+	ActionStartTime  string  `json:"start_time,omitempty" yaml:"start_time,omitempty" mapstructure:"-"`
+	ActionExpiration string  `json:"expiration,omitempty" yaml:"expiration,omitempty" mapstructure:"-"`
+	Signature        *Signed `json:"signed,omitempty" yaml:"signed,omitempty" mapstructure:"signed,omitempty"`
+	Retry            int     `json:"retry_attempt,omitempty" yaml:"retry_attempt,omitempty" mapstructure:"-"`
+	// TargetUnenrollID is the id of the UNENROLL action the revert applies to.
+	// The agent records it on the first attempt that finds the agent awaiting
+	// uninstall, so a retry persisted with the action queue cannot revert a later
+	// unenroll.
+	TargetUnenrollID string `json:"target_unenroll_id,omitempty" yaml:"target_unenroll_id,omitempty" mapstructure:"-"`
+
+	Err error `json:"-" yaml:"-" mapstructure:"-"`
+}
+
+func (a *ActionRevertUnenroll) String() string {
+	var s strings.Builder
+	s.WriteString("id: ")
+	s.WriteString(a.ActionID)
+	s.WriteString(", type: ")
+	s.WriteString(a.ActionType)
+	return s.String()
+}
+
+// Type returns the type of the Action.
+func (a *ActionRevertUnenroll) Type() string {
+	return a.ActionType
+}
+
+// ID returns the ID of the Action.
+func (a *ActionRevertUnenroll) ID() string {
+	return a.ActionID
+}
+
+// Signed returns the action signature, allowing the REVERT_UNENROLL action's
+// signature to be verified in-agent (see internal/pkg/agent/protection).
+func (a *ActionRevertUnenroll) Signed() *Signed {
+	return a.Signature
+}
+
+// StartTime returns the start_time as a UTC time.Time or ErrNoStartTime if there
+// is no start time. Only a retry sets it.
+func (a *ActionRevertUnenroll) StartTime() (time.Time, error) {
+	if a.ActionStartTime == "" {
+		return time.Time{}, ErrNoStartTime
+	}
+	ts, err := time.Parse(time.RFC3339, a.ActionStartTime)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return ts.UTC(), nil
+}
+
+// Expiration returns the expiration as a UTC time.Time or ErrNoExpiration if there is no expiration.
+func (a *ActionRevertUnenroll) Expiration() (time.Time, error) {
+	if a.ActionExpiration == "" {
+		return time.Time{}, ErrNoExpiration
+	}
+	ts, err := time.Parse(time.RFC3339, a.ActionExpiration)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return ts.UTC(), nil
+}
+
+// RetryAttempt returns the retry_attempt of the action.
+func (a *ActionRevertUnenroll) RetryAttempt() int {
+	return a.Retry
+}
+
+// SetRetryAttempt sets the retry_attempt of the action.
+func (a *ActionRevertUnenroll) SetRetryAttempt(n int) {
+	a.Retry = n
+}
+
+// SetStartTime sets the start time of the action.
+func (a *ActionRevertUnenroll) SetStartTime(t time.Time) {
+	a.ActionStartTime = t.Format(time.RFC3339)
+}
+
+// GetError returns the error associated with the attempt to run the action.
+func (a *ActionRevertUnenroll) GetError() error {
+	return a.Err
+}
+
+// SetError sets the error associated with the attempt to run the action.
+func (a *ActionRevertUnenroll) SetError(err error) {
+	a.Err = err
+}
+
+func (a *ActionRevertUnenroll) AckEvent(agentID string, ts time.Time) api.AckRequest_Events_Item {
+	event := newGenericEvent(a.ActionID, a.ActionType, agentID, ts)
+	if a.Err != nil {
+		errStr := a.Err.Error()
+		event.Error = &errStr
+	}
+	return toGenericAckEvent(event)
+}
+
+// MarshalMap marshals ActionRevertUnenroll into a corresponding map.
+func (a *ActionRevertUnenroll) MarshalMap() (map[string]interface{}, error) {
 	var res map[string]interface{}
 	err := mapstructure.Decode(a, &res)
 	return res, err

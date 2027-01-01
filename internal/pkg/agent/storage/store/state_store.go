@@ -223,6 +223,33 @@ func (s *StateStore) SetAction(a fleetapi.Action) {
 	}
 }
 
+// ClearAction atomically persists the removal of the fleet action (the UNENROLL
+// marker) and, on success, updates the in-memory state. It is used by the
+// REVERT_UNENROLL handler to leave the awaiting-uninstall state. The retained
+// uninstall context is kept: its signing key verifies actions until the
+// coordinator applies a policy. On failure the in-memory state is left
+// unchanged, so the agent keeps awaiting the uninstall and a retried
+// REVERT_UNENROLL redoes the whole transition.
+func (s *StateStore) ClearAction() error {
+	s.mx.Lock()
+	defer s.mx.Unlock()
+
+	// tmp is a shallow copy; safe because the write lock is held throughout.
+	tmp := s.state
+	tmp.ActionSerializer.Action = nil
+	reader, err := jsonToReader(&tmp)
+	if err != nil {
+		return fmt.Errorf("could not marshal state: %w", err)
+	}
+	if err := s.store.Save(reader); err != nil {
+		return err
+	}
+
+	s.state.ActionSerializer.Action = nil
+	s.dirty = false
+	return nil
+}
+
 // SetPendingAckAction stores an action that must be acknowledged after a
 // restart. It accepts ActionRestart. Any other type is silently discarded.
 func (s *StateStore) SetPendingAckAction(a fleetapi.Action) {

@@ -219,6 +219,35 @@ func TestActionMigratelHandler(t *testing.T) {
 		coord.AssertNumberOfCalls(t, "ReExec", 0)
 	})
 
+	t.Run("overridden key is used when the live key is empty", func(t *testing.T) {
+		mockAgentInfo := info.NewMockAgent(t)
+		mockAgentInfo.On("AgentID").Return("agent-id")
+
+		_, signatureValidationKey, err := genKeys()
+		require.NoError(t, err)
+
+		action := &fleetapi.ActionMigrate{
+			ActionID:   "123",
+			ActionType: "MIGRATE",
+			Data: fleetapi.ActionMigrateData{
+				EnrollmentToken: "et-123",
+			},
+		}
+
+		ack := &fakeAcker{}
+		coord := &fakeMigrateCoordinator{}
+		coord.On("Protection").Return(protection.Config{})
+
+		h := NewMigrate(log, mockAgentInfo, coord)
+		h.tamperProtectionFn = func() bool { return false }
+		h.SetSignatureValidationKeyFn(func() []byte { return signatureValidationKey })
+
+		require.ErrorIs(t, h.Handle(t.Context(), action, ack), protection.ErrNotSigned,
+			"an unsigned action must be rejected with the overridden key even though the live key is empty")
+		coord.AssertNumberOfCalls(t, "Migrate", 0)
+		ack.AssertNumberOfCalls(t, "Ack", 0)
+	})
+
 	t.Run("signature not present", func(t *testing.T) {
 		mockAgentInfo := info.NewMockAgent(t)
 		mockAgentInfo.On("AgentID").Return("agent-id")

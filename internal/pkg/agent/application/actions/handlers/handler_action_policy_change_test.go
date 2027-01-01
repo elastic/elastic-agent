@@ -102,6 +102,28 @@ func TestPolicyChange(t *testing.T) {
 
 		require.Equal(t, conf, m)
 	})
+	t.Run("the policy applied function is called once the coordinator acks the change", func(t *testing.T) {
+		ch := make(chan coordinator.ConfigChange, 1)
+		action := &fleetapi.ActionPolicyChange{
+			ActionID:   "abc123",
+			ActionType: "POLICY_CHANGE",
+			Data: fleetapi.ActionPolicyChangeData{
+				Policy: map[string]interface{}{"hello": "world"},
+			},
+		}
+
+		cfg := configuration.DefaultConfiguration()
+		handler := NewPolicyChangeHandler(log, agentInfo, nil, cfg, nullStore, newStateStoreMock(), ch, defaultLogLevelSet(t))
+		applied := 0
+		handler.SetPolicyAppliedFn(func() { applied++ })
+
+		require.NoError(t, handler.Handle(context.Background(), action, ack))
+		change := <-ch
+		assert.Zero(t, applied, "the policy is not applied until the coordinator acks the change")
+
+		require.NoError(t, change.Ack())
+		assert.Equal(t, 1, applied)
+	})
 }
 
 func TestPolicyAcked(t *testing.T) {

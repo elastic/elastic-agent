@@ -46,6 +46,9 @@ type PolicyChangeHandler struct {
 	setters               []actions.ClientSetter
 	runtimeLogLevelSetter logLevelSetter
 	disableAckFn          func() bool
+	// policyAppliedFn, when set, is called once the coordinator has applied a
+	// policy from this handler. See SetPolicyAppliedFn.
+	policyAppliedFn func()
 	// Disabled for 8.8.0 release in order to limit the surface
 	// https://github.com/elastic/security-team/issues/6501
 	// // Last known valid signature validation key
@@ -76,6 +79,13 @@ func NewPolicyChangeHandler(
 		runtimeLogLevelSetter: runtimeLogLevelSetter,
 		disableAckFn:          features.DisablePolicyChangeAcks,
 	}
+}
+
+// SetPolicyAppliedFn sets a function called once the coordinator has applied a
+// policy from this handler, including its protection configuration. It runs on
+// the coordinator goroutine, before the policy change is acknowledged.
+func (h *PolicyChangeHandler) SetPolicyAppliedFn(fn func()) {
+	h.policyAppliedFn = fn
 }
 
 // AddSetter adds a setter into a collection of client setters.
@@ -119,7 +129,9 @@ func (h *PolicyChangeHandler) Handle(ctx context.Context, a fleetapi.Action, ack
 		return err
 	}
 
-	h.ch <- newPolicyChange(ctx, h.log, c, a, acker, false, h.disableAckFn())
+	change := newPolicyChange(ctx, h.log, c, a, acker, false, h.disableAckFn())
+	change.appliedFn = h.policyAppliedFn
+	h.ch <- change
 	return nil
 }
 
@@ -656,6 +668,9 @@ type policyChange struct {
 	acker      acker.Acker
 	ackWatcher chan struct{}
 	disableAck bool
+	// appliedFn, when set, is called by Ack. See
+	// PolicyChangeHandler.SetPolicyAppliedFn.
+	appliedFn func()
 }
 
 func newPolicyChange(
@@ -696,6 +711,11 @@ func (l *policyChange) Config() *config.Config {
 //     propagates so the coordinator can retry.
 //  2. Commit the ack batch. Failures propagate.
 func (l *policyChange) Ack() error {
+	// The coordinator calls Ack only after it applied the policy.
+	if l.appliedFn != nil {
+		l.appliedFn()
+	}
+
 	if !l.disableAck && l.action != nil {
 		if err := l.acker.Ack(l.ctx, l.action); err != nil {
 			return err

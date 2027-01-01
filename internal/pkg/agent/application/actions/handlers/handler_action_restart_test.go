@@ -155,6 +155,25 @@ func TestActionRestartHandler(t *testing.T) {
 		ack.AssertNotCalled(t, "Ack", mock.Anything, mock.Anything)
 	})
 
+	t.Run("overridden key is used when the live key is empty", func(t *testing.T) {
+		action := &fleetapi.ActionRestart{ActionID: "r-unsigned", ActionType: fleetapi.ActionTypeRestart}
+
+		coord := &fakeRestartCoordinator{}
+		ss := &fakeRestartStateStore{}
+		ack := &fakeAcker{}
+
+		h := NewRestart(log, &info.AgentInfo{}, coord, ss)
+		h.tamperProtectionFn = func() bool { return false }
+		h.SetSignatureValidationKeyFn(func() []byte { return []byte("validation-key") })
+
+		err := h.Handle(t.Context(), action, ack)
+		require.ErrorIs(t, err, protection.ErrNotSigned,
+			"an unsigned action must be rejected with the overridden key even though the live key is empty")
+		coord.AssertNotCalled(t, "Restart", mock.Anything, mock.Anything)
+		ss.AssertNotCalled(t, "SetPendingAckAction", mock.Anything)
+		ack.AssertNotCalled(t, "Ack", mock.Anything, mock.Anything)
+	})
+
 	t.Run("signed expired action with tampered future outer expiration is rejected", func(t *testing.T) {
 		past := time.Now().Add(-time.Minute).UTC().Format(time.RFC3339)
 		future := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
