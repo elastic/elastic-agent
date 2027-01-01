@@ -32,6 +32,49 @@ if [[ "$BUILDKITE_PIPELINE_SLUG" == "elastic-agent-package" ]]; then
   if [[ "$BUILDKITE_STEP_KEY" == "dra-publish" || "$BUILDKITE_STEP_KEY" == "bk-api-publish-independent-agent" ]]; then
     release_manager_login
   fi
+  if [[ "$BUILDKITE_STEP_KEY" == "dra-prep" ]]; then
+    # Resolve DRA_VERSION, DRA_WORKFLOW, DRA_DRY_RUN from meta-data for manual
+    # (input-form) builds where they are stored in meta-data, not env.
+    # pre-command is sourced by Buildkite so these exports persist to the
+    # dra-prep plugin's post-command hook; exports from the command script
+    # (a subprocess) do not.
+    if [[ -z "${DRA_VERSION:-}" ]]; then
+      DRA_VERSION=$(buildkite-agent meta-data get DRA_VERSION --default "")
+      export DRA_VERSION
+    fi
+    if [[ -z "${DRA_WORKFLOW:-}" ]]; then
+      DRA_WORKFLOW=$(buildkite-agent meta-data get DRA_WORKFLOW --default "")
+      export DRA_WORKFLOW
+    fi
+    if [[ -z "${DRA_DRY_RUN:-}" ]]; then
+      DRA_DRY_RUN=$(buildkite-agent meta-data get DRA_DRY_RUN --default "")
+      export DRA_DRY_RUN
+    fi
+    # Wire plugin env vars — overrides the YAML-interpolated values (which are
+    # empty for form builds where DRA_VERSION/WORKFLOW are only in meta-data).
+    export BUILDKITE_PLUGIN_DRA_PREP_STACK_VERSION="${DRA_VERSION}"
+    export BUILDKITE_PLUGIN_DRA_PREP_WORKFLOW="${DRA_WORKFLOW}"
+    # Dry-run gate: suppress GCS upload when DRA_DRY_RUN is set.
+    if [[ -n "${DRA_DRY_RUN:-}" ]]; then
+      export BUILDKITE_PLUGIN_DRA_PREP_UPLOAD=false
+    fi
+    # Wire dependency manifests from the poller-merged MANIFEST_URL.
+    # Must be in pre-command (sourced), not in the command script (subprocess
+    # — exports there don't reach the plugin's post-command hook).
+    if [[ -n "${MANIFEST_URL:-}" ]]; then
+      manifest_json=$(curl -sf --retry 3 --retry-delay 5 "${MANIFEST_URL}") || {
+        echo "ERROR: failed to fetch merged manifest from ${MANIFEST_URL}" >&2
+        exit 1
+      }
+      _dep_i=0
+      while IFS=$'\t' read -r _prefix _build_uri; do
+        [[ -n "${_prefix}" ]] || continue
+        export "BUILDKITE_PLUGIN_DRA_PREP_DEPENDENCIES_${_dep_i}=${_prefix}:${_build_uri}"
+        _dep_i=$((_dep_i + 1))
+      done < <(echo "${manifest_json}" | jq -r '.dep_manifests[]? | [.prefix, .build_uri] | @tsv')
+      echo "dra-prep: registered ${_dep_i} dependency manifest(s)"
+    fi
+  fi
 fi
 
 if [[ "$BUILDKITE_PIPELINE_SLUG" == "buildkite-elastic-agent-integration-matrix" ]]; then
