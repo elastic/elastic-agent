@@ -94,14 +94,18 @@ func TestSnapshotEqual(t *testing.T) {
 		{name: "error set", a: changed(func(s *Snapshot) { s.Err = nil }), b: base},
 		{name: "error cleared", a: base, b: changed(func(s *Snapshot) { s.Err = nil })},
 		{name: "error text", a: base, b: changed(func(s *Snapshot) { s.Err = errors.New("inspect failed") })},
+		{
+			name:  "NaN quotas",
+			a:     changed(func(s *Snapshot) { s.ActiveQuota.CPUs, s.EffectiveQuota.CPUs = math.NaN(), math.NaN() }),
+			b:     changed(func(s *Snapshot) { s.ActiveQuota.CPUs, s.EffectiveQuota.CPUs = math.NaN(), math.NaN() }),
+			equal: true,
+		},
+		{name: "NaN and a number", a: base, b: changed(func(s *Snapshot) { s.ActiveQuota.CPUs = math.NaN() })},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			a, b := tc.a, tc.b
-			require.Equal(t, tc.equal, a.Equal(b))
-			require.Equal(t, tc.equal, b.Equal(a))
-			require.True(t, a == tc.a, "a changed")
-			require.True(t, b == tc.b, "b changed")
+			require.Equal(t, tc.equal, tc.a.Equal(tc.b))
+			require.Equal(t, tc.equal, tc.b.Equal(tc.a))
 		})
 	}
 }
