@@ -1,0 +1,8 @@
+kind: enhancement
+summary: Add the --proxy-url flag to the elastic-agent upgrade command
+description: |
+  The flag sets the proxy used to download the upgrade artifact and its signature for that
+  upgrade only. It overrides the agent.download.proxy_url setting without changing the stored
+  configuration.
+component: elastic-agent
+issue: https://github.com/elastic/elastic-agent/issues/5195

@@ -704,14 +704,14 @@ func (_c *MockClient_StateWatch_Call) RunAndReturn(run func(ctx context.Context,
 }
 
 // Upgrade provides a mock function for the type MockClient
-func (_mock *MockClient) Upgrade(ctx context.Context, version string, rollback bool, sources []string, skipVerify bool, skipDefaultPgp bool, pgpBytes ...string) (string, error) {
+func (_mock *MockClient) Upgrade(ctx context.Context, version string, rollback bool, sources []string, skipVerify bool, skipDefaultPgp bool, proxyURL string, pgpBytes ...string) (string, error) {
 	// string
 	_va := make([]any, len(pgpBytes))
 	for _i := range pgpBytes {
 		_va[_i] = pgpBytes[_i]
 	}
 	var _ca []any
-	_ca = append(_ca, ctx, version, rollback, sources, skipVerify, skipDefaultPgp)
+	_ca = append(_ca, ctx, version, rollback, sources, skipVerify, skipDefaultPgp, proxyURL)
 	_ca = append(_ca, _va...)
 	ret := _mock.Called(_ca...)
 
@@ -721,16 +721,16 @@ func (_mock *MockClient) Upgrade(ctx context.Context, version string, rollback b
 
 	var r0 string
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string, bool, []string, bool, bool, ...string) (string, error)); ok {
-		return returnFunc(ctx, version, rollback, sources, skipVerify, skipDefaultPgp, pgpBytes...)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, bool, []string, bool, bool, string, ...string) (string, error)); ok {
+		return returnFunc(ctx, version, rollback, sources, skipVerify, skipDefaultPgp, proxyURL, pgpBytes...)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string, bool, []string, bool, bool, ...string) string); ok {
-		r0 = returnFunc(ctx, version, rollback, sources, skipVerify, skipDefaultPgp, pgpBytes...)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, bool, []string, bool, bool, string, ...string) string); ok {
+		r0 = returnFunc(ctx, version, rollback, sources, skipVerify, skipDefaultPgp, proxyURL, pgpBytes...)
 	} else {
 		r0 = ret.Get(0).(string)
 	}
-	if returnFunc, ok := ret.Get(1).(func(context.Context, string, bool, []string, bool, bool, ...string) error); ok {
-		r1 = returnFunc(ctx, version, rollback, sources, skipVerify, skipDefaultPgp, pgpBytes...)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, bool, []string, bool, bool, string, ...string) error); ok {
+		r1 = returnFunc(ctx, version, rollback, sources, skipVerify, skipDefaultPgp, proxyURL, pgpBytes...)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -749,13 +749,14 @@ type MockClient_Upgrade_Call struct {
 //   - sources []string
 //   - skipVerify bool
 //   - skipDefaultPgp bool
+//   - proxyURL string
 //   - pgpBytes ...string
-func (_e *MockClient_Expecter) Upgrade(ctx any, version any, rollback any, sources any, skipVerify any, skipDefaultPgp any, pgpBytes ...any) *MockClient_Upgrade_Call {
+func (_e *MockClient_Expecter) Upgrade(ctx any, version any, rollback any, sources any, skipVerify any, skipDefaultPgp any, proxyURL any, pgpBytes ...any) *MockClient_Upgrade_Call {
 	return &MockClient_Upgrade_Call{Call: _e.mock.On("Upgrade",
-		append([]any{ctx, version, rollback, sources, skipVerify, skipDefaultPgp}, pgpBytes...)...)}
+		append([]any{ctx, version, rollback, sources, skipVerify, skipDefaultPgp, proxyURL}, pgpBytes...)...)}
 }
 
-func (_c *MockClient_Upgrade_Call) Run(run func(ctx context.Context, version string, rollback bool, sources []string, skipVerify bool, skipDefaultPgp bool, pgpBytes ...string)) *MockClient_Upgrade_Call {
+func (_c *MockClient_Upgrade_Call) Run(run func(ctx context.Context, version string, rollback bool, sources []string, skipVerify bool, skipDefaultPgp bool, proxyURL string, pgpBytes ...string)) *MockClient_Upgrade_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
@@ -781,14 +782,18 @@ func (_c *MockClient_Upgrade_Call) Run(run func(ctx context.Context, version str
 		if args[5] != nil {
 			arg5 = args[5].(bool)
 		}
-		var arg6 []string
-		variadicArgs := make([]string, len(args)-6)
-		for i, a := range args[6:] {
+		var arg6 string
+		if args[6] != nil {
+			arg6 = args[6].(string)
+		}
+		var arg7 []string
+		variadicArgs := make([]string, len(args)-7)
+		for i, a := range args[7:] {
 			if a != nil {
 				variadicArgs[i] = a.(string)
 			}
 		}
-		arg6 = variadicArgs
+		arg7 = variadicArgs
 		run(
 			arg0,
 			arg1,
@@ -796,7 +801,8 @@ func (_c *MockClient_Upgrade_Call) Run(run func(ctx context.Context, version str
 			arg3,
 			arg4,
 			arg5,
-			arg6...,
+			arg6,
+			arg7...,
 		)
 	})
 	return _c
@@ -807,7 +813,7 @@ func (_c *MockClient_Upgrade_Call) Return(s string, err error) *MockClient_Upgra
 	return _c
 }
 
-func (_c *MockClient_Upgrade_Call) RunAndReturn(run func(ctx context.Context, version string, rollback bool, sources []string, skipVerify bool, skipDefaultPgp bool, pgpBytes ...string) (string, error)) *MockClient_Upgrade_Call {
+func (_c *MockClient_Upgrade_Call) RunAndReturn(run func(ctx context.Context, version string, rollback bool, sources []string, skipVerify bool, skipDefaultPgp bool, proxyURL string, pgpBytes ...string) (string, error)) *MockClient_Upgrade_Call {
 	_c.Call.Return(run)
 	return _c
 }
