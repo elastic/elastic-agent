@@ -27,7 +27,9 @@ import (
 const (
 	agentInfoKey            = "agent"
 	defaultLogLevel         = "info"
-	maxRetriesloadAgentInfo = 5
+	// The first attempt does not wait, so six retries keep the same total wait
+	// (about 9s) as before the first attempt stopped sleeping.
+	maxRetriesloadAgentInfo = 6
 )
 
 type persistentAgentInfo struct {
@@ -47,7 +49,7 @@ type ioStore interface {
 // updateLogLevelOverride updates the per-agent log level override
 // (agent.logging.level_override) and persists it to disk.
 func updateLogLevelOverride(ctx context.Context, level string) error {
-	ai, _, err := loadAgentInfoWithBackoff(ctx, false, defaultLogLevel, false)
+	ai, _, err := loadAgentInfoWithDefaultBackoff(ctx, false, defaultLogLevel, false)
 	if err != nil {
 		return err
 	}
@@ -212,23 +214,31 @@ func yamlToReader(in interface{}) (io.Reader, error) {
 	return bytes.NewReader(data), nil
 }
 
-func loadAgentInfoWithBackoff(ctx context.Context, forceUpdate bool, logLevel string, createAgentID bool) (*persistentAgentInfo, *fleetModeInfo, error) {
+// loadAgentInfoWithDefaultBackoff loads the agent info retrying with the default exponential backoff.
+func loadAgentInfoWithDefaultBackoff(ctx context.Context, forceUpdate bool, logLevel string, createAgentID bool) (*persistentAgentInfo, *fleetModeInfo, error) {
+	signal := make(chan struct{})
+	defer close(signal)
+	backExp := backoff.NewExpBackoff(signal, 100*time.Millisecond, 3*time.Second)
+	return loadAgentInfoWithBackoff(ctx, forceUpdate, logLevel, createAgentID, backExp)
+}
+
+func loadAgentInfoWithBackoff(ctx context.Context, forceUpdate bool, logLevel string, createAgentID bool, backExp backoff.Backoff) (*persistentAgentInfo, *fleetModeInfo, error) {
 	var err error
 	var ai *persistentAgentInfo
 	var fleetMode *fleetModeInfo
 
-	signal := make(chan struct{})
-	backExp := backoff.NewExpBackoff(signal, 100*time.Millisecond, 3*time.Second)
-
 	for i := 0; i <= maxRetriesloadAgentInfo; i++ {
-		backExp.Wait()
+		// Only back off before a retry. Sleeping before the first attempt delays
+		// every caller, including the agent context provider, for no reason.
+		if i > 0 {
+			backExp.Wait()
+		}
 		ai, fleetMode, err = loadAgentInfo(ctx, forceUpdate, logLevel, createAgentID)
 		if !errors.Is(err, filelock.ErrAppAlreadyRunning) {
 			break
 		}
 	}
 
-	close(signal)
 	return ai, fleetMode, err
 }
 
