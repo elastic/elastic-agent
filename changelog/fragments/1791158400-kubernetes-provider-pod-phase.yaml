@@ -1,0 +1,12 @@
+kind: enhancement
+
+summary: Expose the Pod phase as kubernetes.pod.phase in the Kubernetes dynamic provider
+
+description: |
+  The Kubernetes provider now exposes the Pod lifecycle phase (Running, Succeeded or Failed) as the
+  `kubernetes.pod.phase` variable. Pending and Unknown Pods are not emitted by the provider.  The field is only
+  available as a variable and is not added to published events.
+
+component: elastic-agent
+
+issue: https://github.com/elastic/elastic-agent/issues/6154

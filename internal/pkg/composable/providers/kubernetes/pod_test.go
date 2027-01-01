@@ -63,7 +63,7 @@ func TestGeneratePodData(t *testing.T) {
 		Spec: kubernetes.PodSpec{
 			NodeName: "testnode",
 		},
-		Status: kubernetes.PodStatus{PodIP: "127.0.0.5"},
+		Status: kubernetes.PodStatus{PodIP: "127.0.0.5", Phase: v1.PodRunning},
 	}
 
 	namespaceAnnotations := mapstr.M{
@@ -74,9 +74,10 @@ func TestGeneratePodData(t *testing.T) {
 	mapping := map[string]interface{}{
 		"namespace": pod.GetNamespace(),
 		"pod": mapstr.M{
-			"uid":  string(pod.GetUID()),
-			"name": pod.GetName(),
-			"ip":   pod.Status.PodIP,
+			"uid":   string(pod.GetUID()),
+			"name":  pod.GetName(),
+			"ip":    pod.Status.PodIP,
+			"phase": "Running",
 		},
 		"namespace_annotations": mapstr.M{
 			"nsa": "nsb",
@@ -165,6 +166,7 @@ func TestGenerateContainerPodData(t *testing.T) {
 		Status: kubernetes.PodStatus{
 			PodIP:             "127.0.0.5",
 			ContainerStatuses: containerStatuses,
+			Phase:             v1.PodRunning,
 		},
 	}
 
@@ -193,9 +195,10 @@ func TestGenerateContainerPodData(t *testing.T) {
 	mapping := map[string]interface{}{
 		"namespace": pod.GetNamespace(),
 		"pod": mapstr.M{
-			"uid":  string(pod.GetUID()),
-			"name": pod.GetName(),
-			"ip":   pod.Status.PodIP,
+			"uid":   string(pod.GetUID()),
+			"name":  pod.GetName(),
+			"ip":    pod.Status.PodIP,
+			"phase": "Running",
 		},
 		"container": mapstr.M{
 			"id":        "asdfghdeadbeef",
@@ -571,6 +574,67 @@ func TestPodEventer_OnlyRunningPods(t *testing.T) {
 	case <-providerDataChan:
 	case <-time.After(time.Second * 5):
 		assert.Fail(t, "should receive update for Pending Pod")
+	}
+}
+
+func TestPodEventer_PodPhaseIsExposed(t *testing.T) {
+	client := k8sfake.NewSimpleClientset()
+
+	log, err := logger.New("service-eventer-test", true)
+	assert.NoError(t, err)
+
+	providerDataChan := make(chan providerData, 1)
+
+	comm := MockDynamicComm{
+		context.TODO(),
+		providerDataChan,
+	}
+
+	var cfg Config
+	cfg.InitDefaults()
+
+	eventer, err := NewPodEventer(&comm, &cfg, log, client, "cluster", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pod := &kubernetes.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "testpod",
+			UID:       types.UID(uid),
+			Namespace: "testns",
+		},
+		TypeMeta: metav1.TypeMeta{
+			Kind:       "Pod",
+			APIVersion: "v1",
+		},
+		Spec: kubernetes.PodSpec{
+			NodeName: "testnode",
+		},
+		Status: kubernetes.PodStatus{
+			PodIP: "127.0.0.5",
+			Phase: v1.PodRunning,
+		},
+	}
+
+	// the phase must follow the Pod lifecycle, so conditions on kubernetes.pod.phase
+	// are re-evaluated once a Pod completes or gets evicted
+	for _, phase := range []v1.PodPhase{v1.PodRunning, v1.PodSucceeded, v1.PodFailed} {
+		pod.Status.Phase = phase
+		eventer.OnUpdate(pod)
+		select {
+		case data := <-providerDataChan:
+			got, err := mapstr.M(data.mapping).GetValue("pod.phase")
+			assert.NoError(t, err)
+			assert.Equal(t, string(phase), got)
+			for _, p := range data.processors {
+				fields, _ := p["add_fields"].(map[string]interface{})["fields"].(mapstr.M)
+				hasPhase, _ := fields.HasKey("pod.phase")
+				assert.False(t, hasPhase, "pod phase must not be added to event fields")
+			}
+		case <-time.After(time.Second * 5):
+			assert.Failf(t, "missing update", "should receive update for %s Pod", phase)
+		}
 	}
 }
 
