@@ -2795,3 +2795,29 @@ func TestUpdateManagersWithConfig_TimeoutForceAppliesPendingTransitions(t *testi
 	assert.Greater(t, otelUpdates, initialOTelUpdates, "OTel update should have been force-applied")
 	mu.Unlock()
 }
+
+// TestCoordinatorInvalidCPULimitKeepsPreviousAST makes sure that an invalid CPU limit rejects the whole
+// configuration: the previous AST stays and the configuration error is set.
+func TestCoordinatorInvalidCPULimitKeepsPreviousAST(t *testing.T) {
+	coord, _, _ := createCoordinator(t, context.Background())
+
+	apply := func(m map[string]interface{}) error {
+		cfg, err := config.NewConfigFrom(m)
+		require.NoError(t, err)
+		return coord.generateAST(cfg, m)
+	}
+
+	valid := map[string]interface{}{"agent": map[string]interface{}{"tags": []interface{}{"first"}}}
+	require.NoError(t, apply(valid))
+	require.NoError(t, coord.configErr)
+	previous := coord.ast
+
+	invalid := map[string]interface{}{"agent": map[string]interface{}{
+		"tags":   []interface{}{"second"},
+		"limits": map[string]interface{}{"collection": map[string]interface{}{"cpu": 101}},
+	}}
+	err := apply(invalid)
+	require.ErrorContains(t, err, "must be a whole number from 1 to 100")
+	assert.Same(t, previous, coord.ast, "the previous AST must stay")
+	assert.Equal(t, err, coord.configErr, "the configuration error must be set")
+}
