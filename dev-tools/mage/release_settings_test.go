@@ -63,6 +63,7 @@ func TestLoadReleaseSettingsFromEnv(t *testing.T) {
 	keys := []string{
 		"NEXT_RELEASE",
 		"BASE_BRANCH",
+		"RELEASE_BRANCH",
 		"PROJECT_OWNER",
 		"PROJECT_REPO",
 		"DRY_RUN",
@@ -116,6 +117,16 @@ func TestLoadReleaseSettingsFromEnv(t *testing.T) {
 		t.Errorf("NextProjectMinorBranch = %s, want 9.6", s.Release.NextProjectMinorBranch)
 	}
 	require.NoError(t, s.RequireRelease())
+}
+
+func TestLoadReleaseSettingsReleaseBranchOverride(t *testing.T) {
+	t.Setenv("NEXT_RELEASE", "9.5.10")
+	t.Setenv("RELEASE_BRANCH", "9.5-custom")
+
+	s := DefaultSettings()
+	require.NoError(t, s.loadReleaseSettingsFromEnv())
+	require.Equal(t, "9.5-custom", s.Release.ReleaseBranch)
+	require.Equal(t, "9.5.9", s.Release.LatestRelease)
 }
 
 func TestRequireReleaseMissingNext(t *testing.T) {

@@ -42,6 +42,32 @@ image: docker.elastic.co/elastic-agent/elastic-agent:9.5.0-SNAPSHOT
 			},
 		},
 		{
+			name: "standalone manifest hints",
+			path: "deploy/kubernetes/elastic-agent-standalone-kubernetes.yaml",
+			content: `image: docker.elastic.co/elastic-agent/elastic-agent:9.5.0
+curl -sL https://github.com/elastic/elastic-agent/archive/refs/tags/v9.5.0.tar.gz | tar xz -C /etc/elastic-agent/inputs.d --strip=5 "elastic-agent-9.5.0/deploy/kubernetes/elastic-agent-standalone/templates.d"
+`,
+			newVersion: "9.6.0",
+			want: []string{
+				"docker.elastic.co/elastic-agent/elastic-agent:9.6.0",
+				"refs/tags/v9.6.0.tar.gz",
+				"elastic-agent-9.6.0/deploy/kubernetes",
+			},
+		},
+		{
+			name: "helm rendered ECK Agent spec.version",
+			path: "deploy/helm/elastic-agent/examples/eck/rendered/manifest.yaml",
+			content: `spec:
+  version: 9.5.0
+  config:
+    inputs:
+      - package:
+            version: 1.19.1
+`,
+			newVersion: "9.6.0",
+			want:       []string{"  version: 9.6.0", "version: 1.19.1"},
+		},
+		{
 			name: "chart yaml",
 			path: "deploy/helm/elastic-agent/Chart.yaml",
 			content: `appVersion: 9.5.0
@@ -125,6 +151,7 @@ helm.sh/chart: elastic-agent-9.5.0-SNAPSHOT
 `,
 		"deploy/kubernetes/elastic-agent-kustomize/default/elastic-agent-managed/base/elastic-agent-managed-daemonset.yaml": "image: docker.elastic.co/elastic-agent/elastic-agent:9.5.0",
 		"testing/integration/k8s/testdata/elastic-agent-kustomize.yaml":                                                     "image: docker.elastic.co/elastic-agent/elastic-agent:9.5.0",
+		"testing/integration/k8s/testdata/elastic-agent-kustomize-openshift.yaml":                                           "image: docker.elastic.co/elastic-agent/elastic-agent:9.5.0",
 	}
 
 	for relPath, content := range files {

@@ -75,13 +75,14 @@ is optional for general mage targets; release workflows call `RequireRelease()`.
 | `GITHUB_TOKEN` | GitHub personal access token | `ghp_...` |
 | `DRY_RUN` | Preview mode (no push/PR) | `true` |
 | `BASE_BRANCH` | Base branch for mainline PRs | `main` |
+| `RELEASE_BRANCH` | Optional; overrides the release branch inferred from `NEXT_RELEASE` | `9.5` |
 | `PROJECT_OWNER` | GitHub repository owner | `elastic` |
 | `PROJECT_REPO` | GitHub repository name | `elastic-agent` |
 | `PROJECT_REVIEWERS` | Comma-separated reviewers | `elastic/elastic-agent-release` |
 
-`LatestRelease` and `ReleaseBranch` are always inferred from `NEXT_RELEASE`
-(and GitHub releases for minor versions). They are not configurable via
-environment variables.
+`LatestRelease` and `ReleaseBranch` are inferred from `NEXT_RELEASE`
+(and GitHub releases for minor versions). `ReleaseBranch` can be overridden with
+`RELEASE_BRANCH`; `LatestRelease` is not configurable via environment variables.
 
 ### Version file
 

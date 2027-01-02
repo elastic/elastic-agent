@@ -95,7 +95,15 @@ func (s *Settings) loadReleaseSettingsFromEnv() error {
 		return nil
 	}
 
-	return s.Release.populateFromNext(nextRelease)
+	if err := s.Release.populateFromNext(nextRelease); err != nil {
+		return err
+	}
+
+	// RELEASE_BRANCH overrides the branch inferred from NEXT_RELEASE.
+	if v := os.Getenv("RELEASE_BRANCH"); v != "" {
+		s.Release.ReleaseBranch = v
+	}
+	return nil
 }
 
 // EnsureParsedVersions fills parsed version fields from NextRelease when missing.

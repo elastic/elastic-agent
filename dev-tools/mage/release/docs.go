@@ -45,6 +45,7 @@ func collectDocFiles() ([]string, error) {
 		"deploy/helm/edot-collector/kube-stack/managed_otlp/values.yaml",
 		"deploy/helm/edot-collector/kube-stack/managed_otlp/logs-values.yaml",
 		"testing/integration/k8s/testdata/elastic-agent-kustomize.yaml",
+		"testing/integration/k8s/testdata/elastic-agent-kustomize-openshift.yaml",
 	}
 
 	walkYAML := func(root string) error {
@@ -109,8 +110,7 @@ func applyVersionReplacements(path, content, newVersion string) string {
 }
 
 func updatePlainK8sManifest(content, newVersion string) string {
-	re := regexp.MustCompile(`(docker\.elastic\.co/elastic-agent/elastic-agent:)` + semverCore + `(?:-SNAPSHOT)?`)
-	return re.ReplaceAllString(content, `${1}`+newVersion)
+	return replaceAll(content, k8sManifestReplacements(newVersion))
 }
 
 func updateHelmRenderedManifest(content, newVersion, snapshot string) string {
@@ -121,6 +121,8 @@ func updateHelmRenderedManifest(content, newVersion, snapshot string) string {
 		{`(docker\.elastic\.co/elastic-agent/elastic-agent:)` + semverCore + `(?:-SNAPSHOT)?`, `${1}` + snapshot},
 		{`(helm\.sh/chart: elastic-agent-)` + semverCore + `(?:-SNAPSHOT)?`, `${1}` + snapshot},
 		{`(app\.kubernetes\.io/version: )` + semverCore, `${1}` + newVersion},
+		// Agent.spec.version of the ECK example (top-level spec field, 2-space indent).
+		{`(?m)^(  version: )` + semverCore + `$`, `${1}` + newVersion},
 	}
 
 	for _, r := range replacements {
@@ -130,15 +132,25 @@ func updateHelmRenderedManifest(content, newVersion, snapshot string) string {
 }
 
 func updateKustomizeManifest(content, newVersion string) string {
-	replacements := []struct {
-		pattern string
-		replace string
-	}{
+	return replaceAll(content, k8sManifestReplacements(newVersion))
+}
+
+type replacement struct {
+	pattern string
+	replace string
+}
+
+// k8sManifestReplacements rewrites the agent image and the templates.d download
+// hints (tarball URL and archive directory) in Kubernetes manifests.
+func k8sManifestReplacements(newVersion string) []replacement {
+	return []replacement{
 		{`(docker\.elastic\.co/elastic-agent/elastic-agent:)` + semverCore + `(?:-SNAPSHOT)?`, `${1}` + newVersion},
 		{`(refs/tags/v)` + semverCore + `(\.tar\.gz)`, `${1}` + newVersion + `${2}`},
 		{`("elastic-agent-)` + semverCore + `(/deploy/kubernetes)`, `${1}` + newVersion + `${2}`},
 	}
+}
 
+func replaceAll(content string, replacements []replacement) string {
 	for _, r := range replacements {
 		content = regexp.MustCompile(r.pattern).ReplaceAllString(content, r.replace)
 	}
